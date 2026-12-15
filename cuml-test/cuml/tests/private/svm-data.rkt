@@ -1,6 +1,7 @@
 #lang racket/base
 
-(require (only-in cuml/svm
+(require (only-in cuml exn:fail:cuml?)
+         (only-in cuml/svm
                   svc-fit
                   svc-result-classes
                   svc-result-coef0
@@ -16,16 +17,20 @@
          (only-in racket/list first)
          (only-in racket/match match-define struct*)
          (only-in racket/math exact-floor)
+         (only-in racket/string string-prefix?)
+         (only-in rackunit check-pred check-true)
          (only-in raft device-matrix->list* device-vector->list)
          (only-in threading ~>)
          (only-in "blob-data.rkt" normal-source uniform-source)
          (only-in "common-data.rkt" on-vector)
+         (only-in "cuml-error.rkt" raised)
          (only-in "linear-data.rkt" dtypes on-matrix))
 
 (provide (struct-out encoding)
          (struct-out svm-case)
          (struct-out svm-fit)
          case-fit
+         check-refused
          dyadic
          dyadic-blobs
          encoded-labels
@@ -38,6 +43,12 @@
          weighted-cases)
 
 (struct svm-case (name X y w C kernel dtype gamma))
+
+(define (check-refused prefix thunk)
+  (define e (raised thunk))
+  (check-pred exn:fail:cuml? e prefix)
+  (when (exn? e)
+    (check-true (string-prefix? (exn-message e) prefix) (exn-message e))))
 
 (struct svm-fit (sv support dual b classes n-support n-iter kernel gamma degree coef0) #:transparent)
 

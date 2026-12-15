@@ -30,6 +30,7 @@
          check-weighted-kkt
          decision-bound
          decision-ratio
+         exact
          exact-decision
          exact-kernel
          exact-rows

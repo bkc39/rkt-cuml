@@ -1,7 +1,6 @@
 #lang racket/base
 
-(require (only-in cuml exn:fail:cuml?)
-         (only-in cuml/svm
+(require (only-in cuml/svm
                   svc-decision-function
                   svc-fit
                   svc-predict
@@ -11,13 +10,11 @@
          (only-in math/flonum flprev)
          (only-in racket/list make-list)
          (only-in racket/match match match-define)
-         (only-in racket/string string-prefix?)
          (only-in rackunit check-equal? check-pred check-true test-case)
          (only-in raft device-matrix device-vector->list dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/cuml-error.rkt" raised)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" dyadic-blobs svc-result->svm-fit)
+         (only-in "private/svm-data.rkt" check-refused dyadic-blobs svc-result->svm-fit)
          (only-in "private/svm-oracle.rkt" decision-bound))
 
 (define-values (rows labels) (dyadic-blobs 40 3 17))
@@ -175,12 +172,6 @@
       [w (hash-set given '#:sample-weight (list->device-vector w #:dtype dt))]))
   (define pairs (sort (hash->list kws) keyword<? #:key car))
   (lambda () (keyword-apply svc-fit (map car pairs) (map cdr pairs) (list X y))))
-
-(define (check-refused prefix thunk)
-  (define e (raised thunk))
-  (check-pred exn:fail:cuml? e prefix)
-  (when (exn? e)
-    (check-true (string-prefix? (exn-message e) prefix) (exn-message e))))
 
 (test-gpu "every fit refusal, in both dtypes"
   (for* ([dt (in-list dtypes)]

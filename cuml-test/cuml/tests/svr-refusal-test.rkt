@@ -1,7 +1,6 @@
 #lang racket/base
 
-(require (only-in cuml exn:fail:cuml?)
-         (only-in cuml/svm
+(require (only-in cuml/svm
                   svc-fit
                   svr-fit
                   svr-predict
@@ -12,13 +11,11 @@
          (only-in racket/flonum flsingle)
          (only-in racket/list argmax first make-list)
          (only-in racket/match match match-define)
-         (only-in racket/string string-prefix?)
          (only-in rackunit check-equal? check-pred check-true test-case)
          (only-in raft device-matrix dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/cuml-error.rkt" raised)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" dyadic-blobs)
+         (only-in "private/svm-data.rkt" check-refused dyadic-blobs)
          (only-in "private/svr-data.rkt" dyadic-regression))
 
 (define-values (rows targets) (dyadic-regression 40 3 17))
@@ -90,7 +87,7 @@
             (#:kernel . poly)
             (#:degree . 40)
             (#:coef0 . 1)
-            (#:gamma . 1))
+            (#:gamma . 1e10))
     #hasheq((message
              .
              "svr-fit: cache-size: 1e+06 MiB overflows the kernel cache's index for 40 rows; pass at most ")
@@ -126,12 +123,6 @@
       [w (hash-set given '#:sample-weight (list->device-vector w #:dtype dt))]))
   (define pairs (sort (hash->list kws) keyword<? #:key car))
   (lambda () (keyword-apply svr-fit (map car pairs) (map cdr pairs) (list X y))))
-
-(define (check-refused prefix thunk)
-  (define e (raised thunk))
-  (check-pred exn:fail:cuml? e prefix)
-  (when (exn? e)
-    (check-true (string-prefix? (exn-message e) prefix) (exn-message e))))
 
 (test-gpu "every svr-fit refusal, in both dtypes"
   (for* ([dt (in-list dtypes)]
@@ -193,7 +184,9 @@
   (check-equal? (dtype (svr-result-support-vectors r64)) 'float64))
 
 (define (narrow dt)
-  (if (eq? dt 'float32) flsingle values))
+  (if (eq? dt 'float32)
+      (lambda (v) (flsingle (exact->inexact v)))
+      exact->inexact))
 
 (define (stepped dt v k)
   (define size (if (eq? dt 'float32) 4 8))
