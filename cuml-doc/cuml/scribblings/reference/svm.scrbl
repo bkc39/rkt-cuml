@@ -219,6 +219,8 @@ The @racket[svc-result] of the fit that made @racket[estimator], or @racket[#f].
 
 @section[#:tag "svr-estimator"]{SVR estimator}
 
+@declare-exporting[cuml]
+
 @defproc[(svr [params (or/c #f hash?) #f]
               [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid) 'rbf]
               [#:degree degree #,int32-natural 3]

@@ -227,6 +227,19 @@
       (for ([k (in-range -4 5)])
         (check-z dt X ys (span-epsilon dt ys k))))))
 
+(test-gpu "a span of exactly 2·epsilon + tol is fitted"
+  (define tol (expt 2.0 -10))
+  (for ([dt (in-list dtypes)])
+    (define-values (X y) (dyadic-regression 60 3 1))
+    (define ys (map (narrow dt) y))
+    (define ε (/ (- (apply max ys) (apply min ys) tol) 2))
+    (check-equal? (initial-gap dt (apply min ys) (apply max ys) ε) tol)
+    (check-true (positive? (svr-result-n-support (svr-fit (on-matrix X dt)
+                                                          (list->device-vector ys #:dtype dt)
+                                                          #:epsilon ε
+                                                          #:tol tol
+                                                          #:gamma 1.0))))))
+
 (test-gpu "a zero-weight extreme row is left out of the span"
   (for ([dt (in-list dtypes)])
     (define-values (X y) (dyadic-regression 60 3 9))
