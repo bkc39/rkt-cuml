@@ -16,7 +16,7 @@
 (define epsilon 0.1)
 (define tol 1e-3)
 
-(define (times by xs)
+(define (times xs by)
   (map (lambda (v) (* by v)) xs))
 
 (define (fitted dt kernel gamma #:y [y targets] #:by [by 1])
@@ -49,9 +49,9 @@
         (law-case "Y1"
           (check-equal? scaled-support support)
           (check-equal? scaled-n-iter n-iter)
-          (check-equal? scaled-dual (times by dual))
+          (check-equal? scaled-dual (times dual by))
           (check-equal? scaled-b (* by b))
-          (check-equal? scaled-predictions (times by base-predictions)))))))
+          (check-equal? scaled-predictions (times base-predictions by)))))))
 
 (define shift-bounds (hash 'linear 0.0042 'poly 0.0061 'rbf 0.0017))
 
