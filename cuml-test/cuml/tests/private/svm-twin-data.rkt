@@ -33,12 +33,15 @@
          check-cuml-twins
          check-sklearn-dtype
          check-sklearn-twins
+         gamma->json
+         scale-ulps-of
          separable-blobs
          sklearn-trials
          svc-twin-params
          trial-fit
          twin-fixtures
-         twin-gammas)
+         twin-gammas
+         ulps)
 
 (define-runtime-path twin "../python/svc_twin.py")
 
