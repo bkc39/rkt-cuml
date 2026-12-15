@@ -190,10 +190,12 @@ TEST(svr_refusal, F_refusals_come_before_the_fit_double) {
 TEST(svr_refusal, F_targets_near_the_range_are_refused) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  fit_case f = with_y(float_large_target, large_row);
-  f.epsilon = float_large_epsilon;
-  EXPECT_EQ(fitted<float>(res, f),
+  EXPECT_EQ(fitted<float>(res, with_y(float_large_target, large_row)),
             "y: element 2: |y| + epsilon can overflow float32; rescale y");
+  fit_case wide = base();
+  wide.epsilon = float_large_epsilon;
+  EXPECT_EQ(fitted<float>(res, wide),
+            "y: element 0: |y| + epsilon can overflow float32; rescale y");
   EXPECT_EQ(fitted<double>(res, with_y(double_large_target, large_row)),
             "y: element 2: |y| + epsilon can overflow float64; rescale y");
 }
