@@ -130,12 +130,12 @@ void apply_into(const raft::handle_t& handle, const apply_views& views,
 
 extern "C" {
 
-int cuml_svm_svc_apply(void* handle, const rr_view* x,
-                       const rr_view* support_vectors, const rr_view* dual_coef,
-                       const rr_view* intercept, const rr_view* classes,
-                       rr_deposit* out, int32_t kernel, int32_t degree,
-                       double gamma, double coef0, double cache_size,
-                       int32_t mode) {
+int cuml_svm_apply(void* handle, const rr_view* x,
+                   const rr_view* support_vectors, const rr_view* dual_coef,
+                   const rr_view* intercept, const rr_view* classes,
+                   rr_deposit* out, int32_t kernel, int32_t degree,
+                   double gamma, double coef0, double cache_size,
+                   int32_t mode) {
   return cumlrkt::guarded(
       handle,
       {{"X", x},
@@ -161,5 +161,5 @@ int cuml_svm_svc_apply(void* handle, const rr_view* x,
       });
 }
 
-CUMLRKT_JOB(cuml_svm_svc_apply)
+CUMLRKT_JOB(cuml_svm_apply)
 }
