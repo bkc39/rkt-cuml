@@ -473,9 +473,15 @@ default; `--file F` (repeatable) analyses files instead of a diff. Every file
 an analyzer timed out or failed on is listed as a warning (an Actions
 `::warning`), and the run still passes: the rules that need that analyzer did
 not run there, so raise the timeout to cover it. A file Resyntax skips
-(a `skipping` line: its initial analysis failed, and no rule ran on it) fails
-the run, named with the error; `scripts/resyntax-skip-test.rkt` pins it, and
-`plans/upstream-bugs.md` (Tooling) has the known trigger. Resyntax's
+after an error (a `skipping <file>` line with nothing after the path and the
+error below it: its initial analysis or expansion failed, and no rule ran on
+it) fails the run, named with the error; a `skipping <file> because …`
+warning, as for a `#lang info` file, does not. `scripts/resyntax-skip-test.rkt`
+pins both, and `plans/upstream-bugs.md` (Tooling) has the known trigger.
+Resyntax expands what it reads, so CI's lane runs in the `.#ci` shell, which
+links raft and the cuml packages and compiles them without docs, a shim or
+staged native libraries (`provisionLinted` in `flake.nix`); the skip test
+checks that a module requiring `cuml` and `raft` is analysed there. Resyntax's
 `identifier-usage-analyzer` is quadratic (#128), so the library modules with
 large macro expansions, such as `estimator-support.rkt`, can take minutes.
 Its times on a loaded host (#128), the first four past the 120 s default, so skipped and listed: `pca.rkt` 522 s, `tsvd.rkt` 417 s,

@@ -83,7 +83,7 @@ report_unanalysed() {
 }
 
 skipped() {
-  awk -v pwd="$PWD/" '/^resyntax: skipping / {
+  awk -v pwd="$PWD/" '/^resyntax: skipping .*[.](rkt|scrbl)$/ {
          file = substr($0, length("resyntax: skipping ") + 1)
          if (index(file, pwd) == 1) file = substr(file, length(pwd) + 1)
          on = !seen[file]++
@@ -100,7 +100,7 @@ report_skipped() {
   echo "$listed"
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
     grep '^  [^ ]' <<<"$listed" | while read -r file; do
-      echo "::error file=$file::Resyntax skipped this file after an error in its initial analysis; no rule ran on it"
+      echo "::error file=$file::Resyntax skipped this file after an error in its analysis; no rule ran on it"
     done
   fi
 }

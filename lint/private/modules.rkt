@@ -31,13 +31,16 @@
                          (for ([form (in-list forms)])
                            (writeln form)))))
 
-(define (call-with-temporary-directory template proc)
-  (define root (make-temporary-directory template))
+(define (call-with-temporary-directory template proc #:base-dir [base-dir #f])
+  (define root (make-temporary-directory template #:base-dir base-dir))
   (dynamic-wind void
                 (lambda () (proc root))
                 (lambda () (delete-directory/files root #:must-exist? #f))))
 
-(define-syntax-parse-rule (with-temporary-directory (root:id template:expr) body:expr ...+)
+(define-syntax-parse-rule (with-temporary-directory
+                           (root:id template:expr (~optional (~seq #:base-dir base-dir:expr)))
+                           body:expr ...+)
   (call-with-temporary-directory template
                                  (lambda (root)
-                                   body ...)))
+                                   body ...)
+                                 (~? (~@ #:base-dir base-dir))))

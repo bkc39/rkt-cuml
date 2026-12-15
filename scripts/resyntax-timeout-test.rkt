@@ -1,12 +1,9 @@
 #lang racket/base
 
-(require (only-in racket/port with-output-to-string)
-         racket/runtime-path
-         (only-in racket/system system*)
+(require racket/runtime-path
          (only-in rackunit check-false check-regexp-match check-true test-case)
-         (only-in "../lint/private/modules.rkt" with-temporary-directory write-module))
-
-(define-runtime-path resyntax-script "resyntax.sh")
+         (only-in "../lint/private/modules.rkt" with-temporary-directory write-module)
+         (only-in "private/run-resyntax.rkt" run-resyntax))
 
 (define-runtime-path fake-resyntax "fixtures/fake-resyntax")
 
@@ -21,22 +18,10 @@
                             (write-module file "#lang racket/base" fixture)
                             (proc file)))
 
-(define (run-on file . options)
-  (define ok? #f)
-  (define output
-    (with-output-to-string (lambda ()
-                             (parameterize ([current-error-port (current-output-port)])
-                               (set! ok?
-                                     (apply system*
-                                            (find-executable-path "bash")
-                                            resyntax-script
-                                            (append options (list "--file" (path->string file)))))))))
-  (values ok? output))
-
 (test-case "an analyzer timeout is listed by file as a warning, and the lane still passes"
   (call-with-fixture
    (lambda (file)
-     (define-values (ok? output) (run-on file "--analyzer-timeout" "1"))
+     (define-values (ok? output) (run-resyntax file "--analyzer-timeout" "1"))
      (check-true ok?)
      (check-regexp-match #rx"warning: files not fully analysed: 1;" output)
      (check-regexp-match
@@ -52,21 +37,21 @@
        (parameterize ([current-environment-variables
                        (environment-variables-copy (current-environment-variables))])
          (putenv "RESYNTAX_ANALYZER_TIMEOUT" "1")
-         (run-on file)))
+         (run-resyntax file)))
      (check-true ok?)
      (check-regexp-match #rx"analyzer timeout 1 ms" output)
      (check-regexp-match #rx"warning: files not fully analysed: 1;" output))))
 
 (test-case "a run that analyses every file says so"
   (call-with-fixture (lambda (file)
-                       (define-values (ok? output) (run-on file))
+                       (define-values (ok? output) (run-resyntax file))
                        (check-true ok?)
                        (check-regexp-match #rx"every file fully analysed" output)
                        (check-false (regexp-match? #rx"not fully analysed" output)))))
 
 (test-case "an analyzer timeout that is not a number of milliseconds is refused"
   (call-with-fixture (lambda (file)
-                       (define-values (ok? output) (run-on file "--analyzer-timeout" "30s"))
+                       (define-values (ok? output) (run-resyntax file "--analyzer-timeout" "30s"))
                        (check-false ok?)
                        (check-regexp-match #rx"whole number of milliseconds, not '30s'" output))))
 
@@ -77,7 +62,7 @@
     (putenv "FAKE_RESYNTAX_FILE" (path->string file))
     (putenv "FAKE_RESYNTAX_RC" (number->string rc))
     (putenv "FAKE_RESYNTAX_PAD_LINES" (number->string pad-lines))
-    (run-on file)))
+    (run-resyntax file)))
 
 (test-case "a file whose path has a space is listed whole, with every analyzer it missed"
   (with-temporary-directory
