@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -29,6 +30,10 @@ constexpr double float_large_target = 3e38;
 constexpr double float_large_epsilon = 1e38;
 constexpr double double_large_target = 1e308;
 constexpr std::size_t large_row = 2;
+constexpr double heavy_weight = 1e10;
+constexpr std::size_t heavy_row = 3;
+constexpr double float_overflowing_C = 1e30;
+constexpr double double_overflowing_C = 1e300;
 
 struct fit_case {
   std::vector<double> x;
@@ -159,8 +164,8 @@ std::vector<refusal> refusals() {
       {nan_x, "X: row 2, column 1: expected a finite value"},
       {constant_x, "gamma 'scale: X has zero variance; pass a numeric #:gamma"},
       {wide, "the kernel can overflow (bound "},
-      {constant_y, "y: the targets of positive weight span at most"},
-      {broad_tube, "y: the targets of positive weight span at most"},
+      {constant_y, "y: the targets of positive weight span less than"},
+      {broad_tube, "y: the targets of positive weight span less than"},
   };
 }
 
@@ -200,6 +205,35 @@ TEST(svr_refusal, F_targets_near_the_range_are_refused) {
             "y: element 2: |y| + epsilon can overflow float64; rescale y");
 }
 
+TEST(svr_refusal, F_a_target_refusal_names_a_real_row) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const double most = std::numeric_limits<double>::max() / 4;
+  const double u = most - std::nextafter(most, 0.0);
+  fit_case c = with_y(most - u, large_row);
+  c.epsilon = 1.5 * u;
+  EXPECT_EQ(fitted<double>(res, c), "accepted");
+  c.y[large_row] = most;
+  EXPECT_EQ(fitted<double>(res, c),
+            "y: element 2: |y| + epsilon can overflow float64; rescale y");
+}
+
+TEST(svr_refusal, F_a_penalty_that_overflows_is_refused) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  std::vector<double> heavy(rows, 1.0);
+  heavy[heavy_row] = heavy_weight;
+  fit_case c = with_weight(heavy);
+  c.C = float_overflowing_C;
+  EXPECT_EQ(fitted<float>(res, c),
+            "sample-weight: row 3: C*w overflows float32; lower #:C or "
+            "rescale the weights");
+  c.C = double_overflowing_C;
+  EXPECT_EQ(fitted<double>(res, c),
+            "sample-weight: row 3: C*w overflows float64; lower #:C or "
+            "rescale the weights");
+}
+
 TEST(svr_refusal, F_float32_refuses_an_epsilon_that_narrows_to_infinity) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
@@ -216,7 +250,7 @@ TEST(svr_refusal, F_a_zero_weight_extreme_is_left_out_of_the_span) {
   fit_case c = with_weight(w);
   c.epsilon = (target_step * static_cast<double>(rows - 2) / 2) + default_tol;
   EXPECT_EQ(fitted<double>(res, c).rfind(
-                "y: the targets of positive weight span at most", 0),
+                "y: the targets of positive weight span less than", 0),
             0U);
   c.weight = std::nullopt;
   EXPECT_EQ(fitted<double>(res, c), "accepted");

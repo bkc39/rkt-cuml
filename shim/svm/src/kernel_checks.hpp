@@ -47,11 +47,11 @@ void require_narrowed(const char* key, double v, bool positive) {
 // joins it.
 template <typename T, typename RowOf>
 void require_targets(double largest_abs_y, double epsilon, RowOf&& row_of) {
-  if (!(largest_abs_y + epsilon <= most_kernel_value<T>)) {
+  const double most = most_kernel_value<T> - epsilon;
+  if (!(largest_abs_y <= most)) {
     throw logic_error(
         std::format("y: element {}: |y| + epsilon can overflow {}; rescale y",
-                    std::forward<RowOf>(row_of)(most_kernel_value<T> - epsilon),
-                    float_name<T>));
+                    std::forward<RowOf>(row_of)(most), float_name<T>));
   }
 }
 

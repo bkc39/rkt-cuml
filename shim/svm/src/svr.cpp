@@ -1,17 +1,12 @@
 #include <cuml/svm/svm_parameter.h>
 
-// cuML's svr.hpp names raft::handle_t without including its header.
-// clang-format off
-#include <raft/core/handle.hpp>
-#include <cuml/svm/svr.hpp>
-// clang-format on
-
 #include <cmath>
 #include <cstdint>
 #include <format>
 #include <rmm/cuda_stream_view.hpp>
 #include <utility>
 
+#include "cuml_svr.hpp"
 #include "cumlrkt/common.hpp"
 #include "cumlrkt/rows.hpp"
 #include "cumlrkt/support.hpp"
@@ -64,7 +59,7 @@ void require_support(const T* y, const T* w, int64_t n, const fit_settings& s,
   const double gap = svr_initial_gap<T>(lowest, highest, s.epsilon);
   if (gap < static_cast<double>(static_cast<T>(s.tol))) {
     throw logic_error(
-        "y: the targets of positive weight span at most 2·epsilon + tol, so "
+        "y: the targets of positive weight span less than 2·epsilon + tol, so "
         "the fit has no support vectors; lower #:epsilon or #:tol");
   }
 }

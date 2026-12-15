@@ -116,8 +116,6 @@ double resolved_gamma(const fit_settings& s, const matrix<T, int64_t>& x,
   }
 }
 
-// X finite, its row norms, then between() (svr's target bound), then gamma,
-// the kernel bound and the cache: V0's order. Returns the gamma to fit with.
 template <typename T, typename Between>
 double require_fit_bounds(const fit_settings& s, const matrix<T, int64_t>& x,
                           const T* w, rmm::cuda_stream_view stream,
@@ -152,8 +150,6 @@ inline ML::SVM::SvmParameter solver_of(const fit_settings& s,
   return p;
 }
 
-// fit(columns, targets, param, kernel, model) -> n_iter: svcFit or svrFit on
-// the column-major copy of x, under the guard that frees cuML's buffers.
 template <typename T, typename Fit>
 std::pair<svm_parts<T>, int> fitted_parts(const raft::handle_t& handle,
                                           const matrix<T, int64_t>& x,

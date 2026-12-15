@@ -155,7 +155,7 @@ subject to 0 ≤ αᵢ, α*ᵢ ≤ C·wᵢ and Σ(αᵢ − α*ᵢ) = 0, until t
 @racket[tol]. @racket[y] is a device-vector of X's dtype. Kernels, @racket[gamma], the cache
 and the refusals of @racket[C], @racket[tol], @racket[gamma] and the weights are as for
 @racket[svc-fit]; @racket[epsilon] must be finite and at least 0 in X's dtype, and a y whose
-|yᵢ| + ε can overflow it is refused. When the targets of positive weight span at most
+|yᵢ| + ε can overflow it is refused. When the targets of positive weight span less than
 2·ε + @racket[tol] the fit would have no support vectors, so it is refused; lower
 @racket[epsilon]. Scaling y, @racket[epsilon], @racket[C] and @racket[tol] by a power of two
 scales the fit exactly. scikit-learn's @racket[cache-size] default is 200. The fit repeats bitwise.

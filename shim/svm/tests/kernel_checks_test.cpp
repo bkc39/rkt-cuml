@@ -272,6 +272,21 @@ TEST(kernel_checks, the_target_refusal_names_its_row_and_remedy) {
   }
 }
 
+TEST(kernel_checks, a_refused_target_lies_above_the_bound_its_row_search_uses) {
+  const double most = most_kernel_value<double>;
+  const double u = most - std::nextafter(most, 0.0);
+  const double largest = most - u;
+  bool found = true;
+  try {
+    require_targets<double>(largest, 1.5 * u, [&](double bound) {
+      found = largest > bound;
+      return int64_t{2};
+    });
+  } catch (const logic_error&) {
+  }
+  EXPECT_TRUE(found);
+}
+
 TEST(kernel_checks, the_initial_gap_is_the_span_less_twice_epsilon) {
   EXPECT_EQ(svr_initial_gap<double>(-1.0, 3.0, 0.5), 3.0);
   EXPECT_EQ(svr_initial_gap<float>(-1.0, 3.0, 0.5), 3.0);
