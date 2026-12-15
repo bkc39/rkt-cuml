@@ -3246,3 +3246,218 @@ names; l1-ratio range-checked always; L4's label code moved to
 - D2, the cache size. Not bitwise, and not rounding: the cache changes the SMO path (U8). A 1 MiB cache gives another fit than 1024 MiB in 96/96 cases (120×3, 300×4, 1000×8 × 4 seeds × 4 kernels × 2 dtypes), 100 MiB in 32/96; max |Δdecision| 0.020 (linear, poly, rbf), 6.6 (sigmoid), max |Δdual| 0.117, every fit with K3 ≤ 0.9995 tol. 1024 and 4096 MiB agree bitwise in all 96. D2 is: caches of 1024 and 4096 MiB give bit-identical fits; 1 and 100 MiB fits pass K. A cache-size whose `raft::cache::Cache` index overflows int32 is refused (U9).
 - T2, `'scale` against Python cuML's `_gamma`: bitwise in float32 on both blob fixtures and breast cancer, and in float64 on 2000×10 and breast cancer. Float64 300×4 is 1 ulp above Python's (CuPy's `var()` sums in another order), so T1 there runs with our gamma passed to Python as a number (the spec's §7 item 1); with Python's own gamma it was bitwise too.
 - Poly degree 40 in float64 (40×3 blobs, γ 1, coef0 1) passes the kernel bound and fits (n-iter 253, n-support (7 4), 0.2 s): U1 is not reached.
+
+
+## Decisions recorded in leg N0 (#118): exact nearest neighbours
+
+Upstream is libcuml 26.8.0 (`cpp/src/knn/knn.cu`) with cuVS 26.8.1, Python cuML 26.08.00 and
+sklearn 1.8.0, probed on the 3090 Ti. The owner's rulings Q-N1..Q-N6 stand; N0-a..N0-s were
+ruled as recommended.
+
+### 0. Probe results
+
+**Q1. Metrics.** Python's `VALID_METRICS["brute"]` (dense) has 17 names over 11 DistanceTypes:
+
+| canonical (Racket) | Python aliases | DistanceType (code) | returned value |
+|---|---|---|---|
+| `'euclidean` | `l2` | L2SqrtExpanded (1) | true distance (the sqrt), within 1 ulp of √ŝ |
+| `'sqeuclidean` | | L2Expanded (0) | squared distance |
+| `'manhattan` | `l1`, `cityblock`, `taxicab` | L1 (3) | |
+| `'chebyshev` | `linf` | Linf (7) | |
+| `'minkowski` | `lp` | LpUnexpanded (9), with `metric_arg` = p as a float | |
+| `'canberra` | | Canberra (8) | 0/0 terms count as 0 |
+| `'cosine` | | CosineExpanded (2) | 1 − cos; can be −1.2e-7 |
+| `'correlation` | | CorrelationExpanded (10) | |
+| `'inner-product` | `inner_product` | InnerProduct (6) | the inner product, **largest first** |
+| `'haversine` | | Haversine (13) | needs exactly 2 columns |
+| `'jensenshannon` | | JensenShannon (15) | √(½Σ p ln(2p/(p+q)) + q ln(2q/(p+q))), **rows not normalised** |
+
+- **Rows are not normalised for Jensen–Shannon.** On unnormalised rows the result differs from scipy's by 0.19; on rows that sum to 1 it matches to 5.4e-7.
+- **Not accepted for dense brute force.** Python refuses braycurtis, jaccard, hellinger, hamming, dice, russellrao and kldivergence. Raw cuVS throws for 11, 14 and 19, and returns NaN or constants for hellinger, kl, hamming and russellrao.
+- **The Minkowski rewrite (Python `fit`).**
+  - p = 1 becomes manhattan, p = 2 becomes euclidean and p = ∞ becomes chebyshev. Otherwise `effective_metric_params_ = {"p": p}`.
+  - The rewrite changes the numbers: minkowski p = 2 is bitwise L2SqrtExpanded and differs from Lp(2).
+  - Aliases are not normalised: `effective_metric_` stays `"l2"`.
+- **Python defaults:** n_neighbors 5, algorithm `'auto'`, metric `'euclidean'`, p 2, plus radius 1.0, algo_params, metric_params and n_jobs.
+- **Where sklearn differs.**
+  - The default metric is `'minkowski'`. At p = 2 its distances are the same.
+  - `'auto'` picks a tree; the search is exact either way.
+  - p must be > 0, and sklearn has leaf_size.
+  - Distances are computed in float64.
+  - sklearn has no `inner_product` and no `jensenshannon`.
+- **Python `'auto'` is not always brute force.** It picks RBC when there are 2 or 3 columns, the metric is euclidean, l2 or haversine, and √n ≥ k (probe: 400×2 → `rbc`). See N0-m.
+- **Fitted attributes:** `n_samples_fit_`, `n_features_in_`, `effective_metric_` and `effective_metric_params_`.
+
+**Q2. float64.**
+- Python converts on the host when given numpy input: numpy's `astype` keeps subnormals.
+- On device (CuPy) input it uses CuPy's `astype`, which **flushes float32 subnormals to ±0**.
+  - Probe p15: 1e-40 becomes 0.0 and −1e-45 becomes −0.0.
+  - The L1 distances then differ (1.6e-40 against 0).
+- Python with float64 input is bitwise equal to raw search on numpy-rounded rows, for all 11 metrics (p14).
+- cuVS kernels keep subnormals: L1 on 1e-39 data gives subnormal distances. Squares underflow, so sqeuclidean gives exactly 0.
+
+**Q3. Precision.** L2 and cosine are computed as ‖x‖² + ‖y‖² − 2x·y in float32 FP32, not TF32.
+- **Derived bounds and their measured worst ratio.** Measured on 4 seeds × {2000×4, 4000×32, 1000×300, 3000×64} × {uniform, 100 + N(0,1), clustered (5 centres, σ 1e-3), integers 0..3}, k = 10. Here u = 2⁻²⁴, γₖ = ku/(1 − ku) and η = 2⁻¹⁴⁹.
+
+| metric | ε for one pair (in selection space) | worst ratio measured |
+|---|---|---|
+| sqeuclidean, euclidean (on s = ‖x−y‖²) | γ_{d+3}(‖x‖+‖y‖)² + (d+2)η; euclidean value law \|D̂² − s\| ≤ ε + 4u·s | 0.30 |
+| manhattan | γ_{d+1}·s₁ | 0.35 |
+| chebyshev | u·s∞ | 0.50 |
+| minkowski, p ≥ 1 | γ_{d+4}·s_p + (dη)^{1/p} | 0.74 (p ∈ {1.5, 3, 8}); p = 100 needs the η term (error 0.353 against a bound of 0.362) |
+| canberra | γ_{d+3}·s_c | 0.40 |
+| cosine | γ_{d+4} (absolute) | 0.68 |
+| correlation | γ_{2d+6}(ρ_xρ_y + ρ_x² + ρ_y²), ρ = ‖x‖/‖x − x̄‖ | 0.12 (without the conditioning factor: 1.0e5) |
+| inner-product (on −x·y) | γ_d·Σ\|x_i\|\|y_i\| + dη | 0.45 |
+| jensenshannon (on J) | γ_{d+4}Σ(p\|ln(p/m)\| + q\|ln(q/m)\|) + 2uΣ(p+q); value law \|D̂ − √J\| ≤ √ε + 2uD̂ | 0.19 |
+| haversine | 2⁻¹⁹ absolute, on fixtures whose neighbours lie within π/2 (measured, 8× the 2.4e-7 seen) | — |
+
+- **Measured set differences against the exact top-k.**
+  - Continuous uniform data: at most 2 of 4000 rows differ, for every metric.
+  - Integer grid: 1067 to 2788 rows differ, all from exact ties.
+  - Clustered data under L2: 4000 of 4000 rows differ, because ε is much larger than the cluster gaps.
+  - Offset data: 823 rows under L2 and 751 under cosine.
+  - **The set law (R2) held in every case, with 0 violations.**
+- **Exact on integer data** (digits, every partial sum below 2²⁴):
+  - sqeuclidean, manhattan, chebyshev and inner-product equal the exact values bitwise;
+  - euclidean is within 1 ulp of √s, so it is not correctly rounded.
+
+**Q4. Ties and determinism** (p5, p6; 6 shapes × 2 data kinds × 4 metrics, 5 repeats in each of 2 processes).
+- **Distances repeat bitwise in 48 of 48 configurations,** within a process and across processes.
+- **Indices repeat bitwise whenever there are no ties and k ≤ 100.**
+- **Indices do not repeat in two situations** (2 to 5 distinct results out of 5 runs):
+  - L2 on integer-grid data, at every k;
+  - every metric at k = 1000.
+- **Index sets are equal, but tie order is not:** within groups of equal distance the order is not by index (301 of 312 groups mixed), and which tied rows fill the last places is not the lowest indices (0 of 198).
+- **Python cuML against the raw call** is bitwise on distances and indices (p10, p14).
+- **Against sklearn on digits** (float64 copy of the float32 rows):
+  - max |ΔD| is 1.9e-6 for grid queries and 3.1e-4 for off-grid euclidean;
+  - set differences are all exact ties (0 unexplained, 8 metrics × 2 query kinds).
+- **Permuting the training rows** keeps every pair's distance bitwise, for all 11 metrics at d ∈ {3, 16, 64}.
+- **Symmetry D(x, y) = D(y, x)** is bitwise for manhattan, chebyshev, minkowski and canberra at every d. It is not bitwise at d = 64 for sqeuclidean, euclidean, cosine and inner-product, nor for Jensen–Shannon at any d.
+- **An exact shift by 1024** on dyadic data is bitwise for manhattan, chebyshev and minkowski. L2 moves by up to 70.2 in squared distance at d = 64.
+
+**Q5. Self-exclusion.**
+- **Python's rule:** search k+1 neighbours. If any row has an exact 0 at column 1, a kernel swaps self to column 0 in rows where self is present. Then column 0 is dropped unconditionally.
+  - On data offset to 1000 with 16 columns, **self is kept in 7 of 2000 rows (cosine) and 4 of 2000 rows (correlation)** (U-N1).
+  - Self is absent from the k+1 search in 1994 of 2000 rows under L2 on that data: cancellation clamps many distances to 0, so they tie with self.
+- **sklearn's rule:** it zeroes the diagonal, removes self by index, and drops column 0 when self is absent.
+- **The computed self-distance under L2 is always exactly 0 or −0.** Under cosine it reaches 2.4e-7, and under correlation 3.9e-6.
+- **Duplicates.** Both libraries keep a duplicate of a point as its neighbour at distance 0.
+- **k = n − 1** returns every other row, in both libraries.
+- **k = 0 in Python's self mode** searches one neighbour, reads out of bounds, and returns shape (n, 0) (U-N2).
+- **Our rule (N0-g),** checked in p17 on 3 data kinds × 4 metrics:
+  - self is never kept;
+  - under L2, correlation and L1 the distances equal a search with row i deleted, bitwise;
+  - **under cosine they do not** (35 of 40 rows differ), so the deleted-row comparison is a referee law, not a bitwise one.
+
+**Q6. Raw `brute_force_knn` edge cases** (one subprocess each; ctypes aborts on a C++ throw, which `translate_exceptions` turns into a catchable error):
+
+| case | behaviour |
+|---|---|
+| k = 0 | throws "l2Knn: k must be > 0" |
+| k = −1 | throws, from `checked_mul` |
+| k = n | fine |
+| k > n | **silent**: pads with index −1 and distance FLT_MAX |
+| empty X | cudaErrorInvalidValue |
+| one row | fine |
+| 0 columns, 0 query rows | throws |
+| NaN or inf in X | **silent**: the row is never returned |
+| NaN in the query | **silent**: index 4294967295, distance 1.8e19 |
+| X·1e19 under L2 (‖x‖² > FLT_MAX) | **silent**: index 4294967295 |
+| X·1e37 under L1 | fine |
+| X·1e20 under cosine | all NaN |
+| X·1e-25 under L2 | all distances 0, so the indices mean nothing |
+| X·1e-25 under cosine | NaN |
+| cosine with a zero row | NaN |
+| correlation with a constant row | −inf |
+| correlation with d = 1 | all NaN |
+| haversine with d ≠ 2 | throws "requires 2 dimensions" |
+| haversine on ×100 data | fine |
+| jensenshannon with negative entries | NaN |
+| Lp with p = 0 | inf |
+| Lp with p = −2 | 0 |
+| Lp with p = NaN | NaN |
+| Lp with p = +inf (raw) | 1.0 everywhere |
+| Lp with p = 1e-3 | inf |
+| Lp with p = 60 | finite for the nearest neighbours |
+| inner product on X·1e19 | inf |
+| k = 1024, 1025, 2048, 4096, 16384 (n = 20000) | fine |
+
+**Q7.** Results are an m×k float32 matrix and an m×k int64 matrix, both row-major. Python's `return_distance=False` returns the indices only; the distances are computed anyway.
+
+### 3. Refusals, in order (`exn:fail:cuml`, "nearest-neighbors-fit: …")
+
+**Racket, at fit:**
+1. `X: expected a device-matrix of float32 or float64, got ~e`.
+2. The hyperparameters, in table order:
+   - `n-neighbors`: `bounded-count/who` (1 to 2147483647).
+   - `algorithm`:
+     - `algorithm: '~a is not supported yet; use 'auto or 'brute` for `'ivfflat`, `'ivfpq` or `'rbc` (N0-o);
+     - otherwise `algorithm: expected 'auto or 'brute, got ~e`.
+   - `metric`:
+     - `metric: '~a is spelled '~a here` for an alias: `l2`, `l1`, `cityblock`, `taxicab`, `lp`, `linf`, or `inner_product` (N0-c);
+     - otherwise `metric: expected one of 'euclidean, 'sqeuclidean, 'manhattan, 'chebyshev, 'minkowski, 'canberra, 'cosine, 'correlation, 'inner-product, 'haversine or 'jensenshannon, got ~e`.
+   - `p`:
+     - `p: expected a real at least 1, or +inf.0, got ~e`, checked whatever the metric, as sklearn does;
+     - then `narrowed/who` to float32 (`p: ~a overflows float32`).
+3. `X: expected at least 1 row, got 0` and `X: expected at least 1 column, got 0`.
+4. `metric 'haversine: X: expected 2 columns (latitude and longitude in radians), got ~a`.
+5. `metric 'correlation: X: expected at least 2 columns, got 1`.
+
+**Shim, at fit** (scans run on X's own dtype, in double):
+
+6. `require_index("X", n, d)`, so n·d ≤ 2³¹ − 1 (N0-i).
+7. `require_finite("X")`.
+8. `require_bounded_rows("X")` against `squared_norm_bound<float>`, 2¹²⁵, whatever X's dtype. This also refuses every float64 value that would overflow float32.
+9. The per-metric scans:
+   - cosine: manifold's normless message, a squared norm of at least d·FLT_MIN;
+   - correlation: `X: row ~a: expected a row that is not constant under correlation (centred squared norm at least ~g times its squared norm), got ~g`, at the threshold 4γ_{d+2} (N0-j);
+   - jensenshannon: `X: row ~a, column ~a: expected a nonnegative value under jensenshannon, got ~g`;
+   - minkowski with p > 2: `X: the sum of |x − y|^p can overflow float32 (bound ~g); rescale X or lower #:p`, when (2M)^p·d > `most_float/overflow_margin`, M the largest |x| (N0-k).
+
+**kneighbors** ("nearest-neighbors-kneighbors: …"):
+1. `result: expected a nearest-neighbors-result, got ~e`.
+2. `X: expected #f or a device-matrix of float32 or float64, got ~e` (N0-f).
+3. `X: expected ~a columns, got ~a`, then `X: expected at least 1 row, got 0`.
+4. The count k, with k defaulting to the result's `n-neighbors`:
+   - `bounded-count/who`;
+   - with a query: `n-neighbors: expected at most ~a (the fitted rows), got ~a`;
+   - without one: `n-neighbors: expected at most ~a (the fitted rows less one, without X), got ~a`.
+5. Shim:
+   - `require_index("X", m, d)` and `require_index("result", m, k + self)`;
+   - steps 7 to 9 on the query, with the Minkowski M taken over both X and the query.
+6. After the search: `the search returned index ~a outside 0 to ~a` (N0-h).
+
+### 7. Decisions (taken as ruled unless the owner overturns one)
+
+| id | question | recommendation | alternative |
+|---|---|---|---|
+| N0-a | `kneighbors`: a family procedure, a generic, or both? | Family `nearest-neighbors-kneighbors` (the algorithm-prefix rule, like `kmeans-predict`) plus a generic `kneighbors` in `gen:neighbors` (`cuml/estimator`). N1's `kneighbors-graph` and N3's classifier and regressor implement the same generic. A bare `kneighbors` in the family would clash with the generic in `cuml/main`. | Bare `kneighbors` in the family over results only, with the estimator reached through `nearest-neighbors-model`. |
+| N0-b | `#:return-distance?` | Drop it: always `(values distances indices)`. The distances are computed anyway, and a result count that varies with a keyword is not Racket style. | Keep it, returning the indices alone when `#f`. |
+| N0-c | Metric spellings | The 11 canonical names (hyphenated `'inner-product`); the 7 aliases are refused with "is spelled". This follows UMAP's canonical-only precedent. | Accept all 17 of Python's names, with `effective-metric` keeping the alias. |
+| N0-d | p's range | [1, +inf.0], checked for every metric. That makes p a true metric, and the Minkowski bound in R1 holds through subadditivity. | sklearn's (0, ∞), adding a d^{1/p}·2M overflow check; R1 has no bound below 1. |
+| N0-e | Narrowing float64 | In the shim on the device, round-to-nearest-even with subnormals kept (numpy and `static_cast`). The twin sends numpy rows. No host round trip. | CuPy's flush-to-zero, which is what Python cuML does with device input. |
+| N0-f | The query's dtype against the fit's | Accept float32 or float64 whatever the fit's input was. The model is float32, as Python's is. | Refuse a mismatch, like svc (V0-l). |
+| N0-g | Self-exclusion rule | By index; when self is absent from the k+1, drop the (k+1)-th. This gives the k nearest over j ≠ i (S1–S4), and Python's U-N1 cannot happen. | Python's swap-and-drop-column-0 rule. |
+| N0-h | Check returned indices | After the search, refuse any index outside [0, n). The cost is O(mk). It guards N3's label gathers against U-N4/U-N5-style corruption. | Trust the inputs refused in §3. |
+| N0-i | Element limits | `require_index` on X (n·d), the query (m·d) and the result (m·(k+1)), each ≤ 2³¹ − 1, the repo's rule. It is conservative: cuVS uses int64 views. | Only what `brute_force_knn`'s `int` arguments need (n, d, m and k each ≤ int32). |
+| N0-j | Correlation on nearly constant rows | Refuse a centred squared norm below 4γ_{d+2}·‖x‖², where the expanded denominator could reach 0 or below. | Refuse only exactly constant rows, accepting ±inf or NaN near them. |
+| N0-k | Minkowski overflow for p > 2 | Refuse when (2M)^p·d > FLT_MAX/4. Underflow is accepted and covered by R1's (dη)^{1/p} term. | Accept inf distances. |
+| N0-l | Result fields with N1 in mind | Python's public attributes plus `fit-method` and an `index` field (`#f` now), so N1 adds no field. | N1 adds `index`, which changes the constructor. |
+| N0-m | `'auto` | Brute force, as Q-N5 says. The probe shows Python 26.08's `'auto` picks RBC for 2–3 columns (euclidean or haversine) when √n ≥ k; N1's spec should restate this for the owner. The twin passes `'brute`. | In N1, mirror Python's RBC rule. |
+| N0-n | rkt-raft version | Stay on "0.2" (the pin is 36b118d). int64 device arrays exist there; N1 bumps to 0.3 for `device-csr-matrix`. | Bump in N0 so the stack's base carries it. |
+| N0-o | Message for approximate algorithms | "not supported yet; use 'auto or 'brute", naming no leg (the V0-h precedent; the manual names no future work). | Name #119 in the message, as the brief suggests. |
+| N0-p | Tiny or subnormal data | Accept it outside cosine, where `first_normless_row` refuses it. L2 distances may underflow to 0, and R1's η terms cover that. | Refuse rows whose squared norm is below FLT_MIN under every metric. |
+| N0-q | `two_pass_precision` | Not offered (U-N3). The reference advises centring X. | A correct version: recompute the k candidates' distances in float64 and re-sort. |
+| N0-s | Slightly negative distances (sqeuclidean −0.0, cosine −1.2e-7) | Return them as computed (TC is bitwise); R1 allows them. | Clamp at 0, which breaks the bitwise parity with Python. |
+
+### Implementation notes
+
+- The shim runs steps 7–9 on X's own dtype (`require_bounded`, `require_searchable` in
+  `knn_checks.hpp`), then narrows; a strided or column-major view is first gathered in its own
+  dtype (`strided_rows`).
+- The exact oracle (`neighbors-oracle.rkt`) computes rational metrics exactly (integers when the
+  rows are integral, else rationals scaled by 2¹⁴⁹) and the transcendental ones (minkowski,
+  cosine, correlation, Jensen–Shannon, haversine) in double from exact sums, adding 2⁻⁴⁵ to ε
+  for the double rounding, in place of 128-bit bigfloat.
