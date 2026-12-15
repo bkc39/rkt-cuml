@@ -233,10 +233,12 @@ TEST(kernel_checks, predict_refuses_a_cache_size_that_is_not_positive) {
 namespace cumlrkt::svm {
 namespace {
 
+constexpr int64_t any_row = 7;
+
 template <typename T>
 bool targets_accepted(double largest, double epsilon) {
   try {
-    require_targets<T>(largest, epsilon, [](double) { return int64_t{7}; });
+    require_targets<T>(largest, epsilon, [](double) { return any_row; });
     return true;
   } catch (const logic_error&) {
     return false;
@@ -260,9 +262,11 @@ TEST(kernel_checks, targets_and_epsilon_stay_within_the_kernel_value) {
 }
 
 TEST(kernel_checks, the_target_refusal_names_its_row_and_remedy) {
+  constexpr double large_y = 3e38;
+  constexpr double large_epsilon = 1e38;
   try {
-    require_targets<float>(3e38, 1e38, [](double most) {
-      EXPECT_EQ(most, most_kernel_value<float> - 1e38);
+    require_targets<float>(large_y, large_epsilon, [](double most) {
+      EXPECT_EQ(most, most_kernel_value<float> - large_epsilon);
       return int64_t{4};
     });
     FAIL() << "accepted";
@@ -273,22 +277,22 @@ TEST(kernel_checks, the_target_refusal_names_its_row_and_remedy) {
 }
 
 TEST(kernel_checks, the_initial_gap_is_the_span_less_twice_epsilon) {
-  EXPECT_EQ(svr_initial_gap<double>(-1.0, 3.0, 0.5), 3.0);
-  EXPECT_EQ(svr_initial_gap<float>(-1.0, 3.0, 0.5), 3.0);
-  EXPECT_EQ(svr_initial_gap<double>(2.0, 2.0, 0.0), 0.0);
-  EXPECT_EQ(svr_initial_gap<double>(2.0, 2.0, 0.25), -0.5);
-  EXPECT_EQ(svr_initial_gap<float>(0.0, 1.0, 1e-50), 1.0);
+  EXPECT_EQ(svr_initial_gap<double>({-1.0, 3.0}, 0.5), 3.0);
+  EXPECT_EQ(svr_initial_gap<float>({-1.0, 3.0}, 0.5), 3.0);
+  EXPECT_EQ(svr_initial_gap<double>({2.0, 2.0}, 0.0), 0.0);
+  EXPECT_EQ(svr_initial_gap<double>({2.0, 2.0}, 0.25), -0.5);
+  EXPECT_EQ(svr_initial_gap<float>({0.0, 1.0}, 1e-50), 1.0);
 }
 
 TEST(kernel_checks, the_initial_gap_rounds_in_t) {
   const double y_max = 1.0 + 0x1p-30;
-  EXPECT_EQ(svr_initial_gap<double>(0.0, y_max, 0.0), y_max);
-  EXPECT_EQ(svr_initial_gap<float>(0.0, y_max, 0.0), 1.0);
+  EXPECT_EQ(svr_initial_gap<double>({0.0, y_max}, 0.0), y_max);
+  EXPECT_EQ(svr_initial_gap<float>({0.0, y_max}, 0.0), 1.0);
   const float e = 0.1F;
   const float expected = (-e - 0.0F) - (e - 1.0F);
-  EXPECT_EQ(svr_initial_gap<float>(0.0, 1.0, 0.1),
+  EXPECT_EQ(svr_initial_gap<float>({0.0, 1.0}, 0.1),
             static_cast<double>(expected));
-  EXPECT_NE(svr_initial_gap<float>(0.0, 1.0, 0.1), 1.0 - (2 * 0.1));
+  EXPECT_NE(svr_initial_gap<float>({0.0, 1.0}, 0.1), 1.0 - (2 * 0.1));
 }
 
 }  // namespace

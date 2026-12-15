@@ -140,7 +140,8 @@ std::vector<refusal> refusals() {
   wide.gamma = steep_gamma;
   fit_case constant_y = base();
   constant_y.y.assign(rows, constant_value);
-  fit_case broad_tube = with_settings({.epsilon = 2.0});
+  constexpr double broad_epsilon = 2.0;
+  fit_case broad_tube = with_settings({.epsilon = broad_epsilon});
   return {
       {with_settings({.C = inf}), "C: expected a positive value finite in"},
       {with_settings({.C = 0.0}), "C: expected a positive value finite in"},
