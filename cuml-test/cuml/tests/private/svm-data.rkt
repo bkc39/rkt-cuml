@@ -26,6 +26,7 @@
          (struct-out svm-case)
          (struct-out svm-fit)
          case-fit
+         dyadic
          dyadic-blobs
          encoded-labels
          fresh-rows

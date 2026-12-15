@@ -3,7 +3,7 @@
 (require (only-in cuml/svm svc-decision-function)
          (only-in math/bigfloat bf bf-precision bfexp bftanh bigfloat->rational)
          (only-in racket/flonum flsingle)
-         (only-in racket/list count first)
+         (only-in racket/list count first make-list)
          (only-in racket/match match match-define struct*)
          (only-in rackunit check-true test-case)
          (only-in raft device-vector->list)
@@ -24,6 +24,7 @@
                   weighted-cases))
 
 (provide (struct-out kkt)
+         balance-bound
          check-kkt
          check-referee
          check-weighted-kkt
@@ -31,9 +32,13 @@
          decision-ratio
          exact-decision
          exact-kernel
+         exact-rows
+         fit-kernel
          kkt-bounds
          kkt-of
          penalties
+         penalties-of
+         rounded
          signed-labels)
 
 (struct kkt
@@ -85,11 +90,14 @@
   (define narrow (if (eq? dt 'float32) flsingle values))
   (~> v exact->inexact narrow exact))
 
+(define (penalties-of C w n dt)
+  (define CT (rounded dt C))
+  (for/list ([wi (in-list (or w (make-list n 1)))])
+    (rounded dt (* CT wi))))
+
 (define (penalties c)
   (match-define (struct* svm-case ([C C] [w w] [y y] [dtype dt])) c)
-  (define CT (rounded dt C))
-  (for/list ([wi (in-list (or w (map (lambda (_) 1) y)))])
-    (rounded dt (* CT wi))))
+  (penalties-of C w (length y) dt))
 
 (define (kkt-bounds dt tol)
   (if (eq? dt 'float32)
