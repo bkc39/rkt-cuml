@@ -3,5 +3,5 @@
 (require (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/svr-oracle.rkt" check-svr-law))
 
-(test-gpu "the epsilon-SVR KKT law on the float32 grid at epsilon 1/2, even cases"
+(test-gpu "the epsilon-SVR KKT law on the float32 grid at epsilon 1/2, part 1 of 2"
   (check-svr-law 'float32 1/2 #:part '(2 . 0)))

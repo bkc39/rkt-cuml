@@ -54,7 +54,9 @@
 (test-gpu "the manual: svr-fit's support and predictions"
   (define s (svr-fit (Xr) (yr) #:C 10.0))
   (check-equal? (svr-result-n-support s) 5)
-  (check-equal? (device-vector->list (svr-predict s (Xr))) 'PREDICTIONS))
+  (check-equal?
+   (device-vector->list (svr-predict s (Xr)))
+   '(1.2000865936279297 3.900089740753174 5.100295066833496 3.7994391918182373 1.1000901460647583)))
 
 (test-gpu "the manual: svr-fit's refusals"
   (check-cuml-error 'logic

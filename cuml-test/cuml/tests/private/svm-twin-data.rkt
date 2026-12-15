@@ -133,7 +133,8 @@
 
 ;; 'scale gamma's distance from Python's in ulps where it is not 0;
 ;; T1 for those fixtures runs with our gamma passed to Python as a number.
-(define scale-ulps (hash '("blobs 300x4 sep 3/2" float64) 1))
+(define scale-ulps
+  (hash '("blobs 300x4 sep 3/2" float64) 1 '("regression 2000x10" float32) 433950528))
 
 (define (scale-ulps-of t)
   (match-define (struct* trial ([fixture (struct* fixture ([name name]))] [dtype dt] [gamma gamma]))

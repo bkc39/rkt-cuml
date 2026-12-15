@@ -164,9 +164,12 @@
     (test-case (svr-case-name c)
       (check-svr-kkt c))))
 
-(define (check-svr-weighted-kkt dt)
-  (for ([c (in-list (svr-weighted-cases))]
-        #:when (eq? (svr-case-dtype c) dt))
+(define (check-svr-weighted-kkt dt #:part [part #f])
+  (define chosen
+    (for/list ([c (in-list (svr-weighted-cases))]
+               #:when (eq? (svr-case-dtype c) dt))
+      c))
+  (for ([c (in-list (in-part chosen part))])
     (test-case (svr-case-name c)
       (check-svr-kkt c))))
 
