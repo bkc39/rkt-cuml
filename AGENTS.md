@@ -462,7 +462,7 @@ installs it from there first. rkt-polars' `threading-doc` builds against
 that pin, so the `layout` check fails unless both `threading-lib` trees
 have the same version and the same sources.
 
-`resyntax` (`scripts/resyntax.sh`) runs `scripts/resyntax-rules-test.rkt`,
+`resyntax` (`scripts/resyntax.sh`) runs its tests (`scripts/resyntax-*-test.rkt`),
 then Resyntax with the `cuml-recommendations` suite (the default
 recommendations and `cuml-rules`) against the merge base with the PR's base
 branch, which it asks `gh` for. `RESYNTAX_BASE=<ref>` names the base
@@ -472,7 +472,10 @@ timeout is `--analyzer-timeout MS` or `RESYNTAX_ANALYZER_TIMEOUT`, 120000 by
 default; `--file F` (repeatable) analyses files instead of a diff. Every file
 an analyzer timed out or failed on is listed as a warning (an Actions
 `::warning`), and the run still passes: the rules that need that analyzer did
-not run there, so raise the timeout to cover it. Resyntax's
+not run there, so raise the timeout to cover it. A file Resyntax skips
+(a `skipping` line: its initial analysis failed, and no rule ran on it) fails
+the run, named with the error; `scripts/resyntax-skip-test.rkt` pins it, and
+`plans/upstream-bugs.md` (Tooling) has the known trigger. Resyntax's
 `identifier-usage-analyzer` is quadratic (#128), so the library modules with
 large macro expansions, such as `estimator-support.rkt`, can take minutes.
 Its times on a loaded host (#128), the first four past the 120 s default, so skipped and listed: `pca.rkt` 522 s, `tsvd.rkt` 417 s,
