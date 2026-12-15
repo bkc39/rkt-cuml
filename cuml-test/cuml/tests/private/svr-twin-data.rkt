@@ -1,6 +1,7 @@
 #lang racket/base
 
-(require (only-in cuml/svm svr-fit svr-predict svr-result-gamma svr-result-n-iter svr-result-support)
+(require (for-syntax racket/base)
+         (only-in cuml/svm svr-fit svr-predict svr-result-gamma svr-result-n-iter svr-result-support)
          (only-in cuml/svm/private/native libcuml-version)
          (only-in json json-null)
          (only-in racket/match match-define struct*)

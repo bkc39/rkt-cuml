@@ -10,6 +10,7 @@
          (only-in "svm-oracle.rkt"
                   balance-bound
                   decision-ratio
+                  exact
                   exact-rows
                   fit-kernel
                   kkt-bounds
@@ -19,6 +20,7 @@
                   case-fit
                   svr-case
                   svr-case-dtype
+                  svr-case-epsilon
                   svr-case-kernel
                   svr-case-name
                   svr-kkt-cases
@@ -27,15 +29,13 @@
 
 (provide (struct-out svr-kkt)
          check-svr-kkt
+         check-svr-law
          check-svr-referee
          check-svr-weighted-kkt
          svr-kkt-of)
 
 (struct svr-kkt (box-excess balance gap violation zero-weight-dual support-exact rows-exact)
   #:transparent)
-
-(define (exact v)
-  (inexact->exact v))
 
 (define (spread-duals n support dual)
   (define full (make-vector n 0))
@@ -148,6 +148,22 @@
   (law-case "K7"
     (check-true rows)))
 
+(define (in-part cases part)
+  (for/list ([c (in-list cases)]
+             [i (in-naturals)]
+             #:when (or (not part) (= (modulo i (car part)) (cdr part))))
+    c))
+
+(define (check-svr-law dt epsilon #:part [part #f])
+  (define chosen
+    (for/list ([c (in-list (svr-kkt-cases))]
+               #:when (eq? (svr-case-dtype c) dt)
+               #:when (= (svr-case-epsilon c) epsilon))
+      c))
+  (for ([c (in-list (in-part chosen part))])
+    (test-case (svr-case-name c)
+      (check-svr-kkt c))))
+
 (define (check-svr-weighted-kkt dt)
   (for ([c (in-list (svr-weighted-cases))]
         #:when (eq? (svr-case-dtype c) dt))
@@ -162,9 +178,7 @@
                #:when (memq (svr-case-kernel c) kernels)
                #:when (memq (svr-case-dtype c) dtypes))
       c))
-  (for ([c (in-list chosen)]
-        [i (in-naturals)]
-        #:when (or (not part) (= (modulo i (car part)) (cdr part))))
+  (for ([c (in-list (in-part chosen part))])
     (match-define (struct* svr-case ([X X] [dtype dt])) c)
     (test-case (svr-case-name c)
       (define r (case-fit c))

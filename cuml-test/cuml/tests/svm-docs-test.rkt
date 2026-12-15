@@ -53,7 +53,7 @@
 
 (test-gpu "the manual: svr-fit's support and predictions"
   (define s (svr-fit (Xr) (yr) #:C 10.0))
-  (check-equal? (svr-result-n-support s) 'N-SUPPORT)
+  (check-equal? (svr-result-n-support s) 5)
   (check-equal? (device-vector->list (svr-predict s (Xr))) 'PREDICTIONS))
 
 (test-gpu "the manual: svr-fit's refusals"
@@ -66,4 +66,4 @@
    (lambda () (svr-fit (Xr) (list->device-vector '(2.0 2.0 2.0 2.0 2.0) #:dtype 'float32)))))
 
 (test-gpu "the manual: the svr estimator scores its training rows"
-  (check-equal? (score (fit (svr #:C 10.0) (Xr) (yr)) (Xr) (yr)) 'SCORE))
+  (check-equal? (score (fit (svr #:C 10.0) (Xr) (yr)) (Xr) (yr)) 0.9962601330742042))
