@@ -27,7 +27,10 @@
          classifier?
          decision-function
          predict-log-proba
-         predict-proba)
+         predict-proba
+         gen:neighbors
+         neighbors?
+         kneighbors)
 
 (define-generics estimator
                  (fit estimator X [y] #:sample-weight [sample-weight])
@@ -65,6 +68,8 @@
                  (predict-proba classifier X)
                  (predict-log-proba classifier X)
                  (decision-function classifier X))
+
+(define-generics neighbors (kneighbors neighbors [X] #:n-neighbors [n-neighbors]) #:requires (kneighbors))
 
 (define (keyword->symbol kw)
   (string->symbol (keyword->string kw)))

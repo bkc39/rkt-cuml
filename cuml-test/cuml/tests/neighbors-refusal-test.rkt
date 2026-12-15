@@ -1,0 +1,177 @@
+#lang racket/base
+
+(require (only-in cuml/neighbors
+                  nearest-neighbors-fit
+                  nearest-neighbors-kneighbors
+                  nearest-neighbors-result)
+         (only-in rackunit test-case)
+         (only-in raft device-matrix list*->device-matrix)
+         (only-in raft/tests/private/gpu test-gpu)
+         (only-in "private/cuml-error.rkt" check-cuml-error prefixed)
+         (only-in "private/linear-data.rkt" dtypes))
+
+(define rows
+  (for/list ([i (in-range 12)])
+    (for/list ([j (in-range 3)])
+      (+ 0.25 (* 0.5 (modulo (+ (* 7 i) (* 3 j)) 11))))))
+
+(define (on rows dt)
+  (list*->device-matrix rows #:dtype dt))
+
+(define (scaled by)
+  (for/list ([row (in-list rows)])
+    (map (lambda (v) (* by v)) row)))
+
+(define (with-row i row)
+  (for/list ([r (in-list rows)]
+             [j (in-naturals)])
+    (if (= i j) row r)))
+
+(define (with-cell v)
+  (with-row 0 (cons v (cdr (car rows)))))
+
+(define (columns k)
+  (for/list ([row (in-list rows)])
+    (for/list ([j (in-range k)])
+      (list-ref row (modulo j 3)))))
+
+(define (refused message thunk)
+  (check-cuml-error 'logic message thunk))
+
+(define metric-list
+  "'euclidean, 'sqeuclidean, 'manhattan, 'chebyshev, 'minkowski, 'canberra, 'cosine, 'correlation, 'inner-product, 'haversine or 'jensenshannon")
+
+(define fit-rows
+  `(("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" (#:n-neighbors . 0))
+    ("n-neighbors: expected an exact integer from 1 to 2147483647, got 2.0" (#:n-neighbors . 2.0))
+    ("algorithm: 'ivfflat is not supported yet; use 'auto or 'brute" (#:algorithm . ivfflat))
+    ("algorithm: 'ivfpq is not supported yet; use 'auto or 'brute" (#:algorithm . ivfpq))
+    ("algorithm: 'rbc is not supported yet; use 'auto or 'brute" (#:algorithm . rbc))
+    ("algorithm: expected 'auto or 'brute, got 'kd-tree" (#:algorithm . kd-tree))
+    ("metric: 'l2 is spelled 'euclidean here" (#:metric . l2))
+    ("metric: 'l1 is spelled 'manhattan here" (#:metric . l1))
+    ("metric: 'cityblock is spelled 'manhattan here" (#:metric . cityblock))
+    ("metric: 'taxicab is spelled 'manhattan here" (#:metric . taxicab))
+    ("metric: 'lp is spelled 'minkowski here" (#:metric . lp))
+    ("metric: 'linf is spelled 'chebyshev here" (#:metric . linf))
+    ("metric: 'inner_product is spelled 'inner-product here" (#:metric . inner_product))
+    (,(format "metric: expected one of ~a, got 'braycurtis" metric-list) (#:metric . braycurtis))
+    ("p: expected a real at least 1, or +inf.0, got 0" (#:p . 0))
+    ("p: expected a real at least 1, or +inf.0, got -2" (#:p . -2))
+    ("p: expected a real at least 1, or +inf.0, got +nan.0" (#:p . +nan.0))
+    ("p: expected a real at least 1, or +inf.0, got 0.5" (#:p . 0.5))
+    ("p: expected a real at least 1, or +inf.0, got 0.5" (#:p . 0.5) (#:metric . cosine))
+    ("p: 1e39 overflows float32" (#:p . 1e39))
+    ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
+     (#:n-neighbors . 0)
+     (#:metric . l2))))
+
+(define (fit-with dt kws [X-rows rows])
+  (define sorted (sort kws keyword<? #:key car))
+  (lambda ()
+    (keyword-apply nearest-neighbors-fit (map car sorted) (map cdr sorted) (list (on X-rows dt)))))
+
+(test-gpu "the hyperparameters are refused in table order, in both dtypes"
+  (for* ([dt (in-list dtypes)]
+         [row (in-list fit-rows)])
+    (test-case (format "~a ~a" dt (car row))
+      (refused (string-append "nearest-neighbors-fit: " (car row)) (fit-with dt (cdr row))))))
+
+(test-gpu "X's shape is refused before the shim"
+  (refused "nearest-neighbors-fit: X: expected a device-matrix of float32 or float64, got 'X"
+           (lambda () (nearest-neighbors-fit 'X)))
+  (refused (prefixed "nearest-neighbors-fit: X: expected a device-matrix of float32 or float64, got"
+                     #rx"")
+           (lambda () (nearest-neighbors-fit (device-matrix 2 2 #:dtype 'int32))))
+  (for ([dt (in-list dtypes)])
+    (refused "nearest-neighbors-fit: X: expected at least 1 row, got 0"
+             (lambda () (nearest-neighbors-fit (device-matrix 0 3 #:dtype dt))))
+    (refused "nearest-neighbors-fit: X: expected at least 1 column, got 0"
+             (lambda () (nearest-neighbors-fit (device-matrix 3 0 #:dtype dt))))
+    (for ([k (in-list '(1 3 4))])
+      (refused (format (string-append "nearest-neighbors-fit: metric 'haversine: X: expected 2 "
+                                      "columns (latitude and longitude in radians), got ~a")
+                       k)
+               (fit-with dt '((#:metric . haversine)) (columns k))))
+    (refused "nearest-neighbors-fit: metric 'correlation: X: expected at least 2 columns, got 1"
+             (fit-with dt '((#:metric . correlation)) (columns 1)))))
+
+(define (scan-rows dt)
+  `((#rx"^X: row 0, column 0: expected a finite value, got nan$" () ,(with-cell +nan.0))
+    (#rx"^X: row 0, column 0: expected a finite value, got inf$" () ,(with-cell +inf.0))
+    (#rx"^X: row 0, column 0: expected a finite value, got -inf$" () ,(with-cell -inf.0))
+    (#rx"^X: row 0: expected a squared norm of at most 4.253529586511731e\\+37, got "
+     ()
+     ,(scaled 1e19))
+    ,@(if (eq? dt 'float64)
+          `((#rx"^X: row 0: expected a squared norm of at most 4.253529586511731e\\+37, got "
+             ()
+             ,(with-cell 1e300)))
+          '())
+    (#rx"^X: row 3: expected a squared norm of at least [^ ]+ under cosine, got 0$"
+     ((#:metric . cosine))
+     ,(with-row 3 '(0.0 0.0 0.0)))
+    (#rx"^X: row 0: expected a squared norm of at least [^ ]+ under cosine, got "
+     ((#:metric . cosine))
+     ,(scaled 1e-25))
+    (#rx"^X: row 2: expected a row that is not constant under correlation \\(centred squared norm at least [^ ]+ times its squared norm\\), got 0$"
+     ((#:metric . correlation))
+     ,(with-row 2 '(1.5 1.5 1.5)))
+    (#rx"^X: row 0, column 1: expected a nonnegative value under jensenshannon, got -0.25$"
+     ((#:metric . jensenshannon))
+     ,(with-row 0 '(0.5 -0.25 0.75)))
+    (#rx"^X: the sum of \\|x − y\\|\\^p can overflow float32 \\(bound [^ ]+\\); rescale X or lower #:p$"
+     ((#:metric . minkowski) (#:p . 60))
+     ,(scaled 10))))
+
+(test-gpu "the shim's scans refuse what cuVS would search silently, at fit and at kneighbors"
+  (for* ([dt (in-list dtypes)]
+         [row (in-list (scan-rows dt))])
+    (define-values (pattern kws bad) (apply values row))
+    (test-case (format "~a ~a" dt pattern)
+      (refused (prefixed "nearest-neighbors-fit: " pattern) (fit-with dt kws bad))
+      (define sorted (sort kws keyword<? #:key car))
+      (define good
+        (keyword-apply nearest-neighbors-fit (map car sorted) (map cdr sorted) (list (on rows dt))))
+      (refused (prefixed "nearest-neighbors-kneighbors: " pattern)
+               (lambda () (nearest-neighbors-kneighbors good (on bad dt)))))))
+
+(test-gpu "kneighbors refuses its result, X and k in order"
+  (for ([dt (in-list dtypes)])
+    (define r (nearest-neighbors-fit (on rows dt)))
+    (refused "nearest-neighbors-kneighbors: result: expected a nearest-neighbors-result, got 'r"
+             (lambda () (nearest-neighbors-kneighbors 'r)))
+    (refused "nearest-neighbors-kneighbors: X: expected #f or a device-matrix of float32 or float64, got 'X"
+             (lambda () (nearest-neighbors-kneighbors r 'X)))
+    (refused "nearest-neighbors-kneighbors: X: expected 3 columns, got 2"
+             (lambda () (nearest-neighbors-kneighbors r (on '((1.0 2.0)) dt))))
+    (refused "nearest-neighbors-kneighbors: X: expected 3 columns, got 2"
+             (lambda () (nearest-neighbors-kneighbors r (device-matrix 0 2 #:dtype dt))))
+    (refused "nearest-neighbors-kneighbors: X: expected at least 1 row, got 0"
+             (lambda () (nearest-neighbors-kneighbors r (device-matrix 0 3 #:dtype dt))))
+    (refused "nearest-neighbors-kneighbors: n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
+             (lambda () (nearest-neighbors-kneighbors r (on rows dt) #:n-neighbors 0)))
+    (refused "nearest-neighbors-kneighbors: n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
+             (lambda () (nearest-neighbors-kneighbors r #:n-neighbors 0)))
+    (refused "nearest-neighbors-kneighbors: n-neighbors: expected at most 12 (the fitted rows), got 13"
+             (lambda () (nearest-neighbors-kneighbors r (on rows dt) #:n-neighbors 13)))
+    (refused (string-append "nearest-neighbors-kneighbors: n-neighbors: expected at most 11 (the "
+                            "fitted rows less one, without X), got 12")
+             (lambda () (nearest-neighbors-kneighbors r #:n-neighbors 12)))
+    (refused (string-append "nearest-neighbors-kneighbors: n-neighbors: expected at most 11 (the "
+                            "fitted rows less one, without X), got 12")
+             (lambda ()
+               (nearest-neighbors-kneighbors (nearest-neighbors-fit (on rows dt) #:n-neighbors 12))))))
+
+(test-gpu "a one-row fit has no self-mode neighbours"
+  (define r (nearest-neighbors-fit (on '((1.0 2.0 3.0)) 'float32)))
+  (refused (string-append "nearest-neighbors-kneighbors: n-neighbors: expected at most 0 (the "
+                          "fitted rows less one, without X), got 5")
+           (lambda () (nearest-neighbors-kneighbors r))))
+
+(test-gpu "a forged result whose metric code is unknown is refused by the shim"
+  (define r (nearest-neighbors-fit (on rows 'float32)))
+  (define forged
+    (struct-copy nearest-neighbors-result r [effective-metric 'braycurtis]))
+  (refused (prefixed "nearest-neighbors-kneighbors: " #rx"metric")
+           (lambda () (nearest-neighbors-kneighbors forged (on rows 'float32)))))
