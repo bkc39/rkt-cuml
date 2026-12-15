@@ -35,5 +35,6 @@
                                                            "cuml-fit"
                                                            t
                                                            1.0
-                                                           #:settings (hasheq 'epsilon ε 'tol z-tol)))))])
+                                                           #:settings
+                                                           (hasheq 'epsilon ε 'tol z-tol)))))])
         (check-equal? (hash-ref theirs 'support) '() (format "Z epsilon ~a" ε))))))

@@ -137,7 +137,9 @@
                       d
                       seed
                       C
-                      (if epsilon (format " epsilon ~a" epsilon) ""))
+                      (if epsilon
+                          (format " epsilon ~a" epsilon)
+                          ""))
               X
               y
               (weights-of seed n)
@@ -175,7 +177,12 @@
 
 (define (case-fit c #:tol [tol 1e-3] #:cache-size [cache-size 1024.0])
   (match-define (struct* svm-case
-                         ([X rows] [y y] [w w] [C C] [kernel kernel] [dtype dt] [gamma gamma]
+                         ([X rows] [y y]
+                                   [w w]
+                                   [C C]
+                                   [kernel kernel]
+                                   [dtype dt]
+                                   [gamma gamma]
                                    [epsilon epsilon]))
     c)
   (define X (on-matrix rows dt))

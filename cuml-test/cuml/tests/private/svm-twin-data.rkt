@@ -55,10 +55,9 @@
         (lambda (labels _dt) labels)
         (hasheq)
         (lambda (r X dt)
-          (hasheq 'predict
-                  (svc-predict r X)
-                  'decision_bits
-                  (floats->bits dt (device-vector->list (svc-decision-function r X)))))))
+          (hasheq 'predict (svc-predict r X)
+                  'decision_bits (floats->bits dt
+                                               (device-vector->list (svc-decision-function r X)))))))
 
 (struct fixture (name rows labels))
 
@@ -98,36 +97,23 @@
                          ([fixture (struct* fixture ([rows rows] [labels labels]))] [dtype dt]
                                                                                     [kernel kernel]))
     t)
-  (~> (hasheq 'op
-              op
-              'dtype
-              (symbol->string dt)
-              'X
-              (matrix->bits dt (device-matrix->list* (on-matrix rows dt)))
-              'y
-              ((twin-targets family) labels dt)
-              'w
-              (json-null)
-              'kernel
-              (symbol->string kernel)
-              'gamma
-              (gamma->json gamma)
-              'degree
-              3
-              'coef0
-              0.0
-              'C
-              1.0
-              'tol
-              1e-3
-              'cache_size
-              1024.0)
+  (~> (hasheq 'op op
+              'dtype (symbol->string dt)
+              'X (matrix->bits dt (device-matrix->list* (on-matrix rows dt)))
+              'y ((twin-targets family) labels dt)
+              'w (json-null)
+              'kernel (symbol->string kernel)
+              'gamma (gamma->json gamma)
+              'degree 3
+              'coef0 0.0
+              'C 1.0
+              'tol 1e-3
+              'cache_size 1024.0)
       (merged (twin-settings family))
       (merged settings)))
 
 (define (merged into from)
-  (for/fold ([h into])
-            ([(key v) (in-hash from)])
+  (for/fold ([h into]) ([(key v) (in-hash from)])
     (hash-set h key v)))
 
 (define (twin-params family #:unbound unbound)
@@ -161,16 +147,11 @@
 (define (result->hash family r rows dt)
   (match-define (struct* svm-fit ([sv sv] [support support] [dual dual] [b b] [n-iter n-iter]))
     (result->svm-fit r))
-  (merged (hasheq 'support
-                  support
-                  'n_iter
-                  n-iter
-                  'support_vectors_bits
-                  (matrix->bits dt sv)
-                  'dual_coef_bits
-                  (floats->bits dt dual)
-                  'intercept_bits
-                  (floats->bits dt (list b)))
+  (merged (hasheq 'support support
+                  'n_iter n-iter
+                  'support_vectors_bits (matrix->bits dt sv)
+                  'dual_coef_bits (floats->bits dt dual)
+                  'intercept_bits (floats->bits dt (list b)))
           ((twin-outputs family) r (on-matrix rows dt) dt)))
 
 (define (scale-gamma d variance)
@@ -211,10 +192,8 @@
     (test-case (format "~a ~a ~a gamma ~a" name dt kernel gamma)
       (when (eq? gamma 'scale)
         (law-case "T2"
-          (check-true (one-rounding? dt
-                                     (length (first rows))
-                                     (svm-fit-gamma (result->svm-fit r))
-                                     theirs))))
+          (check-true
+           (one-rounding? dt (length (first rows)) (svm-fit-gamma (result->svm-fit r)) theirs))))
       (define ours (result->hash family r rows dt))
       (define reference (if (departs? t r theirs) at-ours theirs))
       (for ([(key v) (in-hash ours)])

@@ -94,6 +94,5 @@
     (match-define (list dt kernel) arm)
     (test-case (format "~a ~a" dt kernel)
       (law-case "W4"
-        (check-equal?
-         (result->svm-fit (case-fit (blob-case "ones" dt kernel #:w (make-list 300 1))))
-         (result->svm-fit (case-fit (blob-case "none" dt kernel))))))))
+        (check-equal? (result->svm-fit (case-fit (blob-case "ones" dt kernel #:w (make-list 300 1))))
+                      (result->svm-fit (case-fit (blob-case "none" dt kernel))))))))

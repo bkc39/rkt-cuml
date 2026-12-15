@@ -10,9 +10,7 @@
 (define (setup)
   (define-values (rows labels) (dyadic-blobs 2000 6 41))
   (define X (on-matrix rows 'float32))
-  (define w
-    (on-vector (alternating-weights 2000)
-               'float32))
+  (define w (on-vector (alternating-weights 2000) 'float32))
   (define-values (small-rows small-labels) (dyadic-blobs 40 3 17))
   (define small (on-matrix small-rows 'float32))
   (define one-weight (on-vector (cons -1.0 (make-list 39 1.0)) 'float32))

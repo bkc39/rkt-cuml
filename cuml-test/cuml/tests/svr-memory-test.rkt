@@ -11,9 +11,7 @@
   (define-values (rows targets) (dyadic-regression 2000 6 41))
   (define X (on-matrix rows 'float32))
   (define y (on-vector targets 'float32))
-  (define w
-    (on-vector (alternating-weights 2000)
-               'float32))
+  (define w (on-vector (alternating-weights 2000) 'float32))
   (define-values (small-rows small-targets) (dyadic-regression 40 3 17))
   (define small (on-matrix small-rows 'float32))
   (define small-y (on-vector small-targets 'float32))

@@ -30,7 +30,8 @@
           (svr-fit X (on-vector ys dt) #:kernel kernel #:gamma gamma #:epsilon twin-epsilon))
         (lambda (ys dt) (floats->bits dt (device-vector->list (on-vector ys dt))))
         (hasheq 'epsilon twin-epsilon)
-        (lambda (r X dt) (hasheq 'predict_bits (floats->bits dt (device-vector->list (svr-predict r X)))))))
+        (lambda (r X dt)
+          (hasheq 'predict_bits (floats->bits dt (device-vector->list (svr-predict r X)))))))
 
 (define (regression n d seed)
   (define-values (rows targets) (dyadic-regression n d seed))

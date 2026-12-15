@@ -222,8 +222,7 @@
              (only-in "svm-oracle.rkt" test-gpu-part))
     (test-case "a fit repeats (S3)"
       (check-true #t))
-    (test-gpu-part "the referee holds (R1)" #:part 1 #:of 2
-      (check-true #t))
+    (test-gpu-part "the referee holds (R1)" #:part 1 #:of 2 (check-true #t))
     (test-gpu "a constant column gets coef 0 (S3, H1)"
       (check-true #t))
     (test-twin "the fit is Python's bit for bit (T1, F12)"

@@ -7,7 +7,12 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" on-vector)
          (only-in "private/linear-data.rkt" dtypes law-case on-matrix)
-         (only-in "private/svm-data.rkt" dyadic-regression fresh-rows kernels result->svm-fit svm-case)
+         (only-in "private/svm-data.rkt"
+                  dyadic-regression
+                  fresh-rows
+                  kernels
+                  result->svm-fit
+                  svm-case)
          (only-in "private/svr-oracle.rkt" check-svr-kkt))
 
 (define-values (big-rows big-targets) (dyadic-regression 5000 10 9))

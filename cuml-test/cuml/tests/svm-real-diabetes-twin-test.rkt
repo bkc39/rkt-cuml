@@ -10,10 +10,10 @@
 
 (test-twin "standardised diabetes: T1, T2 against Python cuML"
   (check-cuml-twins svr-twin
-                  (for*/list ([dt (in-list dtypes)]
-                                    [kernel (in-list kernels)]
-                                    [gamma (in-list twin-gammas)])
-                          (trial patients dt kernel gamma))))
+                    (for*/list ([dt (in-list dtypes)]
+                                [kernel (in-list kernels)]
+                                [gamma (in-list twin-gammas)])
+                      (trial patients dt kernel gamma))))
 
 (test-twin "standardised diabetes: S1, S2 against sklearn"
   (check-svr-sklearn-twins (for*/list ([dt (in-list dtypes)]

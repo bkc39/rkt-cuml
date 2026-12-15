@@ -36,9 +36,7 @@
   (for ([dt (in-list dtypes)])
     (test-case (format "~a" dt)
       (define X (on-matrix rows dt))
-      (define w
-        (on-vector (alternating-weights 120)
-                   dt))
+      (define w (on-vector (alternating-weights 120) dt))
       (define e (fit (svc #:kernel 'rbf #:C 2.0) X labels #:sample-weight w))
       (define r (svc-fit X labels #:kernel 'rbf #:C 2.0 #:sample-weight w))
       (check-true (fitted? e))

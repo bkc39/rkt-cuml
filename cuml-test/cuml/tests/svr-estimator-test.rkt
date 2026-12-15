@@ -31,9 +31,7 @@
     (test-case (format "~a" dt)
       (define X (on-matrix rows dt))
       (define y (on-vector targets dt))
-      (define w
-        (on-vector (alternating-weights 120)
-                   dt))
+      (define w (on-vector (alternating-weights 120) dt))
       (define e (fit (svr #:C 2.0 #:epsilon 0.05) X y #:sample-weight w))
       (define r (svr-fit X y #:C 2.0 #:epsilon 0.05 #:sample-weight w))
       (check-true (fitted? e))

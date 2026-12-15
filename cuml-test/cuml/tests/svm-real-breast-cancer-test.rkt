@@ -25,7 +25,7 @@
 
 (test-twin "standardised breast cancer: T1, T2 against Python cuML"
   (check-cuml-twins svc-twin
-                  (for*/list ([dt (in-list dtypes)]
+                    (for*/list ([dt (in-list dtypes)]
                                 [kernel (in-list kernels)]
                                 [gamma (in-list twin-gammas)])
                       (trial tumours dt kernel gamma))))

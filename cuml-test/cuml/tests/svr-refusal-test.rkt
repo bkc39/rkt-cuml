@@ -98,7 +98,8 @@
 (define float32-rows
   `(#hasheq((message . "svr-fit: epsilon: 1e+39 overflows float32") (#:epsilon . 1e39))
     #hasheq((message
-             . "svr-fit: sample-weight: row 0: C*w overflows float32; lower #:C or rescale the weights")
+             .
+             "svr-fit: sample-weight: row 0: C*w overflows float32; lower #:C or rescale the weights")
             (host-weights . ,(cons 1e38 (make-list 39 1.0)))
             (#:C . 10))
     #hasheq((message . "svr-fit: y: element 0: |y| + epsilon can overflow float32; rescale y")
@@ -113,7 +114,8 @@
   `(#hasheq((message . "svr-fit: y: element 0: |y| + epsilon can overflow float64; rescale y")
             (y . ,(with-target 1e308)))
     #hasheq((message
-             . "svr-fit: sample-weight: row 0: C*w overflows float64; lower #:C or rescale the weights")
+             .
+             "svr-fit: sample-weight: row 0: C*w overflows float64; lower #:C or rescale the weights")
             (host-weights . ,(cons 1e300 (make-list 39 1.0)))
             (#:C . 1e10))))
 
