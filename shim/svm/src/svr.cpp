@@ -55,8 +55,8 @@ void require_some_penalty(const T* w, int64_t n, double C,
 template <typename T>
 void require_support(const T* y, const T* w, int64_t n, const fit_settings& s,
                      rmm::cuda_stream_view stream) {
-  const auto [lowest, highest] = target_extremes(y, w, n, s.C, stream);
-  const double gap = svr_initial_gap<T>(lowest, highest, s.epsilon);
+  const double gap =
+      svr_initial_gap<T>(target_extremes(y, w, n, s.C, stream), s.epsilon);
   if (gap < static_cast<double>(static_cast<T>(s.tol))) {
     throw logic_error(
         "y: the targets of positive weight span less than 2·epsilon + tol, so "
@@ -119,10 +119,10 @@ int cuml_svm_svr_fit(void* handle, const rr_view* x, const rr_view* y,
         double* const gamma_out = raftrkt::require(gamma_used, "gamma_used");
         int32_t* const iter_out = raftrkt::require(n_iter, "n_iter");
         int32_t* const support_out = raftrkt::require(n_support, "n_support");
-        cumlrkt::svm::require_codes(kernel, gamma_mode);
         const cumlrkt::svm::fit_settings s{
             kernel, degree,  gamma_mode, gamma,    coef0,         C,
             tol,    epsilon, cache_size, max_iter, nochange_steps};
+        cumlrkt::svm::require_codes(s);
         cumlrkt::on_floats(x, "X", [&](auto tag) {
           const cumlrkt::svm::fit_report r =
               cumlrkt::svm::fit_into<decltype(tag)>(h, {x, y, sample_weight}, s,

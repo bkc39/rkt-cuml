@@ -58,7 +58,8 @@ void require_targets(double largest_abs_y, double epsilon, RowOf&& row_of) {
 // The first SMO iteration's gap, max fl(-e - y) - min fl(e - y) in T over the
 // rows of positive penalty: below tol, svrFit returns no support vectors.
 template <typename T>
-double svr_initial_gap(double y_min, double y_max, double epsilon) {
+double svr_initial_gap(std::pair<double, double> extremes, double epsilon) {
+  const auto [y_min, y_max] = extremes;
   const T e = static_cast<T>(epsilon);
   const T high = -e - static_cast<T>(y_min);
   const T low = e - static_cast<T>(y_max);

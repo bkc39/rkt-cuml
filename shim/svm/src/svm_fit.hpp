@@ -39,11 +39,12 @@ struct fit_settings {
   int32_t nochange_steps;
 };
 
-inline void require_codes(int32_t kernel, int32_t gamma_mode) {
-  if (kernel < CUML_SVM_KERNEL_LINEAR || kernel > CUML_SVM_KERNEL_SIGMOID) {
+inline void require_codes(const fit_settings& s) {
+  if (s.kernel < CUML_SVM_KERNEL_LINEAR || s.kernel > CUML_SVM_KERNEL_SIGMOID) {
     throw logic_error("kernel: expected a code from 0 to 3");
   }
-  if (gamma_mode < CUML_SVM_GAMMA_NUMBER || gamma_mode > CUML_SVM_GAMMA_AUTO) {
+  if (s.gamma_mode < CUML_SVM_GAMMA_NUMBER ||
+      s.gamma_mode > CUML_SVM_GAMMA_AUTO) {
     throw logic_error("gamma-mode: expected a code from 0 to 2");
   }
 }
