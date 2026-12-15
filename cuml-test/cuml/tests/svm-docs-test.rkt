@@ -1,14 +1,17 @@
 #lang racket/base
 
-(require (only-in cuml fit score svc)
+(require (only-in cuml fit score svc svr)
          (only-in cuml/svm
                   svc-decision-function
                   svc-fit
                   svc-predict
                   svc-result-n-support
-                  svc-result-support)
+                  svc-result-support
+                  svr-fit
+                  svr-predict
+                  svr-result-n-support)
          (only-in rackunit check-equal?)
-         (only-in raft device-vector->list list*->device-matrix)
+         (only-in raft device-vector->list list*->device-matrix list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" check-cuml-error))
 
@@ -41,3 +44,26 @@
 
 (test-gpu "the manual: the estimator scores its training rows"
   (check-equal? (score (fit (svc #:kernel 'linear) (X) y) (X) y) 1.0))
+
+(define (Xr)
+  (list*->device-matrix '((1.0) (2.0) (3.0) (4.0) (5.0)) #:dtype 'float32))
+
+(define (yr)
+  (list->device-vector '(1.1 4.0 5.0 3.9 1.0) #:dtype 'float32))
+
+(test-gpu "the manual: svr-fit's support and predictions"
+  (define s (svr-fit (Xr) (yr) #:C 10.0))
+  (check-equal? (svr-result-n-support s) 'N-SUPPORT)
+  (check-equal? (device-vector->list (svr-predict s (Xr))) 'PREDICTIONS))
+
+(test-gpu "the manual: svr-fit's refusals"
+  (check-cuml-error 'logic
+                    "svr-fit: epsilon: expected a nonnegative finite real, got -0.1"
+                    (lambda () (svr-fit (Xr) (yr) #:epsilon -0.1)))
+  (check-cuml-error
+   'logic
+   "svr-fit: y: the targets of positive weight span at most 2·epsilon + tol, so the fit has no support vectors; lower #:epsilon or #:tol"
+   (lambda () (svr-fit (Xr) (list->device-vector '(2.0 2.0 2.0 2.0 2.0) #:dtype 'float32)))))
+
+(test-gpu "the manual: the svr estimator scores its training rows"
+  (check-equal? (score (fit (svr #:C 10.0) (Xr) (yr)) (Xr) (yr)) 'SCORE))
