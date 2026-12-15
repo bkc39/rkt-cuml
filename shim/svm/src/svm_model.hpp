@@ -43,7 +43,7 @@ class model_guard {
 };
 
 template <typename T>
-struct svc_parts {
+struct svm_parts {
   buffer<T> support_vectors;
   buffer<int32_t> support;
   buffer<T> dual;
@@ -65,12 +65,12 @@ void copy_device(const T* from, int64_t count, T* to,
 }
 
 template <typename T>
-svc_parts<T> copy_out(const raft::handle_t& handle,
+svm_parts<T> copy_out(const raft::handle_t& handle,
                       const ML::SVM::SvmModel<T>& model) {
   const rmm::cuda_stream_view stream = stream_of(handle);
   const int64_t ns = model.n_support;
   const int64_t d = model.n_cols;
-  svc_parts<T> parts{scratch<T>(ns * d, stream),
+  svm_parts<T> parts{scratch<T>(ns * d, stream),
                      scratch<int32_t>(ns, stream),
                      scratch<T>(ns, stream),
                      scratch<T>(1, stream),
