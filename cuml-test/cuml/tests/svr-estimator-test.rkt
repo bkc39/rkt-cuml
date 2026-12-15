@@ -9,7 +9,7 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" on-vector)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svr-data.rkt" dyadic-regression svr-result->svm-fit))
+         (only-in "private/svm-data.rkt" alternating-weights dyadic-regression result->svm-fit))
 
 (test-case "parameters round-trip and print"
   (define e (svr #:C 2.5 #:kernel 'poly #:degree 2 #:gamma 'auto #:epsilon 0.25))
@@ -32,16 +32,15 @@
       (define X (on-matrix rows dt))
       (define y (on-vector targets dt))
       (define w
-        (on-vector (for/list ([i (in-range 120)])
-                     (if (odd? i) 2.0 1.0))
+        (on-vector (alternating-weights 120)
                    dt))
       (define e (fit (svr #:C 2.0 #:epsilon 0.05) X y #:sample-weight w))
       (define r (svr-fit X y #:C 2.0 #:epsilon 0.05 #:sample-weight w))
       (check-true (fitted? e))
-      (check-equal? (svr-result->svm-fit (svr-model e)) (svr-result->svm-fit r))
+      (check-equal? (result->svm-fit (svr-model e)) (result->svm-fit r))
       (check-equal? (device-vector->list (predict e X)) (device-vector->list (svr-predict r X)))
       (check-equal? (score e X y) (r2-score y (svr-predict r X)))
       (check-equal? (score e X y #:sample-weight w) (r2-score y (svr-predict r X) #:sample-weight w))
-      (check-equal? (svr-result->svm-fit
+      (check-equal? (result->svm-fit
                      (svr-model (fit (svr) X y #:sample-weight (on-vector (make-list 120 1.0) dt))))
-                    (svr-result->svm-fit (svr-model (fit (svr) X y)))))))
+                    (result->svm-fit (svr-model (fit (svr) X y)))))))

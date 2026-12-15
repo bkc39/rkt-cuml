@@ -8,8 +8,13 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" worst)
          (only-in "private/linear-data.rkt" check-law-case dtypes law-case on-matrix)
-         (only-in "private/svm-data.rkt" fresh-rows svm-fit)
-         (only-in "private/svr-data.rkt" case-fit dyadic-regression svr-case svr-result->svm-fit))
+         (only-in "private/svm-data.rkt"
+                  case-fit
+                  dyadic-regression
+                  fresh-rows
+                  result->svm-fit
+                  svm-case
+                  svm-fit))
 
 (define-values (rows targets) (dyadic-regression 300 4 1))
 (define probe (fresh-rows 200 4 1))
@@ -21,13 +26,13 @@
                          #:y [y targets]
                          #:w [w #f]
                          #:gamma [gamma 'scale])
-  (svr-case name X y w 1 1/10 kernel dt gamma))
+  (svm-case name X y w 1 kernel dt gamma 1/10))
 
 (define (base-gamma dt)
   (svr-result-gamma (case-fit (regression-case "base" dt 'rbf))))
 
 (define (predictions c)
-  (match-define (struct* svr-case ([dtype dt])) c)
+  (match-define (struct* svm-case ([dtype dt])) c)
   (device-vector->list (svr-predict (case-fit c) (on-matrix probe dt))))
 
 (define arms
@@ -62,8 +67,8 @@
       (define zeroed (regression-case "zeroed" dt kernel #:w w #:gamma g))
       (define deleted
         (regression-case "deleted" dt kernel #:X (kept rows) #:y (kept targets) #:gamma g))
-      (match-define (struct* svm-fit ([support zs])) (svr-result->svm-fit (case-fit zeroed)))
-      (match-define (struct* svm-fit ([support ds])) (svr-result->svm-fit (case-fit deleted)))
+      (match-define (struct* svm-fit ([support zs])) (result->svm-fit (case-fit zeroed)))
+      (match-define (struct* svm-fit ([support ds])) (result->svm-fit (case-fit deleted)))
       (law-case "W2 support"
         (check-equal? zs
                       (for/list ([i (in-list ds)])
@@ -92,5 +97,5 @@
     (test-case (format "~a ~a" dt kernel)
       (law-case "W4"
         (check-equal?
-         (svr-result->svm-fit (case-fit (regression-case "ones" dt kernel #:w (make-list 300 1))))
-         (svr-result->svm-fit (case-fit (regression-case "none" dt kernel))))))))
+         (result->svm-fit (case-fit (regression-case "ones" dt kernel #:w (make-list 300 1))))
+         (result->svm-fit (case-fit (regression-case "none" dt kernel))))))))

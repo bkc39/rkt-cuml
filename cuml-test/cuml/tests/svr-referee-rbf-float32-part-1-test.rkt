@@ -1,7 +1,7 @@
 #lang racket/base
 
-(require (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/svr-oracle.rkt" check-svr-referee))
+(require (only-in "private/svm-data.rkt" svr-kkt-cases)
+         (only-in "private/svm-oracle.rkt" check-referee test-gpu-part))
 
-(test-gpu "float32 rbf predictions lie within the exact referee's bound, part 1 of 7"
-  (check-svr-referee '(rbf) #:dtypes '(float32) #:part '(7 . 0)))
+(test-gpu-part "float32 rbf predictions lie within the exact referee's bound" #:part 1 #:of 7
+  (check-referee (svr-kkt-cases) '(rbf) #:dtypes '(float32)))

@@ -4,7 +4,7 @@
          (only-in racket/match match-define struct*)
          (only-in rackunit check-equal? test-case)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/svm-data.rkt" case-fit kkt-cases svc-result->svm-fit svm-fit)
+         (only-in "private/svm-data.rkt" case-fit kkt-cases result->svm-fit svm-fit)
          (only-in "private/svm-oracle.rkt" kkt-of kkt-rows-exact kkt-support-exact))
 
 (define (exactness c fit)
@@ -13,7 +13,7 @@
 
 (test-gpu "K6 and K7 refuse a repeated or missing support index and a support vector off X's rows"
   (define c (first (kkt-cases)))
-  (define fit (svc-result->svm-fit (case-fit c)))
+  (define fit (result->svm-fit (case-fit c)))
   (match-define (struct* svm-fit
                          ([sv (cons (cons v row) rows)] [support (and support (list* i _ more))]))
     fit)

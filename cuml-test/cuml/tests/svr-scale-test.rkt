@@ -5,10 +5,10 @@
          (only-in rackunit check-equal? test-case)
          (only-in raft device-vector->list)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in threading ~>)
          (only-in "private/common-data.rkt" on-vector worst)
          (only-in "private/linear-data.rkt" check-law-case dtypes law-case on-matrix)
-         (only-in "private/svm-data.rkt" kernels svm-fit)
-         (only-in "private/svr-data.rkt" dyadic-regression svr-result->svm-fit))
+         (only-in "private/svm-data.rkt" dyadic-regression kernels result->svm-fit svm-fit))
 
 (define-values (rows targets) (dyadic-regression 300 4 5))
 
@@ -16,20 +16,20 @@
 (define epsilon 0.1)
 (define tol 1e-3)
 
+(define (times by xs)
+  (map (lambda (v) (* by v)) xs))
+
 (define (fitted dt kernel gamma #:y [y targets] #:by [by 1])
   (define X (on-matrix rows dt))
   (define r
     (svr-fit X
-             (on-vector (map (lambda (v) (* by v)) y) dt)
+             (~> y (times by) (on-vector dt))
              #:kernel kernel
              #:gamma gamma
              #:C (* by C)
              #:epsilon (* by epsilon)
              #:tol (* by tol)))
-  (values (svr-result->svm-fit r) (device-vector->list (svr-predict r X))))
-
-(define (times by xs)
-  (map (lambda (v) (* by v)) xs))
+  (values (result->svm-fit r) (device-vector->list (svr-predict r X))))
 
 (test-gpu "scaling y, epsilon, C and tol by a power of two scales the fit exactly"
   (for* ([dt (in-list dtypes)]

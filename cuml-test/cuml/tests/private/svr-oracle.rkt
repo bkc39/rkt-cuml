@@ -1,51 +1,45 @@
 #lang racket/base
 
-(require (only-in cuml/svm svr-predict)
-         (only-in racket/list first)
-         (only-in racket/match match-define struct*)
-         (only-in rackunit check-equal? check-true test-case)
-         (only-in raft device-vector->list)
-         (only-in "linear-data.rkt" check-law-case law-case on-matrix)
-         (only-in "svm-data.rkt" fresh-rows svm-fit)
+(require (only-in racket/match match-define struct*)
+         (only-in rackunit check-equal? check-true)
+         (only-in "linear-data.rkt" check-law-case law-case)
+         (only-in "svm-data.rkt"
+                  case-fit
+                  result->svm-fit
+                  svm-case
+                  svm-case-dtype
+                  svm-fit
+                  svr-kkt-cases
+                  svr-weighted-cases)
          (only-in "svm-oracle.rkt"
                   balance-bound
-                  decision-ratio
+                  cases-of
+                  check-cases
                   exact
                   exact-rows
                   fit-kernel
                   kkt-bounds
+                  narrow
                   penalties-of
-                  rounded)
-         (only-in "svr-data.rkt"
-                  case-fit
-                  svr-case
-                  svr-case-dtype
-                  svr-case-epsilon
-                  svr-case-kernel
-                  svr-case-name
-                  svr-kkt-cases
-                  svr-result->svm-fit
-                  svr-weighted-cases))
+                  rounded
+                  spread-duals
+                  stepped))
 
 (provide (struct-out svr-kkt)
          check-svr-kkt
          check-svr-law
-         check-svr-referee
          check-svr-weighted-kkt
+         initial-gap
+         span-epsilon
          svr-kkt-of)
 
 (struct svr-kkt (box-excess balance gap violation zero-weight-dual support-exact rows-exact)
   #:transparent)
 
-(define (spread-duals n support dual)
-  (define full (make-vector n 0))
-  (for ([i (in-list support)]
-        [v (in-list dual)])
-    (vector-set! full i v))
-  full)
+(struct side (α α* C f⁺ f⁻))
 
 (define (svr-kkt-of c fit)
-  (match-define (struct* svr-case ([X X₀] [y y₀] [w w] [C C] [epsilon ε] [dtype dt])) c)
+  (match-define (struct* svm-case ([X X₀] [y y₀] [w w] [C C] [epsilon ε] [dtype dt])) c)
   (match-define (struct* svm-fit
                          ([sv sv₀] [support support]
                                    [dual dual₀]
@@ -68,32 +62,26 @@
   (define gs
     (for/list ([x (in-list X)])
       (for/sum ([s (in-list sv)] [d (in-list dual)]) (* d (k s x)))))
-  (define-values (ups lows)
-    (for/fold ([ups '()]
-               [lows '()])
-              ([g (in-list gs)]
+  (define sides
+    (for/list ([g (in-list gs)]
                [y (in-list ys)]
                [Ci (in-list Cs)]
-               [i (in-naturals)])
-      (define d (vector-ref duals i))
-      (define α (max d 0))
-      (define α* (max (- d) 0))
-      (define f⁺ (+ (- g y) εT))
-      (define f⁻ (- (- g y) εT))
-      (values (append (if (< α Ci)
-                          (list f⁺)
-                          '())
-                      (if (> α* 0)
-                          (list f⁻)
-                          '())
-                      ups)
-              (append (if (< α* Ci)
-                          (list f⁻)
-                          '())
-                      (if (> α 0)
-                          (list f⁺)
-                          '())
-                      lows))))
+               [d (in-vector duals)])
+      (side (max d 0) (max (- d) 0) Ci (+ (- g y) εT) (- (- g y) εT))))
+  (define ups
+    (append (for/list ([s (in-list sides)]
+                       #:when (< (side-α s) (side-C s)))
+              (side-f⁺ s))
+            (for/list ([s (in-list sides)]
+                       #:when (positive? (side-α* s)))
+              (side-f⁻ s))))
+  (define lows
+    (append (for/list ([s (in-list sides)]
+                       #:when (< (side-α* s) (side-C s)))
+              (side-f⁻ s))
+            (for/list ([s (in-list sides)]
+                       #:when (positive? (side-α s)))
+              (side-f⁺ s))))
   (define highest-low (apply max lows))
   (define lowest-up (apply min ups))
   (define total (for/sum ([d (in-list dual)]) (abs d)))
@@ -127,8 +115,8 @@
 
 (define kkt-tol 1e-3)
 
-(define (check-svr-kkt c [fit (svr-result->svm-fit (case-fit c))])
-  (define-values (box gap-bound) (kkt-bounds (svr-case-dtype c) kkt-tol))
+(define (check-svr-kkt c [fit (result->svm-fit (case-fit c))])
+  (define-values (box gap-bound) (kkt-bounds (svm-case-dtype c) kkt-tol))
   (match-define (struct* svr-kkt
                          ([box-excess excess] [balance ratio]
                                               [gap gap]
@@ -148,43 +136,15 @@
   (law-case "K7"
     (check-true rows)))
 
-(define (in-part cases part)
-  (for/list ([c (in-list cases)]
-             [i (in-naturals)]
-             #:when (or (not part) (= (modulo i (car part)) (cdr part))))
-    c))
+(define (check-svr-law dt epsilon)
+  (check-cases (cases-of (svr-kkt-cases) #:dtypes (list dt) #:epsilon epsilon) check-svr-kkt))
 
-(define (check-svr-law dt epsilon #:part [part #f])
-  (define chosen
-    (for/list ([c (in-list (svr-kkt-cases))]
-               #:when (eq? (svr-case-dtype c) dt)
-               #:when (= (svr-case-epsilon c) epsilon))
-      c))
-  (for ([c (in-list (in-part chosen part))])
-    (test-case (svr-case-name c)
-      (check-svr-kkt c))))
+(define (check-svr-weighted-kkt dt)
+  (check-cases (cases-of (svr-weighted-cases) #:dtypes (list dt)) check-svr-kkt))
 
-(define (check-svr-weighted-kkt dt #:part [part #f])
-  (define chosen
-    (for/list ([c (in-list (svr-weighted-cases))]
-               #:when (eq? (svr-case-dtype c) dt))
-      c))
-  (for ([c (in-list (in-part chosen part))])
-    (test-case (svr-case-name c)
-      (check-svr-kkt c))))
+(define (initial-gap dt y-min y-max ε)
+  (define e (narrow dt ε))
+  (narrow dt (- (narrow dt (- (- e) y-min)) (narrow dt (- e y-max)))))
 
-(define fresh 200)
-
-(define (check-svr-referee kernels #:dtypes [dtypes '(float32 float64)] #:part [part #f])
-  (define chosen
-    (for/list ([c (in-list (svr-kkt-cases))]
-               #:when (memq (svr-case-kernel c) kernels)
-               #:when (memq (svr-case-dtype c) dtypes))
-      c))
-  (for ([c (in-list (in-part chosen part))])
-    (match-define (struct* svr-case ([X X] [dtype dt])) c)
-    (test-case (svr-case-name c)
-      (define r (case-fit c))
-      (define rows (fresh-rows fresh (length (first X)) (length X)))
-      (define predictions (device-vector->list (svr-predict r (on-matrix rows dt))))
-      (check-law-case "R1" (decision-ratio (svr-result->svm-fit r) dt rows predictions) 1))))
+(define (span-epsilon dt ys tol k)
+  (stepped dt (narrow dt (/ (- (apply max ys) (apply min ys) (narrow dt tol)) 2)) k))

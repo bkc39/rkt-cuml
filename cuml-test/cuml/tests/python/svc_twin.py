@@ -4,7 +4,15 @@ and sklearn's on their float64 copy."""
 import numpy as np
 from cuml.svm import SVC as CuSVC
 from sklearn.svm import SVC as SkSVC
-from twin_common import from_bits, host, params_of, put, run
+from twin_common import (
+    from_bits,
+    host,
+    params_of,
+    put,
+    put_variance,
+    recording_variance,
+    run,
+)
 
 
 def inputs(case):
@@ -30,7 +38,8 @@ def settings(case):
 
 def cuml_fit(case):
     X, y, w = inputs(case)
-    m = CuSVC(**settings(case), output_type="numpy").fit(X, y, sample_weight=w)
+    model = recording_variance(CuSVC)(**settings(case), output_type="numpy")
+    m = model.fit(X, y, sample_weight=w)
     out = {
         "gamma": float(m._gamma),
         "support": [int(i) for i in np.asarray(host(m.support_)).ravel()],
@@ -38,6 +47,7 @@ def cuml_fit(case):
         "predict": [int(v) for v in np.asarray(host(m.predict(X))).ravel()],
     }
     put(out, "gamma64", np.asarray([m._gamma], dtype=np.float64))
+    put_variance(out, m, X.dtype)
     put(out, "support_vectors", np.asarray(host(m.support_vectors_), dtype=X.dtype))
     put(out, "dual_coef", np.asarray(host(m.dual_coef_), dtype=X.dtype))
     put(out, "intercept", np.asarray(host(m.intercept_), dtype=X.dtype))

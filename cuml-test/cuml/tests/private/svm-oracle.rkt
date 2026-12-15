@@ -1,23 +1,26 @@
 #lang racket/base
 
-(require (only-in cuml/svm svc-decision-function)
+(require (for-syntax racket/base syntax/parse)
          (only-in math/bigfloat bf bf-precision bfexp bftanh bigfloat->rational)
          (only-in racket/flonum flsingle)
          (only-in racket/list count first make-list)
          (only-in racket/match match match-define struct*)
          (only-in rackunit check-true test-case)
-         (only-in raft device-vector->list)
+         (only-in raft/tests/private/gpu test-gpu)
+         (only-in syntax/parse/define define-syntax-parse-rule)
          (only-in threading ~>)
          (only-in "common-data.rkt" gamma unit-roundoff)
          (only-in "exact-algebra.rkt" dot)
-         (only-in "linear-data.rkt" check-law-case law-case on-matrix)
+         (only-in "linear-data.rkt" check-law-case dtypes law-case on-matrix)
          (only-in "svm-data.rkt"
                   case-fit
+                  decisions
                   fresh-rows
-                  kkt-cases
-                  svc-result->svm-fit
+                  kernels
+                  result->svm-fit
                   svm-case
                   svm-case-dtype
+                  svm-case-epsilon
                   svm-case-kernel
                   svm-case-name
                   svm-fit
@@ -25,6 +28,8 @@
 
 (provide (struct-out kkt)
          balance-bound
+         cases-of
+         check-cases
          check-kkt
          check-referee
          check-weighted-kkt
@@ -37,10 +42,14 @@
          fit-kernel
          kkt-bounds
          kkt-of
+         narrow
          penalties
          penalties-of
          rounded
-         signed-labels)
+         signed-labels
+         spread-duals
+         stepped
+         test-gpu-part)
 
 (struct kkt
         (signs-agree box-excess
@@ -87,9 +96,17 @@
   (for/list ([v (in-list y)])
     (if (equal? v positive) 1 -1)))
 
+(define (narrow dt v)
+  (define single (if (eq? dt 'float32) flsingle values))
+  (~> v real->double-flonum single))
+
 (define (rounded dt v)
-  (define narrow (if (eq? dt 'float32) flsingle values))
-  (~> v exact->inexact narrow exact))
+  (exact (narrow dt v)))
+
+(define (stepped dt v k)
+  (define size (if (eq? dt 'float32) 4 8))
+  (define bits (integer-bytes->integer (real->floating-point-bytes v size) #t))
+  (floating-point-bytes->real (integer->integer-bytes (+ bits k) size #t)))
 
 (define (penalties-of C w n dt)
   (define CT (rounded dt C))
@@ -242,27 +259,56 @@
            [(zero? gap) 0]
            [else +inf.0]))))
 
+(define current-part (make-parameter #f))
+
+(define-syntax-parse-rule (test-gpu-part title:expr
+                                         #:part i:exact-positive-integer
+                                         #:of k:exact-positive-integer
+                                         body:expr ...+)
+  (test-gpu (format "~a, part ~a of ~a" title i k)
+    (parameterize ([current-part (cons (- i 1) k)])
+      body ...)))
+
+(define (in-part cases)
+  (match (current-part)
+    [#f cases]
+    [(cons i k)
+     (for/list ([c (in-list cases)]
+                [j (in-naturals)]
+                #:when (= (modulo j k) i))
+       c)]))
+
+(define (cases-of cases
+                  #:dtypes [chosen-dtypes dtypes]
+                  #:kernels [chosen-kernels kernels]
+                  #:epsilon [epsilon #f])
+  (for/list ([c (in-list cases)]
+             #:when (memq (svm-case-dtype c) chosen-dtypes)
+             #:when (memq (svm-case-kernel c) chosen-kernels)
+             #:when (or (not epsilon) (eqv? (svm-case-epsilon c) epsilon)))
+    c))
+
+(define (check-cases cases check)
+  (for ([c (in-list (in-part cases))])
+    (test-case (svm-case-name c)
+      (check c))))
+
 (define fresh 200)
 
-(define (check-referee kernels #:dtypes [dtypes '(float32 float64)] #:half [half #f])
-  (define chosen
-    (for/list ([c (in-list (kkt-cases))]
-               #:when (memq (svm-case-kernel c) kernels)
-               #:when (memq (svm-case-dtype c) dtypes))
-      c))
-  (for ([c (in-list chosen)]
-        [i (in-naturals)]
-        #:when (or (not half) (= (modulo i 2) half)))
-    (match-define (struct* svm-case ([X X] [dtype dt])) c)
-    (test-case (svm-case-name c)
-      (define r (case-fit c))
-      (define rows (fresh-rows fresh (length (first X)) (length X)))
-      (define decisions (device-vector->list (svc-decision-function r (on-matrix rows dt))))
-      (check-law-case "R1" (decision-ratio (svc-result->svm-fit r) dt rows decisions) 1))))
+(define (referee c)
+  (match-define (struct* svm-case ([X X] [dtype dt])) c)
+  (define r (case-fit c))
+  (define rows (fresh-rows fresh (length (first X)) (length X)))
+  (check-law-case "R1"
+                  (decision-ratio (result->svm-fit r) dt rows (decisions r (on-matrix rows dt)))
+                  1))
+
+(define (check-referee cases chosen-kernels #:dtypes [chosen-dtypes dtypes])
+  (check-cases (cases-of cases #:dtypes chosen-dtypes #:kernels chosen-kernels) referee))
 
 (define kkt-tol 1e-3)
 
-(define (check-kkt c [fit (svc-result->svm-fit (case-fit c))])
+(define (check-kkt c [fit (result->svm-fit (case-fit c))])
   (match-define (struct* svm-case ([dtype dt])) c)
   (define-values (box gap-bound) (kkt-bounds dt kkt-tol))
   (match-define (struct* kkt
@@ -290,7 +336,4 @@
     (check-true rows)))
 
 (define (check-weighted-kkt dt)
-  (for ([c (in-list (weighted-cases))]
-        #:when (eq? (svm-case-dtype c) dt))
-    (test-case (svm-case-name c)
-      (check-kkt c))))
+  (check-cases (cases-of (weighted-cases) #:dtypes (list dt)) check-kkt))

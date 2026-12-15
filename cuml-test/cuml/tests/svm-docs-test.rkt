@@ -64,7 +64,7 @@
                     (lambda () (svr-fit (Xr) (yr) #:epsilon -0.1)))
   (check-cuml-error
    'logic
-   "svr-fit: y: the targets of positive weight span at most 2·epsilon + tol, so the fit has no support vectors; lower #:epsilon or #:tol"
+   "svr-fit: y: the targets of positive weight span less than 2·epsilon + tol, so the fit has no support vectors; lower #:epsilon or #:tol"
    (lambda () (svr-fit (Xr) (list->device-vector '(2.0 2.0 2.0 2.0 2.0) #:dtype 'float32)))))
 
 (test-gpu "the manual: the svr estimator scores its training rows"

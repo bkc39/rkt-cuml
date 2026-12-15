@@ -7,8 +7,7 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" on-vector)
          (only-in "private/linear-data.rkt" dtypes law-case on-matrix)
-         (only-in "private/svm-data.rkt" fresh-rows kernels)
-         (only-in "private/svr-data.rkt" dyadic-regression svr-case svr-result->svm-fit)
+         (only-in "private/svm-data.rkt" dyadic-regression fresh-rows kernels result->svm-fit svm-case)
          (only-in "private/svr-oracle.rkt" check-svr-kkt))
 
 (define-values (big-rows big-targets) (dyadic-regression 5000 10 9))
@@ -21,7 +20,7 @@
       (define y (on-vector big-targets dt))
       (match-define (list first-fit second-fit third-fit)
         (for/list ([_ (in-range 3)])
-          (svr-result->svm-fit (svr-fit X y #:kernel kernel))))
+          (result->svm-fit (svr-fit X y #:kernel kernel))))
       (law-case "D1"
         (check-equal? second-fit first-fit)
         (check-equal? third-fit first-fit)))))
@@ -38,7 +37,7 @@
     (test-case (format "~a ~a" dt kernel)
       (match-define (list middle large)
         (for/list ([cache (in-list '(1024.0 4096.0))])
-          (svr-result->svm-fit (fit dt kernel #:cache-size cache))))
+          (result->svm-fit (fit dt kernel #:cache-size cache))))
       (law-case "D2"
         (check-equal? large middle)))))
 
@@ -47,8 +46,8 @@
          [kernel (in-list kernels)]
          [cache (in-list '(1.0 100.0))])
     (test-case (format "~a ~a cache ~a" dt kernel cache)
-      (define c (svr-case (format "cache ~a" cache) rows targets #f 1 1/10 kernel dt 'scale))
-      (check-svr-kkt c (svr-result->svm-fit (fit dt kernel #:cache-size cache))))))
+      (define c (svm-case (format "cache ~a" cache) rows targets #f 1 kernel dt 'scale 1/10))
+      (check-svr-kkt c (result->svm-fit (fit dt kernel #:cache-size cache))))))
 
 (test-gpu "predicting twice gives bit-identical results"
   (for* ([dt (in-list dtypes)]

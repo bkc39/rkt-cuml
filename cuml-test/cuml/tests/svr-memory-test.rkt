@@ -5,15 +5,14 @@
          (only-in "private/common-data.rkt" on-vector)
          (only-in "private/linear-data.rkt" on-matrix)
          (only-in "private/process-memory.rkt" test-fit-memory)
-         (only-in "private/svr-data.rkt" dyadic-regression))
+         (only-in "private/svm-data.rkt" alternating-weights dyadic-regression))
 
 (define (setup)
   (define-values (rows targets) (dyadic-regression 2000 6 41))
   (define X (on-matrix rows 'float32))
   (define y (on-vector targets 'float32))
   (define w
-    (on-vector (for/list ([i (in-range 2000)])
-                 (if (even? i) 1.0 2.0))
+    (on-vector (alternating-weights 2000)
                'float32))
   (define-values (small-rows small-targets) (dyadic-regression 40 3 17))
   (define small (on-matrix small-rows 'float32))
@@ -26,7 +25,7 @@
                       (lambda () (svr-fit small small-y #:sample-weight one-weight)))
                 (list #rx"^svr-fit: the kernel can overflow "
                       (lambda () (svr-fit small small-y #:gamma 1e30)))
-                (list #rx"^svr-fit: y: the targets of positive weight span at most "
+                (list #rx"^svr-fit: y: the targets of positive weight span less than "
                       (lambda () (svr-fit small small-y #:epsilon 100.0))))))
 
 (define fit-and-predict-buffers 5)

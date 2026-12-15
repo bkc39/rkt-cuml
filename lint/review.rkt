@@ -91,8 +91,9 @@
 
 (define-syntax-class test-form-name
   #:datum-literals
-  (test-gpu test-model-probe test-process-memory test-python test-twin test-without-gpu)
+  (test-gpu test-gpu-part test-model-probe test-process-memory test-python test-twin test-without-gpu)
   (pattern (~or* test-gpu
+                 test-gpu-part
                  test-model-probe
                  test-process-memory
                  test-python

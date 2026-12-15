@@ -14,7 +14,7 @@
          (only-in raft device-matrix device-vector->list dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" check-refused dyadic-blobs svc-result->svm-fit)
+         (only-in "private/svm-data.rkt" check-refused dyadic-blobs result->svm-fit)
          (only-in "private/svm-oracle.rkt" decision-bound))
 
 (define-values (rows labels) (dyadic-blobs 40 3 17))
@@ -249,7 +249,7 @@
   (match-define (list whole-labels whole-decisions)
     (applied (struct-copy svc-result tiny [cache-size 1024.0])))
   (check-equal? tiny-labels whole-labels)
-  (define fit (svc-result->svm-fit tiny))
+  (define fit (result->svm-fit tiny))
   (for ([x (in-list rows)]
         [batched (in-list tiny-decisions)]
         [whole (in-list whole-decisions)])

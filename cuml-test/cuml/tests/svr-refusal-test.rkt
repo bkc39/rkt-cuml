@@ -8,15 +8,15 @@
                   svr-result?
                   svr-result-n-support
                   svr-result-support-vectors)
-         (only-in racket/flonum flsingle)
          (only-in racket/list argmax first make-list)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-pred check-true test-case)
          (only-in raft device-matrix dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" check-refused dyadic-blobs)
-         (only-in "private/svr-data.rkt" dyadic-regression))
+         (only-in "private/svm-data.rkt" check-refused dyadic-blobs dyadic-regression)
+         (only-in "private/svm-oracle.rkt" narrow)
+         (only-in "private/svr-oracle.rkt" initial-gap span-epsilon))
 
 (define-values (rows targets) (dyadic-regression 40 3 17))
 
@@ -28,7 +28,7 @@
   (cons v (cdr targets)))
 
 (define no-support
-  "svr-fit: y: the targets of positive weight span at most 2·epsilon + tol, so the fit has no support vectors; lower #:epsilon or #:tol")
+  "svr-fit: y: the targets of positive weight span less than 2·epsilon + tol, so the fit has no support vectors; lower #:epsilon or #:tol")
 
 (define fit-rows
   `(#hasheq((message . "svr-fit: X: expected a device-matrix of float32 or float64, got 'x")
@@ -97,6 +97,10 @@
 
 (define float32-rows
   `(#hasheq((message . "svr-fit: epsilon: 1e+39 overflows float32") (#:epsilon . 1e39))
+    #hasheq((message
+             . "svr-fit: sample-weight: row 0: C*w overflows float32; lower #:C or rescale the weights")
+            (host-weights . ,(cons 1e38 (make-list 39 1.0)))
+            (#:C . 10))
     #hasheq((message . "svr-fit: y: element 0: |y| + epsilon can overflow float32; rescale y")
             (y . ,(with-target 3e38))
             (#:epsilon . 1e38))
@@ -107,7 +111,11 @@
 
 (define float64-rows
   `(#hasheq((message . "svr-fit: y: element 0: |y| + epsilon can overflow float64; rescale y")
-            (y . ,(with-target 1e308)))))
+            (y . ,(with-target 1e308)))
+    #hasheq((message
+             . "svr-fit: sample-weight: row 0: C*w overflows float64; lower #:C or rescale the weights")
+            (host-weights . ,(cons 1e300 (make-list 39 1.0)))
+            (#:C . 1e10))))
 
 (define (fit-call dt row)
   (define X (hash-ref row 'raw-X (lambda () (on-matrix (hash-ref row 'X rows) dt))))
@@ -183,26 +191,7 @@
    (lambda () (svr-predict (struct-copy svr-result r64 [cache-size -1.0]) (on-matrix rows 'float64))))
   (check-equal? (dtype (svr-result-support-vectors r64)) 'float64))
 
-(define (narrow dt)
-  (if (eq? dt 'float32)
-      (lambda (v) (flsingle (exact->inexact v)))
-      exact->inexact))
-
-(define (stepped dt v k)
-  (define size (if (eq? dt 'float32) 4 8))
-  (define bits (integer-bytes->integer (real->floating-point-bytes v size) #t))
-  (floating-point-bytes->real (integer->integer-bytes (+ bits k) size #t)))
-
-(define (initial-gap dt y-min y-max ε)
-  (define n (narrow dt))
-  (define e (n ε))
-  (n (- (n (- (- e) y-min)) (n (- e y-max)))))
-
 (define z-tol 1e-3)
-
-(define (span-epsilon dt ys k)
-  (define n (narrow dt))
-  (stepped dt (n (/ (- (apply max ys) (apply min ys) (n z-tol)) 2)) k))
 
 (define (check-z dt X ys ε #:weights [w #f] #:extremes [extremes ys])
   (define gap (initial-gap dt (apply min extremes) (apply max extremes) ε))
@@ -214,7 +203,7 @@
                #:epsilon ε
                #:tol z-tol
                #:gamma 1.0)))
-  (if (< gap ((narrow dt) z-tol))
+  (if (< gap (narrow dt z-tol))
       (check-refused no-support fit)
       (check-true (positive? (svr-result-n-support (fit))))))
 
@@ -222,16 +211,16 @@
   (for* ([dt (in-list dtypes)]
          [seed (in-list '(1 2))])
     (define-values (X y) (dyadic-regression 60 3 seed))
-    (define ys (map (narrow dt) y))
+    (define ys (map (lambda (v) (narrow dt v)) y))
     (test-case (format "~a seed ~a" dt seed)
       (for ([k (in-range -4 5)])
-        (check-z dt X ys (span-epsilon dt ys k))))))
+        (check-z dt X ys (span-epsilon dt ys z-tol k))))))
 
 (test-gpu "a span of exactly 2·epsilon + tol is fitted"
   (define tol (expt 2.0 -10))
   (for ([dt (in-list dtypes)])
     (define-values (X y) (dyadic-regression 60 3 1))
-    (define ys (map (narrow dt) y))
+    (define ys (map (lambda (v) (narrow dt v)) y))
     (define ε (/ (- (apply max ys) (apply min ys) tol) 2))
     (check-equal? (initial-gap dt (apply min ys) (apply max ys) ε) tol)
     (check-true (positive? (svr-result-n-support (svr-fit (on-matrix X dt)
@@ -243,7 +232,7 @@
 (test-gpu "a zero-weight extreme row is left out of the span"
   (for ([dt (in-list dtypes)])
     (define-values (X y) (dyadic-regression 60 3 9))
-    (define ys (map (narrow dt) y))
+    (define ys (map (lambda (v) (narrow dt v)) y))
     (define top (argmax values ys))
     (define w
       (for/list ([v (in-list ys)])
@@ -255,7 +244,7 @@
         v))
     (check-true (> (- top (apply max kept)) (* 3 z-tol)))
     (for ([k (in-list '(-1 0 1))])
-      (check-z dt X ys (span-epsilon dt kept k) #:weights w #:extremes kept))
+      (check-z dt X ys (span-epsilon dt kept z-tol k) #:weights w #:extremes kept))
     (check-refused no-support
                    (lambda ()
                      (svr-fit (on-matrix X dt)
