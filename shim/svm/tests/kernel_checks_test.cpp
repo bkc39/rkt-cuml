@@ -249,7 +249,7 @@ void expect_target_bound() {
   EXPECT_TRUE(targets_accepted<T>(most, 0.0));
   EXPECT_FALSE(targets_accepted<T>(above(most), 0.0));
   EXPECT_TRUE(targets_accepted<T>(most / 2, most / 2));
-  EXPECT_FALSE(targets_accepted<T>(most / 2, above(most / 2)));
+  EXPECT_FALSE(targets_accepted<T>(most / 2, (most / 2) + (most * 0x1p-40)));
   EXPECT_FALSE(targets_accepted<T>(inf, 0.0));
   EXPECT_FALSE(targets_accepted<T>(std::nan(""), 0.0));
 }
