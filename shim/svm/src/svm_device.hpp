@@ -27,6 +27,11 @@ double penalty_total(const T* w, int64_t n, double C,
                      rmm::cuda_stream_view stream);
 
 template <typename T>
+std::pair<double, double> target_extremes(const T* y, const T* w, int64_t n,
+                                          double C,
+                                          rmm::cuda_stream_view stream);
+
+template <typename T>
 double largest_squared_norm(const T* x, int64_t n, int64_t d,
                             rmm::cuda_stream_view stream);
 

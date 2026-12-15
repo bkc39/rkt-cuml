@@ -229,3 +229,67 @@ TEST(kernel_checks, predict_refuses_a_cache_size_that_is_not_positive) {
 
 }  // namespace
 }  // namespace cumlrkt::svm
+
+namespace cumlrkt::svm {
+namespace {
+
+template <typename T>
+bool targets_accepted(double largest, double epsilon) {
+  try {
+    require_targets<T>(largest, epsilon, [](double) { return int64_t{7}; });
+    return true;
+  } catch (const logic_error&) {
+    return false;
+  }
+}
+
+template <typename T>
+void expect_target_bound() {
+  const double most = most_kernel_value<T>;
+  EXPECT_TRUE(targets_accepted<T>(most, 0.0));
+  EXPECT_FALSE(targets_accepted<T>(above(most), 0.0));
+  EXPECT_TRUE(targets_accepted<T>(most / 2, most / 2));
+  EXPECT_FALSE(targets_accepted<T>(most / 2, above(most / 2)));
+  EXPECT_FALSE(targets_accepted<T>(inf, 0.0));
+  EXPECT_FALSE(targets_accepted<T>(std::nan(""), 0.0));
+}
+
+TEST(kernel_checks, targets_and_epsilon_stay_within_the_kernel_value) {
+  expect_target_bound<float>();
+  expect_target_bound<double>();
+}
+
+TEST(kernel_checks, the_target_refusal_names_its_row_and_remedy) {
+  try {
+    require_targets<float>(3e38, 1e38, [](double most) {
+      EXPECT_EQ(most, most_kernel_value<float> - 1e38);
+      return int64_t{4};
+    });
+    FAIL() << "accepted";
+  } catch (const logic_error& e) {
+    EXPECT_EQ(std::string(e.what()),
+              "y: element 4: |y| + epsilon can overflow float32; rescale y");
+  }
+}
+
+TEST(kernel_checks, the_initial_gap_is_the_span_less_twice_epsilon) {
+  EXPECT_EQ(svr_initial_gap<double>(-1.0, 3.0, 0.5), 3.0);
+  EXPECT_EQ(svr_initial_gap<float>(-1.0, 3.0, 0.5), 3.0);
+  EXPECT_EQ(svr_initial_gap<double>(2.0, 2.0, 0.0), 0.0);
+  EXPECT_EQ(svr_initial_gap<double>(2.0, 2.0, 0.25), -0.5);
+  EXPECT_EQ(svr_initial_gap<float>(0.0, 1.0, 1e-50), 1.0);
+}
+
+TEST(kernel_checks, the_initial_gap_rounds_in_t) {
+  const double y_max = 1.0 + 0x1p-30;
+  EXPECT_EQ(svr_initial_gap<double>(0.0, y_max, 0.0), y_max);
+  EXPECT_EQ(svr_initial_gap<float>(0.0, y_max, 0.0), 1.0);
+  const float e = 0.1F;
+  const float expected = (-e - 0.0F) - (e - 1.0F);
+  EXPECT_EQ(svr_initial_gap<float>(0.0, 1.0, 0.1),
+            static_cast<double>(expected));
+  EXPECT_NE(svr_initial_gap<float>(0.0, 1.0, 0.1), 1.0 - (2 * 0.1));
+}
+
+}  // namespace
+}  // namespace cumlrkt::svm

@@ -71,6 +71,18 @@ struct infinite_penalty {
 };
 
 template <typename T>
+struct weighted_target {
+  const T* y;
+  const T* w;
+  T C;
+  double absent;
+
+  __device__ double operator()(int64_t i) const {
+    return w == nullptr || C * w[i] > T{0} ? static_cast<double>(y[i]) : absent;
+  }
+};
+
+template <typename T>
 struct squared_norm {
   const T* x;
   int64_t d;
@@ -176,6 +188,22 @@ double penalty_total(const T* w, int64_t n, double C,
 }
 
 template <typename T>
+std::pair<double, double> target_extremes(const T* y, const T* w, int64_t n,
+                                          double C,
+                                          rmm::cuda_stream_view stream) {
+  const auto begin = thrust::counting_iterator<int64_t>(0);
+  const auto policy = rmm::exec_policy(stream);
+  const T c = static_cast<T>(C);
+  const double lowest = thrust::transform_reduce(
+      policy, begin, begin + n, weighted_target<T>{y, w, c, INFINITY}, INFINITY,
+      thrust::minimum<double>());
+  const double highest = thrust::transform_reduce(
+      policy, begin, begin + n, weighted_target<T>{y, w, c, -INFINITY},
+      -INFINITY, thrust::maximum<double>());
+  return {lowest, highest};
+}
+
+template <typename T>
 double largest_squared_norm(const T* x, int64_t n, int64_t d,
                             rmm::cuda_stream_view stream) {
   const auto begin = thrust::counting_iterator<int64_t>(0);
@@ -219,6 +247,8 @@ void threshold_labels(const T* decision, int64_t n, const L* classes, L* out,
                                              rmm::cuda_stream_view);           \
   template double penalty_total<T>(const T*, int64_t, double,                  \
                                    rmm::cuda_stream_view);                     \
+  template std::pair<double, double> target_extremes<T>(                       \
+      const T*, const T*, int64_t, double, rmm::cuda_stream_view);             \
   template double largest_squared_norm<T>(const T*, int64_t, int64_t,          \
                                           rmm::cuda_stream_view);              \
   template double absolute_total<T>(const T*, int64_t, rmm::cuda_stream_view); \

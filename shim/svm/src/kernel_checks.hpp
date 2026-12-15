@@ -7,6 +7,7 @@
 #include <format>
 #include <limits>
 #include <type_traits>
+#include <utility>
 
 #include "cumlrkt/limits.hpp"
 #include "cumlrkt/support.hpp"
@@ -40,6 +41,28 @@ void require_narrowed(const char* key, double v, bool positive) {
                                   positive ? "positive value" : "value",
                                   float_name<T>, printed(v)));
   }
+}
+
+// SmoSolver::SvrInit sets f to ±epsilon - y in T before any kernel sum
+// joins it.
+template <typename T, typename RowOf>
+void require_targets(double largest_abs_y, double epsilon, RowOf&& row_of) {
+  if (!(largest_abs_y + epsilon <= most_kernel_value<T>)) {
+    throw logic_error(
+        std::format("y: element {}: |y| + epsilon can overflow {}; rescale y",
+                    std::forward<RowOf>(row_of)(most_kernel_value<T> - epsilon),
+                    float_name<T>));
+  }
+}
+
+// The first SMO iteration's gap, max fl(-e - y) - min fl(e - y) in T over the
+// rows of positive penalty: below tol, svrFit returns no support vectors.
+template <typename T>
+double svr_initial_gap(double y_min, double y_max, double epsilon) {
+  const T e = static_cast<T>(epsilon);
+  const T high = -e - static_cast<T>(y_min);
+  const T low = e - static_cast<T>(y_max);
+  return static_cast<double>(static_cast<T>(high - low));
 }
 
 struct kernel_shape {

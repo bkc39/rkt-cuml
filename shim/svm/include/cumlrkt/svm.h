@@ -47,16 +47,33 @@ CUMLRKT_API int cuml_svm_svc_fit(
 CUMLRKT_API void cuml_svm_svc_fit_job(void* args, size_t args_len,
                                       rr_job_outcome* outcome);
 
+/* y: one per row of x, in x's dtype. Deposits in out as cuml_svm_svc_fit's
+   regions 0-3: support vectors row-major, int32 support ascending, 1 x n_s
+   dual (alpha - alpha*), intercept. */
+CUMLRKT_API int cuml_svm_svr_fit(void* handle, const rr_view* x,
+                                 const rr_view* y, const rr_view* sample_weight,
+                                 rr_deposit* out, int32_t kernel,
+                                 int32_t degree, int32_t gamma_mode,
+                                 double gamma, double coef0, double C,
+                                 double tol, double epsilon, double cache_size,
+                                 int32_t max_iter, int32_t nochange_steps,
+                                 double* gamma_used, int32_t* n_iter,
+                                 int32_t* n_support);
+CUMLRKT_API void cuml_svm_svr_fit_job(void* args, size_t args_len,
+                                      rr_job_outcome* outcome);
+
 /* Deposits in out one value per row of x: the decision function in x's
    dtype (mode 0), or classes[decision >= 0] in classes' dtype (mode 1;
    int32 0/1 when classes is NULL). */
-CUMLRKT_API int cuml_svm_svc_apply(
-    void* handle, const rr_view* x, const rr_view* support_vectors,
-    const rr_view* dual_coef, const rr_view* intercept, const rr_view* classes,
-    rr_deposit* out, int32_t kernel, int32_t degree, double gamma, double coef0,
-    double cache_size, int32_t mode);
-CUMLRKT_API void cuml_svm_svc_apply_job(void* args, size_t args_len,
-                                        rr_job_outcome* outcome);
+CUMLRKT_API int cuml_svm_apply(void* handle, const rr_view* x,
+                               const rr_view* support_vectors,
+                               const rr_view* dual_coef,
+                               const rr_view* intercept, const rr_view* classes,
+                               rr_deposit* out, int32_t kernel, int32_t degree,
+                               double gamma, double coef0, double cache_size,
+                               int32_t mode);
+CUMLRKT_API void cuml_svm_apply_job(void* args, size_t args_len,
+                                    rr_job_outcome* outcome);
 
 CUMLRKT_API int cuml_svm_label_classes(void* handle, const rr_view* y,
                                        rr_deposit* out);
