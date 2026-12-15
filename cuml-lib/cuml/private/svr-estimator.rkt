@@ -7,4 +7,7 @@
          svr-model
          svr?)
 
-(define-predictor svr #:hyperparameters svr-params #:fit svr-fit/who #:predict svr-predict/who)
+(define-predictor svr
+  #:hyperparameters svr-params
+  #:fit svr-fit/who
+  #:predict svr-predict/who)
