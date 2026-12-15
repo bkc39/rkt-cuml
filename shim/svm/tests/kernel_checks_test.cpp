@@ -234,6 +234,7 @@ namespace cumlrkt::svm {
 namespace {
 
 constexpr int64_t any_row = 7;
+constexpr double tying_ulps = 1.5;
 
 template <typename T>
 bool targets_accepted(double largest, double epsilon) {
@@ -282,7 +283,7 @@ TEST(kernel_checks, a_refused_target_lies_above_the_bound_its_row_search_uses) {
   const double largest = most - u;
   bool found = true;
   try {
-    require_targets<double>(largest, 1.5 * u, [&](double bound) {
+    require_targets<double>(largest, tying_ulps * u, [&](double bound) {
       found = largest > bound;
       return int64_t{2};
     });

@@ -34,6 +34,7 @@ constexpr double heavy_weight = 1e10;
 constexpr std::size_t heavy_row = 3;
 constexpr double float_overflowing_C = 1e30;
 constexpr double double_overflowing_C = 1e300;
+constexpr double tying_ulps = 1.5;
 
 struct fit_case {
   std::vector<double> x;
@@ -212,7 +213,7 @@ TEST(svr_refusal, F_a_target_refusal_names_a_real_row) {
   const double most = std::numeric_limits<double>::max() / 4;
   const double u = most - std::nextafter(most, 0.0);
   fit_case c = with_y(most - u, large_row);
-  c.epsilon = 1.5 * u;
+  c.epsilon = tying_ulps * u;
   EXPECT_EQ(fitted<double>(res, c), "accepted");
   c.y[large_row] = most;
   EXPECT_EQ(fitted<double>(res, c),
