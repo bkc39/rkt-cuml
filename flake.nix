@@ -50,6 +50,7 @@
         "linear-model"
         "manifold"
         "metrics"
+        "neighbors"
         "preprocessing"
         "svm"
       ];
