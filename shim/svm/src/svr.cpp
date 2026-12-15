@@ -1,9 +1,13 @@
 #include <cuml/svm/svm_parameter.h>
+
+// cuML's svr.hpp names raft::handle_t without including its header.
+// clang-format off
 #include <raft/core/handle.hpp>
+#include <cuml/svm/svr.hpp>
+// clang-format on
 
 #include <cmath>
 #include <cstdint>
-#include <cuml/svm/svr.hpp>
 #include <format>
 #include <rmm/cuda_stream_view.hpp>
 #include <utility>
