@@ -8,7 +8,7 @@
          (only-in racket/match match-define struct*)
          (only-in raft current-device-resources device-vector? dtype shape)
          (only-in raft/unsafe deposit->list)
-         (only-in "apply.rkt" checked-columns/who decision-values float-matrix svm-kernel-fit)
+         (only-in "apply.rkt" checked-columns/who decision-values/who float-matrix/who svm-kernel-fit)
          (only-in "kernel.rkt" svm-kernel svm-settings/who svm-solver)
          (only-in "native.rkt" cuml-svm-svr-fit-job))
 
@@ -55,7 +55,7 @@
                      #:sample-weight [sample-weight #f]
                      #:hyperparameters svr-params
                      #:resources [resources (current-device-resources)])
-  (float-matrix who X)
+  (float-matrix/who who X)
   (targets who X y)
   (define params (bound-params svr-params))
   (define-values (kernel-settings solver-settings) (svm-settings/who who params (dtype X)))
@@ -111,7 +111,7 @@
                                                [cache-size cache]))
     result)
   (checked-columns/who who sv X)
-  (decision-values who
-                   (svm-kernel-fit sv dual intercept kernel degree gamma coef0 cache)
-                   X
-                   resources))
+  (decision-values/who who
+                       (svm-kernel-fit sv dual intercept kernel degree gamma coef0 cache)
+                       X
+                       resources))

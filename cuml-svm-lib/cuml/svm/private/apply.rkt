@@ -12,14 +12,14 @@
 
 (provide (struct-out svm-kernel-fit)
          checked-columns/who
-         decision-values
-         float-matrix)
+         decision-values/who
+         float-matrix/who)
 
 (struct svm-kernel-fit (support-vectors dual-coef intercept kernel degree gamma coef0 cache-size))
 
 (define float-dtypes '(float32 float64))
 
-(define (float-matrix who X #:dtype [dt #f])
+(define/who (float-matrix who X #:dtype [dt #f])
   (define allowed
     (if dt
         (list dt)
@@ -31,14 +31,14 @@
 
 (define/who (checked-columns who sv X)
   (match-define (list _ columns) (shape sv))
-  (float-matrix who X #:dtype (dtype sv))
+  (float-matrix/who who X #:dtype (dtype sv))
   (match-define (list _ given) (shape X))
   (unless (= given columns)
     (logic-error "~a: X: expected ~a columns, got ~a" who columns given)))
 
 (define-codes apply-mode [decision 0] [labels 1])
 
-(define (decision-values who fit X resources #:classes [classes #f] #:mode [mode 'decision])
+(define/who (decision-values who fit X resources #:classes [classes #f] #:mode [mode 'decision])
   (match-define (svm-kernel-fit sv dual intercept kernel degree gamma coef0 cache) fit)
   (define out (deposit-for/who who resources))
   (cuml-svm-apply-job who

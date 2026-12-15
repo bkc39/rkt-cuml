@@ -18,7 +18,7 @@
          (only-in racket/match match match* match-define struct*)
          (only-in raft current-device-resources dtype shape)
          (only-in raft/unsafe deposit->list)
-         (only-in "apply.rkt" checked-columns/who decision-values float-matrix svm-kernel-fit)
+         (only-in "apply.rkt" checked-columns/who decision-values/who float-matrix/who svm-kernel-fit)
          (only-in "kernel.rkt" svm-kernel svm-settings/who svm-solver)
          (only-in "native.rkt" cuml-svm-svc-fit-job svm-label-jobs))
 
@@ -85,7 +85,7 @@
                      #:sample-weight [sample-weight #f]
                      #:hyperparameters svc-params
                      #:resources [resources (current-device-resources)])
-  (float-matrix who X)
+  (float-matrix/who who X)
   (define kind (y-kind/who who y))
   (define params (bound-params svc-params))
   (define-values (kernel-settings solver-settings) (svm-settings/who who params (dtype X)))
@@ -150,12 +150,12 @@
                                                [cache-size cache]))
     result)
   (checked-columns/who who sv X)
-  (decision-values who
-                   (svm-kernel-fit sv dual intercept kernel degree gamma coef0 cache)
-                   X
-                   resources
-                   #:classes (and (eq? mode 'labels) (class-view kind classes resources))
-                   #:mode mode))
+  (decision-values/who who
+                       (svm-kernel-fit sv dual intercept kernel degree gamma coef0 cache)
+                       X
+                       resources
+                       #:classes (and (eq? mode 'labels) (class-view kind classes resources))
+                       #:mode mode))
 
 (define/who (svc-decision-function who result X #:resources [resources (current-device-resources)])
   (applied who result X 'decision resources))
