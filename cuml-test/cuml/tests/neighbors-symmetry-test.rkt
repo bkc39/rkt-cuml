@@ -1,7 +1,7 @@
 #lang racket/base
 
 (require (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/neighbors-oracle.rkt" check-symmetry check-translation))
+         (only-in "private/neighbors-laws.rkt" check-symmetry check-translation))
 
 (test-gpu "D(x, y) and D(y, x) agree within the bound, bitwise where the kernel is symmetric"
   (check-symmetry))

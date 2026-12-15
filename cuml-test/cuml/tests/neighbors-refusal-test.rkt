@@ -121,7 +121,7 @@
      ((#:metric . jensenshannon))
      ,(with-row 0 '(0.5 -0.25 0.75)))
     (#rx"^X: the sum of \\|x − y\\|\\^p can overflow float32 \\(bound [^ ]+\\); rescale X or lower #:p$"
-     ((#:metric . minkowski) (#:p . 60))
+     ((#:metric . minkowski) (#:p . 30))
      ,(scaled 10))))
 
 (test-gpu "the shim's scans refuse what cuVS would search silently, at fit and at kneighbors"
@@ -135,6 +135,12 @@
         (keyword-apply nearest-neighbors-fit (map car sorted) (map cdr sorted) (list (on rows dt))))
       (refused (prefixed "nearest-neighbors-kneighbors: " pattern)
                (lambda () (nearest-neighbors-kneighbors good (on bad dt)))))))
+
+(test-gpu "minkowski at p 60 on X·10, the pinned upstream row, is refused at fit"
+  (for ([dt (in-list dtypes)])
+    (refused (prefixed "nearest-neighbors-fit: "
+                       #rx"^X: the sum of \\|x − y\\|\\^p can overflow float32 \\(bound ")
+             (fit-with dt '((#:metric . minkowski) (#:p . 60)) (scaled 10)))))
 
 (test-gpu "kneighbors refuses its result, X and k in order"
   (for ([dt (in-list dtypes)])
