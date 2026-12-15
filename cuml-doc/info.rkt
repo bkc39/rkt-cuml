@@ -9,6 +9,7 @@
   '("cuml-lib" "cuml-decomposition-lib"
                "cuml-linear-model-lib"
                "cuml-manifold-lib"
+               "cuml-neighbors-lib"
                "cuml-preprocessing-lib"
                "cuml-svm-lib"
                ("datasets-core" #:version "0.2")

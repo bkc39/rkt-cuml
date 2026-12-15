@@ -12,6 +12,7 @@
            "cuml-linear-model-lib"
            "cuml-manifold-lib"
            "cuml-metrics-lib"
+           "cuml-neighbors-lib"
            "cuml-preprocessing-lib"
            "cuml-svm-lib"
            ("datasets-core" #:version "0.1")))
@@ -21,6 +22,7 @@
                     "cuml-linear-model-lib"
                     "cuml-manifold-lib"
                     "cuml-metrics-lib"
+                    "cuml-neighbors-lib"
                     "cuml-preprocessing-lib"
                     "cuml-svm-lib"))
 (define pkg-desc "Racket bindings to NVIDIA cuML (no documentation)")

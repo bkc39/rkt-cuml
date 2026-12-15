@@ -13,6 +13,7 @@
                   gen:classifier
                   gen:clusterer
                   gen:estimator
+                  gen:neighbors
                   gen:predictor
                   gen:scorer
                   gen:transformer)
@@ -90,6 +91,11 @@
                        (append positional (list (or y (logic-error "~a: ~a needs y" who owner)))))))]
     [else proc]))
 
+(define (with-n-neighbors proc k)
+  (make-keyword-procedure
+   (lambda (keywords keyword-values . positional)
+     (keyword-call proc positional (cons (cons '#:n-neighbors k) (map cons keywords keyword-values))))))
+
 (define (call-fit proc who owner X y hyperparameters settings weighted? sample-weight)
   (define named
     (append (list (cons '#:params hyperparameters))
@@ -116,6 +122,7 @@
     #:attributes (generic kind [method 1])
     #:datum-literals (decision-function fit-transform
                                         inverse-transform
+                                        kneighbors
                                         predict
                                         predict-log-proba
                                         predict-proba
@@ -155,6 +162,11 @@
       #:with generic #'gen:transformer
       #:with (method ...) #'((define (inverse-transform e X)
                                (on-model proc 'inverse-transform e X))))
+    (pattern [kneighbors proc:expr]
+      #:attr kind #f
+      #:with generic #'gen:neighbors
+      #:with (method ...) #'((define (kneighbors e [X #f] #:n-neighbors [k #f])
+                               (on-model (with-n-neighbors proc k) 'kneighbors e X))))
     (pattern [score proc:expr (~optional (~and weighted #:sample-weight))]
       #:attr kind #f
       #:attr weight (and (attribute weighted) #'w)
