@@ -217,6 +217,10 @@
       # stages libglmnetcompat from GLMNET_NATIVE_LIB_PATH into native-libs.
       installGlmnet = skip: ''
         export GLMNET_NATIVE_LIB_PATH=${glmnetNative}
+        ${copyGlmnet skip}
+      '';
+
+      copyGlmnet = skip: ''
         _glmnet_src="$(mktemp -d)/glmnet"
         cp -r ${glmnet}/glmnet "$_glmnet_src"
         chmod -R u+w "$_glmnet_src"
@@ -231,6 +235,10 @@
       # libraries: RAFT_NATIVE_LIB_PATH supplies the nix-built shim.
       installRaft = dest: skip: ''
         export RAFT_NATIVE_LIB_PATH=${raft.shim}
+        ${linkRaft dest skip}
+      '';
+
+      linkRaft = dest: skip: ''
         _raft_root="${dest}"
         if [ ! -d "$_raft_root/raft" ]; then
           mkdir -p "$(dirname "$_raft_root")"
@@ -593,6 +601,34 @@
         export GLMNET_NATIVE_LIB_PATH=${glmnetNative}
       '';
 
+      # Resyntax expands the modules it reads, so the ci shell links raft and
+      # the cuml packages and compiles them. Expansion loads no native
+      # library: no shim is built or staged, and glmnet stages its bundled
+      # linux-cpu candidate.
+      provisionLinted = ''
+        _linted_hash=$(cat ${lib.concatMapStringsSep " " (p: "${p}/info.rkt") cumlPackages} \
+                       | sha256sum | cut -c1-16)
+        _linted_stamp="$PLTUSERHOME/.cuml-linked-$_linted_hash"
+        if [ ! -f "$_linted_stamp" ]; then
+          echo "Linking raft and the cuml packages into $PLTUSERHOME for Resyntax (no native libraries)"
+          rm -f "$PLTUSERHOME"/.cuml-linked-* 2>/dev/null || true
+          if (
+            set -e
+            ${installThreading "--skip-installed"}
+            ${installDocsDeps "--skip-installed"}
+            ${copyGlmnet "--skip-installed"}
+            ${linkRaft "$PLTUSERHOME/${baseNameOf (toString rkt-raft)}" "--skip-installed"}
+            ${installCuml "--skip-installed"}
+            raco setup -j 4 --no-docs --pkgs raft-x86_64-linux raft datasets-core datasets-uci glmnet \
+              ${cumlPackageNames}
+          ); then
+            touch "$_linted_stamp"
+          else
+            echo "cuml link FAILED; not stamped, so the next shell entry retries" >&2
+          fi
+        fi
+      '';
+
       provisionTools = ''
         _tools_id=$(printf '%s' "${racketTools.sources}" | sha256sum | cut -c1-16)
         _tools_stamp="$PLTUSERHOME/.tools-installed-$_tools_id"
@@ -751,7 +787,7 @@
 
         ci = pkgs.mkShell {
           packages = [ racket ];
-          shellHook = inCheckout (racketHome + provisionTools + provisionResyntax);
+          shellHook = inCheckout (racketHome + provisionLinted + provisionTools + provisionResyntax);
         };
       };
 
