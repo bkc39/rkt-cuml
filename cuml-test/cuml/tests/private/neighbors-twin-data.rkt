@@ -9,8 +9,8 @@
          (only-in json json-null)
          (only-in racket/match match-define)
          (only-in racket/math nan?)
-         (only-in racket/sequence in-slice)
          racket/runtime-path
+         (only-in racket/sequence in-slice)
          (only-in racket/string string-replace)
          (only-in rackunit check-equal? check-true test-case)
          (only-in raft device-matrix->list* list*->device-matrix)

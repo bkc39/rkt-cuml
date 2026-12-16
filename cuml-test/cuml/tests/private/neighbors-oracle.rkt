@@ -195,14 +195,14 @@
   (define violations
     (for/list ([D-row (in-list Ds)]
                [I-row (in-list Is)]
-               [row-terms (in-vector terms)]
+               [terms-row (in-vector terms)]
                [i (in-naturals)])
-      (row-violations metric row-terms D-row I-row i k n self name)))
+      (row-violations metric terms-row D-row I-row i k n self name)))
   (check-equal? (append* violations) '()))
 
-(define (row-violations metric row-terms D-row I-row i k n self name)
+(define (row-violations metric terms-row D-row I-row i k n self name)
   (define candidates
-    (for/list ([t (in-vector row-terms)]
+    (for/list ([t (in-vector terms-row)]
                [j (in-naturals)]
                #:unless (and self (= i j)))
       (match-define (cons e ε) t)
@@ -220,7 +220,7 @@
   (define R1
     (for*/list ([(D j) (in-parallel (in-list D-row) (in-list I-row))]
                 #:when (fitted? j)
-                [r (in-value (match (vector-ref row-terms j)
+                [r (in-value (match (vector-ref terms-row j)
                                [(cons e ε) (ratio-of metric (inexact->exact D) e ε)]))]
                 #:unless (<= r 1))
       (format "~a R1 row ~a index ~a: ~a of the bound" name i j r)))
@@ -228,7 +228,7 @@
     (for/fold ([m -inf.0])
               ([j (in-list I-row)]
                #:when (fitted? j))
-      (max m (car (vector-ref row-terms j)))))
+      (max m (car (vector-ref terms-row j)))))
   (define top
     (and (< k (length exact))
          (> (- (list-ref exact k) e-k) (* 2 ε-most))
