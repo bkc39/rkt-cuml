@@ -3481,3 +3481,8 @@ ruled as recommended.
   refuse (`usable`: zero rows; rows whose centred squared norm is below 8(d + 2)u of their squared
   norm), and S skips correlation on the offset-1000 data, where every row is refused. S5 skips
   inner-product, which ranks a row's duplicate behind any row with a larger inner product.
+- **Jensen–Shannon NaN clamped to 0 (U-N10).** cuVS rounds J below 0 for near-identical rows
+  and returns √J = NaN, ranked first. Inputs that could give a NaN are refused, so the shim
+  replaces a Jensen–Shannon NaN distance with 0 after the search (`zero_nan`) and keeps cuVS's
+  index order. The exact J there is within ε of 0, so R0 and R1 hold as written. TC compares D
+  bitwise except where Python's D is NaN under jensenshannon; there ours must be exactly 0.

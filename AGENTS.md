@@ -329,9 +329,12 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   squared norm at least d·FLT_MIN, under correlation a centred squared norm
   at least 4γ_{d+2} of the squared norm, under Jensen–Shannon no negative
   entry, under Minkowski p > 2 (2M)^p·d at most FLT_MAX/4.
+- *nn-js-nan.* After a Jensen–Shannon search `zero_nan` sets a NaN distance
+  to 0: cuVS rounds J below 0 for near-identical rows (U-N10).
 - *nn-twin.* `python/neighbors_twin.py` (ops `cuml-kneighbors`,
   `sklearn-kneighbors`, `params`): Python cuML bitwise up to ties
-  (`algorithm='brute'`), sklearn within the referee's ε.
+  (`algorithm='brute'`) except a Jensen–Shannon NaN, which must be our 0;
+  sklearn within the referee's ε.
 
 For MBSGD (`mbsgd.rkt`; the full rules are `plans/layout.md`'s L5 section):
 

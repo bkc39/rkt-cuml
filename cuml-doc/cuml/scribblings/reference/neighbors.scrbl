@@ -68,7 +68,7 @@ The k nearest fitted rows to each row of X: an m×k float32 matrix of distances,
 and an m×k int64 matrix of their row indices. Without X it searches the fitted rows, leaving out
 each row itself (a duplicate of it is still a neighbour), so k is at most n − 1. Rows at equal
 distance come in no fixed order, and which of them take the last places can differ between runs;
-the distances repeat exactly.
+the distances repeat exactly. A distance is never NaN.
 @examples[#:eval ev #:label #f
 (define-values (D I) (nearest-neighbors-kneighbors nn Q))
 (device-matrix->list* I)

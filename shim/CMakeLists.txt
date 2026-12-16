@@ -220,7 +220,8 @@ cumlrkt_family(neighbors
           common/src/rows.cu
   TESTS neighbors/tests/narrow_test.cpp neighbors/tests/drop_self_test.cpp
         neighbors/tests/knn_checks_test.cpp neighbors/tests/refusal_test.cpp
-        neighbors/tests/index_range_test.cpp neighbors/src/knn_checks.cu
+        neighbors/tests/index_range_test.cpp
+        neighbors/tests/jensen_shannon_test.cpp neighbors/src/knn_checks.cu
         neighbors/src/knn_device.cu common/src/rows.cu
 )
 if(TARGET cumlrkt_neighbors_tests)

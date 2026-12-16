@@ -9,6 +9,7 @@
          (only-in json json-null)
          (only-in racket/list take)
          (only-in racket/match match-define)
+         (only-in racket/math nan?)
          racket/runtime-path
          (only-in racket/string string-replace)
          (only-in rackunit check-equal? check-true test-case)
@@ -79,13 +80,20 @@
       '()
       (cons (take flat k) (rows-of (list-tail flat k) k))))
 
+(define (clamped metric rows)
+  (if (eq? metric 'jensenshannon)
+      (for/list ([row (in-list rows)])
+        (for/list ([v (in-list row)])
+          (if (nan? v) 0.0 v)))
+      rows))
+
 (define (check-cuml-twins twins)
   (for ([t (in-list twins)]
         [theirs (in-list (answers "cuml-kneighbors" twins))])
     (test-case (twin-name t)
       (define-values (r D I) (ours t))
       (define k (twin-k t))
-      (define D* (rows-of (bits->floats 'float32 (hash-ref theirs 'distances_bits)) k))
+      (define D* (clamped (twin-metric t) (rows-of (bits->floats 'float32 (hash-ref theirs 'distances_bits)) k)))
       (define I* (hash-ref theirs 'indices))
       (check-equal? (map (lambda (row) (floats->bits 'float32 row)) D)
                     (map (lambda (row) (floats->bits 'float32 row)) D*))

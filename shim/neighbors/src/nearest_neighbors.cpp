@@ -114,6 +114,11 @@ search_parts searched(const raft::handle_t& handle,
                       found.distances.data(), static_cast<int>(width), true,
                       true, static_cast<ML::distance::DistanceType>(s.metric),
                       static_cast<float>(s.p));
+  // Inputs that could give a NaN are refused, so a NaN here is cuVS rounding
+  // J below 0 for near-identical rows (plans/upstream-bugs.md U-N10).
+  if (s.metric == CUML_NEIGHBORS_METRIC_JENSENSHANNON) {
+    zero_nan(found.distances.data(), m * width, stream);
+  }
   settle(handle);
   if (!self) {
     return found;

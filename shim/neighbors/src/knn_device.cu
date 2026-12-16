@@ -66,6 +66,16 @@ struct without_self {
   }
 };
 
+struct nan_to_zero {
+  float* distances;
+
+  __device__ void operator()(int64_t e) const {
+    if (isnan(distances[e])) {
+      distances[e] = 0.0F;
+    }
+  }
+};
+
 struct outside {
   const int64_t* indices;
   int64_t lo;
@@ -96,6 +106,12 @@ void drop_self(const float* distances, const int64_t* indices, int64_t n,
   thrust::for_each(rmm::exec_policy(stream), rows, rows + (n * k),
                    without_self{distances, indices, positions.data(), k,
                                 out_distances, out_indices});
+}
+
+void zero_nan(float* distances, int64_t count, rmm::cuda_stream_view stream) {
+  const thrust::counting_iterator<int64_t> cells(0);
+  thrust::for_each(rmm::exec_policy(stream), cells, cells + count,
+                   nan_to_zero{distances});
 }
 
 int64_t first_out_of_range(const int64_t* indices, int64_t count, int64_t lo,

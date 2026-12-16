@@ -1,0 +1,49 @@
+#include <gtest/gtest.h>
+
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+#include "cumlrkt/neighbors.h"
+#include "neighbors_fixture.hpp"
+
+namespace cumlrkt::test {
+namespace {
+
+float bits(uint32_t b) {
+  return std::bit_cast<float>(b);
+}
+
+TEST(JensenShannon, NearIdenticalRowsAreNeverNaN) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const std::vector<float> x{bits(0x3f1b1e63), 0.0F, bits(0x3ec9c33a),
+                             bits(0x3f3c3127), bits(0x3e879db2), 0.0F};
+  const std::vector<float> q{bits(0x3f1b1fc7), 0.0F, bits(0x3ec9c072),
+                             bits(0x3f3c22d9), bits(0x3e87ba4d), 0.0F};
+  const filled<float> fx(res, x, {2, 3});
+  record fit(res);
+  ASSERT_EQ(cuml_neighbors_fit(res.handle, fx.view(), &fit.r,
+                               CUML_NEIGHBORS_METRIC_JENSENSHANNON, 2.0),
+            RR_OK)
+      << cuml_neighbors_last_error();
+  const filled<float> fq(res, q, {2, 3});
+  record out(res);
+  ASSERT_EQ(cuml_neighbors_kneighbors(res.handle, &fit.r.regions[0], fq.view(),
+                                      &out.r, 2,
+                                      CUML_NEIGHBORS_METRIC_JENSENSHANNON, 2.0),
+            RR_OK)
+      << cuml_neighbors_last_error();
+  const std::vector<float> d = out.read<float>(0);
+  const std::vector<int64_t> i = out.read<int64_t>(1);
+  for (const float v : d) {
+    EXPECT_FALSE(std::isnan(v));
+  }
+  EXPECT_EQ(i, (std::vector<int64_t>{0, 1, 1, 0}));
+  EXPECT_LE(d[0], 1e-4F);
+  EXPECT_LE(d[2], 1e-4F);
+}
+
+}  // namespace
+}  // namespace cumlrkt::test
