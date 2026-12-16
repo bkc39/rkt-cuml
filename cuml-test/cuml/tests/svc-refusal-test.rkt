@@ -18,7 +18,7 @@
          (only-in "private/linear-refusal-rows.rkt" [with-cell gram-with])
          (only-in "private/svm-data.rkt" check-refused dyadic-blobs result->svm-fit)
          (only-in "private/svm-oracle.rkt" decision-bound)
-         (only-in "private/svm-precomputed.rkt" gram-noisy gram-scaled linear-gram))
+         (only-in "private/svm-precomputed.rkt" gram-asymmetric gram-noisy gram-scaled linear-gram))
 
 (define-values (rows labels) (dyadic-blobs 40 3 17))
 
@@ -75,7 +75,7 @@
             (X . ,(gram-with gram 0 1 +nan.0)))
     #hasheq((message . "svc-fit: X: element (0, 1) is ")
             (#:kernel . precomputed)
-            (X . ,(gram-with gram 0 1 (+ 1.0 (list-ref (car gram) 1)))))
+            (X . ,(gram-asymmetric gram)))
     #hasheq((message . "svc-fit: X: element (0, 1) is ")
             (#:kernel . precomputed)
             (X . ,(gram-noisy gram 23)))

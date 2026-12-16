@@ -18,7 +18,7 @@
          (only-in "private/linear-refusal-rows.rkt" [with-cell gram-with])
          (only-in "private/svm-data.rkt" check-refused dyadic-blobs dyadic-regression fit-tol)
          (only-in "private/svm-oracle.rkt" narrow narrowed)
-         (only-in "private/svm-precomputed.rkt" gram-noisy gram-scaled linear-gram)
+         (only-in "private/svm-precomputed.rkt" gram-asymmetric gram-noisy gram-scaled linear-gram)
          (only-in "private/svr-oracle.rkt" half-span initial-gap span-epsilon))
 
 (define-values (rows targets) (dyadic-regression 40 3 17))
@@ -57,7 +57,7 @@
             (X . ,(gram-with gram 0 1 +nan.0)))
     #hasheq((message . "svr-fit: X: element (0, 1) is ")
             (#:kernel . precomputed)
-            (X . ,(gram-with gram 0 1 (+ 1.0 (list-ref (car gram) 1)))))
+            (X . ,(gram-asymmetric gram)))
     #hasheq((message . "svr-fit: X: element (0, 1) is ")
             (#:kernel . precomputed)
             (X . ,(gram-noisy gram 23)))

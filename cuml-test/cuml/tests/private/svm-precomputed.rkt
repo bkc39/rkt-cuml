@@ -16,6 +16,7 @@
          (only-in raft device-matrix->list*)
          (only-in "blob-data.rkt" normal-source)
          (only-in "linear-data.rkt" dtypes law-case on-matrix)
+         (only-in "linear-refusal-rows.rkt" with-cell)
          (only-in "svm-data.rkt"
                   case-fit
                   check-refused
@@ -38,12 +39,17 @@
          check-gram-exact
          check-linear-identity
          check-shape-laws
-         linear-gram
+         gram-asymmetric
          gram-noisy
-         gram-scaled)
+         gram-scaled
+         linear-gram)
 
 (define (linear-gram rows)
   (gram-rows (gram-source rows 'linear 1 3 0) rows))
+
+(define (gram-asymmetric G)
+  (match-define (cons (list* _ g₀₁ _) _) G)
+  (with-cell G 0 1 (+ 1.0 g₀₁)))
 
 (define (gram-scaled G by)
   (for/list ([row (in-list G)])
