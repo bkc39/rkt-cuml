@@ -14,5 +14,4 @@
   (match-define (struct* fixture ([rows rows] [labels ys])) patients)
   (for* ([dt (in-list dtypes)]
          [kernel (in-list '(linear rbf))])
-    (check-kkt
-     (svr-case (format "diabetes ~a ~a" dt kernel) rows ys kernel dt))))
+    (check-kkt (svr-case (format "diabetes ~a ~a" dt kernel) rows ys kernel dt))))

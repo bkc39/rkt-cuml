@@ -51,7 +51,15 @@
 
 (struct svr-case svm-case (epsilon) #:name svr-case-type #:constructor-name make-svr-case)
 
-(define (svr-case name X y kernel dtype #:w [w #f] #:C [C 1] #:gamma [gamma 'scale] #:epsilon [epsilon 1/10])
+(define (svr-case name
+                  X
+                  y
+                  kernel
+                  dtype
+                  #:w [w #f]
+                  #:C [C 1]
+                  #:gamma [gamma 'scale]
+                  #:epsilon [epsilon 1/10])
   (make-svr-case name X y w C kernel dtype gamma epsilon))
 
 (define (check-refused prefix thunk)
@@ -187,14 +195,14 @@
   (define X (on-matrix rows dt))
   (define weights (on-vector (and w (map exact->inexact w)) dt))
   (match c
-    [(? svr-case?)
+    [(struct* svr-case-type ([epsilon epsilon]))
      (svr-fit X
               (on-vector (map exact->inexact y) dt)
               #:sample-weight weights
               #:kernel kernel
               #:gamma gamma
               #:C (exact->inexact C)
-              #:epsilon (exact->inexact (svr-case-epsilon c))
+              #:epsilon (exact->inexact epsilon)
               #:tol tol
               #:cache-size cache-size)]
     [_

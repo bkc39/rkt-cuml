@@ -287,7 +287,7 @@
                                          #:part i:exact-positive-integer
                                          #:of k:exact-positive-integer
                                          body:expr ...+)
-  #:fail-unless (<= (syntax-e #'i) (syntax-e #'k)) "expected a part no greater than the count after #:of"
+  #:fail-unless (<= (syntax-e #'i) (syntax-e #'k)) "expected #:part at most #:of"
   (test-gpu (format "~a, part ~a of ~a" title i k)
     (parameterize ([current-part (cons (- i 1) k)])
       body ...)))

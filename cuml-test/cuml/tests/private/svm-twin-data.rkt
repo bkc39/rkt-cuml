@@ -57,8 +57,7 @@
         (hasheq)
         (lambda (r X dt)
           (hasheq 'predict (svc-predict r X)
-                  'decision_bits (floats->bits dt
-                                               (device-vector->list (svc-decision-function r X)))))
+                  'decision_bits (floats->bits dt (device-vector->list (svc-decision-function r X)))))
         (hasheq 'linear 0.04 'poly 0.064 'rbf 0.002)))
 
 (struct fixture (name rows labels))
@@ -169,8 +168,7 @@
     (= gamma (scale-gamma d (their-variance dt theirs k)))))
 
 (define (their-scale-gamma? dt d theirs)
-  (= (first (hash-ref theirs 'gamma64_bits))
-     (gamma-bits (scale-gamma d (their-variance dt theirs)))))
+  (= (first (hash-ref theirs 'gamma64_bits)) (gamma-bits (scale-gamma d (their-variance dt theirs)))))
 
 (define (gamma-bits gamma)
   (first (floats->bits 'float64 (list gamma))))
@@ -243,7 +241,9 @@
                                          ours
                                          their-decisions)))]
         [else
-         (check-law-case "S1" (worst ours their-decisions) (hash-ref (twin-sklearn-bounds svc-twin) kernel))
+         (check-law-case "S1"
+                         (worst ours their-decisions)
+                         (hash-ref (twin-sklearn-bounds svc-twin) kernel))
          (law-case "S2"
            (for ([l (in-list labels)]
                  [l-sk (in-list their-labels)]

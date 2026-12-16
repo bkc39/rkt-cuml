@@ -42,7 +42,7 @@
 (test-case "a part past its count is refused at expansion"
   (define e (raised (lambda () (expanded '(test-gpu-part "t" #:part 3 #:of 2 (void))))))
   (check-pred exn:fail:syntax? e)
-  (check-regexp-match #rx"no greater than the count" (exn-message e)))
+  (check-regexp-match #rx"expected #:part at most #:of" (exn-message e)))
 
 (test-case "a selection with no case fails"
   (define e

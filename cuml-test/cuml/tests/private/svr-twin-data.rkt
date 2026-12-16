@@ -78,9 +78,12 @@
       (define ours (device-vector->list (svr-predict r (on-matrix rows dt))))
       (define their-predictions (hash-ref theirs 'predict))
       (define y (device-vector->list (on-vector ys dt)))
-      (check-law-case "S1" (worst ours their-predictions) (hash-ref (twin-sklearn-bounds svr-twin) kernel))
+      (check-law-case "S1"
+                      (worst ours their-predictions)
+                      (hash-ref (twin-sklearn-bounds svr-twin) kernel))
       (law-case "S2"
-        (check-true (differs-only-on? (lambda (y p q) (and (on-tube? y p) (on-tube? y q)))
+        (check-true (differs-only-on? (lambda (target p q)
+                                        (and (on-tube? target p) (on-tube? target q)))
                                       (device-vector->list (svr-result-support r))
                                       (hash-ref theirs 'support)
                                       y
