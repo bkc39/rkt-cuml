@@ -38,9 +38,11 @@
                 (lambda () (delete-directory/files root #:must-exist? #f))))
 
 (define-syntax-parse-rule (with-temporary-directory
-                           (root:id template:expr (~optional (~seq #:base-dir base-dir:expr)))
+                           (root:id template:expr
+                                    (~optional (~seq #:base-dir base-dir:expr)
+                                               #:defaults ([base-dir #'#f])))
                            body:expr ...+)
   (call-with-temporary-directory template
                                  (lambda (root)
                                    body ...)
-                                 (~? (~@ #:base-dir base-dir))))
+                                 #:base-dir base-dir))
