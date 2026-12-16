@@ -4,11 +4,29 @@
          (only-in cuml/svm
                   svc-decision-function
                   svc-fit
-                  svc-result
-                  svc-result?
+                  svc-result-classes
+                  svc-result-coef0
+                  svc-result-degree
+                  svc-result-dual-coef
+                  svc-result-gamma
+                  svc-result-intercept
+                  svc-result-kernel
+                  svc-result-n-iter
+                  svc-result-n-support
+                  svc-result-support
+                  svc-result-support-vectors
                   svr-fit
                   svr-predict
-                  svr-result
+                  svr-result-coef0
+                  svr-result-degree
+                  svr-result-dual-coef
+                  svr-result-gamma
+                  svr-result-intercept
+                  svr-result-kernel
+                  svr-result-n-iter
+                  svr-result-n-support
+                  svr-result-support
+                  svr-result-support-vectors
                   svr-result?)
          (only-in racket/list first)
          (only-in racket/match match match-define struct*)
@@ -49,7 +67,7 @@
 
 (struct svm-case (name X y w C kernel dtype gamma))
 
-(struct svr-case svm-case (epsilon) #:name svr-case-type #:constructor-name make-svr-case)
+(struct svr-case svm-case (epsilon) #:constructor-name make-svr-case #:omit-define-syntaxes)
 
 (define (svr-case name
                   X
@@ -137,7 +155,7 @@
 (define law-penalties '(1/10 1 10))
 (define svr-epsilons '(0 1/10 1/2))
 
-(define ((svc-variant) name X y w C kernel dt)
+(define (svc-variant name X y w C kernel dt)
   (svm-case name X y w C kernel dt 'scale))
 
 (define ((svr-variant epsilon) name X y w C kernel dt)
@@ -175,10 +193,10 @@
     (if (even? i) 1.0 2.0)))
 
 (define (kkt-cases)
-  (grid-cases dyadic-blobs unweighted (list (svc-variant)) "kkt"))
+  (grid-cases dyadic-blobs unweighted (list svc-variant) "kkt"))
 
 (define (weighted-cases)
-  (grid-cases dyadic-blobs drawn-weights (list (svc-variant)) "weighted"))
+  (grid-cases dyadic-blobs drawn-weights (list svc-variant) "weighted"))
 
 (define (svr-kkt-cases)
   (grid-cases dyadic-regression unweighted (map svr-variant svr-epsilons) "svr kkt"))
@@ -195,14 +213,14 @@
   (define X (on-matrix rows dt))
   (define weights (on-vector (and w (map exact->inexact w)) dt))
   (match c
-    [(struct* svr-case-type ([epsilon epsilon]))
+    [(? svr-case?)
      (svr-fit X
               (on-vector (map exact->inexact y) dt)
               #:sample-weight weights
               #:kernel kernel
               #:gamma gamma
               #:C (exact->inexact C)
-              #:epsilon (exact->inexact epsilon)
+              #:epsilon (exact->inexact (svr-case-epsilon c))
               #:tol tol
               #:cache-size cache-size)]
     [_
@@ -215,46 +233,23 @@
               #:tol tol
               #:cache-size cache-size)]))
 
-(define (fitted-parts sv support dual b classes n-support n-iter kernel gamma degree coef0)
-  (match-define (list coefficients) (device-matrix->list* dual))
-  (match-define (list intercept) (device-vector->list b))
-  (svm-fit (device-matrix->list* sv)
-           (device-vector->list support)
-           coefficients
-           intercept
-           classes
-           n-support
-           n-iter
-           kernel
-           gamma
-           degree
-           coef0))
-
 (define (result->svm-fit r)
-  (match r
-    [(struct* svc-result
-              ([support-vectors sv] [support support]
-                                    [dual-coef dual]
-                                    [intercept b]
-                                    [classes classes]
-                                    [n-support n-support]
-                                    [n-iter n-iter]
-                                    [kernel kernel]
-                                    [gamma gamma]
-                                    [degree degree]
-                                    [coef0 coef0]))
-     (fitted-parts sv support dual b classes n-support n-iter kernel gamma degree coef0)]
-    [(struct* svr-result
-              ([support-vectors sv] [support support]
-                                    [dual-coef dual]
-                                    [intercept b]
-                                    [n-support n-support]
-                                    [n-iter n-iter]
-                                    [kernel kernel]
-                                    [gamma gamma]
-                                    [degree degree]
-                                    [coef0 coef0]))
-     (fitted-parts sv support dual b #f (list n-support) n-iter kernel gamma degree coef0)]))
+  (define svr? (svr-result? r))
+  (define (field svc-get svr-get)
+    ((if svr? svr-get svc-get) r))
+  (match-define (list dual) (device-matrix->list* (field svc-result-dual-coef svr-result-dual-coef)))
+  (match-define (list b) (device-vector->list (field svc-result-intercept svr-result-intercept)))
+  (svm-fit (device-matrix->list* (field svc-result-support-vectors svr-result-support-vectors))
+           (device-vector->list (field svc-result-support svr-result-support))
+           dual
+           b
+           (and (not svr?) (svc-result-classes r))
+           (if svr? (list (svr-result-n-support r)) (svc-result-n-support r))
+           (field svc-result-n-iter svr-result-n-iter)
+           (field svc-result-kernel svr-result-kernel)
+           (field svc-result-gamma svr-result-gamma)
+           (field svc-result-degree svr-result-degree)
+           (field svc-result-coef0 svr-result-coef0)))
 
 (define (decisions r X)
   (device-vector->list (match r
