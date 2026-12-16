@@ -32,6 +32,44 @@ double above(double v) {
   return std::nextafter(v, inf);
 }
 
+template <typename T>
+bool gram_accepted(double magnitude, double weight) {
+  try {
+    require_gram<T>("kernel matrix", magnitude, weight, "rescale X");
+    return true;
+  } catch (const logic_error&) {
+    return false;
+  }
+}
+
+template <typename T>
+void expect_gram_bound() {
+  const double most = most_kernel_value<T>;
+  constexpr double weight = 0x1p10;
+  EXPECT_TRUE(gram_accepted<T>(most / weight, weight));
+  EXPECT_FALSE(gram_accepted<T>(above(most / weight), weight));
+  EXPECT_FALSE(gram_accepted<T>(most, above(1.0)));
+  EXPECT_TRUE(gram_accepted<T>(0.0, 1.0));
+  EXPECT_FALSE(gram_accepted<T>(inf, 1.0));
+  EXPECT_FALSE(gram_accepted<T>(std::nan(""), 1.0));
+}
+
+TEST(kernel_checks, the_gram_bound_is_the_largest_entry_times_the_weight) {
+  expect_gram_bound<float>();
+  expect_gram_bound<double>();
+}
+
+TEST(kernel_checks, the_gram_refusal_names_its_bound_and_remedy) {
+  try {
+    require_gram<float>("kernel rows", 4e38, 1.0, "rescale X");
+    FAIL() << "accepted";
+  } catch (const logic_error& e) {
+    EXPECT_EQ(std::string(e.what()),
+              "X: the kernel rows can overflow float32 (bound 4e+38); "
+              "rescale X");
+  }
+}
+
 TEST(kernel_checks, the_limits_are_pinned) {
   EXPECT_EQ(most_kernel_exponent<float>, 0x1p20);
   EXPECT_EQ(most_kernel_exponent<double>, 0x1p49);

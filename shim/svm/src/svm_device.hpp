@@ -32,6 +32,12 @@ std::pair<double, double> target_extremes(const T* y, const T* w, int64_t n,
                                           rmm::cuda_stream_view stream);
 
 template <typename T>
+int64_t first_asymmetric(const T* x, int64_t n, rmm::cuda_stream_view stream);
+
+int64_t first_outside(const int32_t* idx, int64_t n, int64_t bound,
+                      rmm::cuda_stream_view stream);
+
+template <typename T>
 double largest_squared_norm(const T* x, int64_t n, int64_t d,
                             rmm::cuda_stream_view stream);
 
