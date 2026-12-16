@@ -13,6 +13,7 @@
 
 (provide (struct-out svm-kernel-fit)
          checked-columns/who
+         columns-of
          decision-values/who
          fit-settings/who
          float-matrix/who)
@@ -30,6 +31,10 @@
   (if (and (device-matrix? X) (memq (dtype X) allowed))
       X
       (logic-error "~a: X: expected a device-matrix of ~a, got ~e" who wanted X)))
+
+(define (columns-of X)
+  (match-define (list _ columns) (shape X))
+  columns)
 
 (define/who (fit-settings who X y params sample-weight)
   (define-values (kernel-settings solver-settings) (svm-settings/who who params (dtype X)))

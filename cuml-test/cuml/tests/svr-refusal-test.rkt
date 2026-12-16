@@ -7,18 +7,22 @@
                   svr-result
                   svr-result?
                   svr-result-n-support
+                  svr-result-support
                   svr-result-support-vectors)
          (only-in racket/list argmax first make-list)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-not-equal? check-pred check-true test-case)
-         (only-in raft device-matrix dtype list->device-vector)
+         (only-in raft device-matrix device-vector->list dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
          (only-in "private/svm-data.rkt" check-refused dyadic-blobs dyadic-regression fit-tol)
          (only-in "private/svm-oracle.rkt" narrow narrowed)
+         (only-in "private/svm-precomputed.rkt" gram-noisy gram-scaled gram-with linear-gram)
          (only-in "private/svr-oracle.rkt" half-span initial-gap span-epsilon))
 
 (define-values (rows targets) (dyadic-regression 40 3 17))
+
+(define gram (linear-gram rows))
 
 (define (with-cell v)
   (match rows
@@ -35,8 +39,31 @@
   `(#hasheq((message . "svr-fit: X: expected a device-matrix of float32 or float64, got 'x")
             (raw-X . x))
     #hasheq((message . "svr-fit: y: expected a device-vector, got '(1 2)") (raw-y . (1 2)))
-    #hasheq((message . "svr-fit: kernel: expected 'linear, 'poly, 'rbf or 'sigmoid, got 'cubic")
+    #hasheq((message
+             . "svr-fit: kernel: expected 'linear, 'poly, 'rbf, 'sigmoid or 'precomputed, got 'cubic")
             (#:kernel . cubic))
+    #hasheq((message . "svr-fit: X: expected a square kernel matrix, got 40x3") (#:kernel . precomputed))
+    #hasheq((message . "svr-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0")
+            (#:kernel . precomputed)
+            (#:gamma . -1.0)
+            (X . ,gram))
+    #hasheq((message . "svr-fit: degree: expected an exact integer from 0 to 2147483647, got 2.5")
+            (#:kernel . precomputed)
+            (#:degree . 2.5)
+            (X . ,gram))
+    #hasheq((message . "svr-fit: X: row 0, column 1: expected a finite value, got nan")
+            (#:kernel . precomputed)
+            (X . ,(gram-with gram 0 1 +nan.0)))
+    #hasheq((message . "svr-fit: X: element (0, 1) is ")
+            (#:kernel . precomputed)
+            (X . ,(gram-with gram 0 1 (+ 1.0 (list-ref (car gram) 1)))))
+    #hasheq((message . "svr-fit: X: element (0, 1) is ")
+            (#:kernel . precomputed)
+            (X . ,(gram-noisy gram 23)))
+    #hasheq((message . ,no-support)
+            (#:kernel . precomputed)
+            (#:epsilon . 100)
+            (X . ,gram))
     #hasheq((message . "svr-fit: degree: expected an exact integer from 0 to 2147483647, got -1")
             (#:degree . -1))
     #hasheq((message . "svr-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0")
@@ -109,7 +136,13 @@
     #hasheq((message
              .
              "svr-fit: cache-size: 16384 MiB overflows the kernel cache's index for 40 rows; pass at most ")
-            (#:cache-size . 16384))))
+            (#:cache-size . 16384))
+    #hasheq((message . "svr-fit: X: the kernel matrix can overflow float32 (bound ")
+            (#:kernel . precomputed)
+            (X . ,(gram-scaled gram 1e36)))
+    #hasheq((message . "svr-fit: X: element (0, 1) is ")
+            (#:kernel . precomputed)
+            (X . ,(gram-with (gram-scaled gram 1e36) 0 1 0.5)))))
 
 (define float64-rows
   `(#hasheq((message . "svr-fit: y: element 0: |y| + epsilon can overflow float64; rescale y")
@@ -118,7 +151,10 @@
              .
              "svr-fit: sample-weight: row 0: C*w overflows float64; lower #:C or rescale the weights")
             (host-weights . ,(cons 1e300 (make-list 39 1.0)))
-            (#:C . 1e10))))
+            (#:C . 1e10))
+    #hasheq((message . "svr-fit: X: the kernel matrix can overflow float64 (bound ")
+            (#:kernel . precomputed)
+            (X . ,(gram-scaled gram 1e306)))))
 
 (define (fit-call dt row)
   (define X (hash-ref row 'raw-X (lambda () (on-matrix (hash-ref row 'X rows) dt))))
@@ -263,3 +299,28 @@
                               (list->device-vector ys #:dtype dt)
                               #:sample-weight (list->device-vector w #:dtype dt)
                               #:epsilon (+ (half-span kept) fit-tol))))))
+
+(test-gpu "precomputed predict refusals"
+  (for ([dt (in-list dtypes)])
+    (define G (on-matrix gram dt))
+    (define p (svr-fit G (list->device-vector targets #:dtype dt) #:kernel 'precomputed))
+    (define support (device-vector->list (svr-result-support p)))
+    (define outside
+      (struct-copy svr-result
+                   p
+                   [support (list->device-vector (append (cdr support) (list 40)) #:dtype 'int32)]))
+    (test-case (format "~a" dt)
+      (check-refused "svr-predict: X: expected 40 columns, got 41"
+                     (lambda () (svr-predict p (on-matrix (map (lambda (r) (cons 0.0 r)) gram) dt))))
+      (check-refused "svr-predict: X: row 0, column 1: expected a finite value, got nan"
+                     (lambda () (svr-predict p (on-matrix (gram-with gram 0 1 +nan.0) dt))))
+      (check-refused (format "svr-predict: support: element ~a: expected an index below 40, got 40"
+                             (- (length support) 1))
+                     (lambda () (svr-predict outside G)))
+      (check-refused "svr-predict: support-vectors: expected none for kernel 4"
+                     (lambda ()
+                       (svr-predict (struct-copy svr-result p [support-vectors (on-matrix rows dt)])
+                                    G)))
+      (when (eq? dt 'float32)
+        (check-refused "svr-predict: X: the kernel rows can overflow float32 (bound "
+                       (lambda () (svr-predict p (on-matrix (gram-scaled gram 1e36) dt))))))))

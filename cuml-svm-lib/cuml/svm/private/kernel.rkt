@@ -21,18 +21,17 @@
 
 (struct svm-solver (C tol epsilon max-iter nochange-steps))
 
-(define-codes kernel-code [linear 0] [poly 1] [rbf 2] [sigmoid 3])
+(define-codes kernel-code [linear 0] [poly 1] [rbf 2] [sigmoid 3] [precomputed 4])
 
 (define-codes gamma-mode [number 0] [scale 1] [auto 2])
 
 (define/who (kernel-value who kernel)
   (case kernel
-    [(linear poly rbf sigmoid) (kernel-code kernel)]
-    [(precomputed)
-     (logic-error
-      "~a: kernel: 'precomputed is not supported; pass X with 'linear, 'poly, 'rbf or 'sigmoid"
-      who)]
-    [else (logic-error "~a: kernel: expected 'linear, 'poly, 'rbf or 'sigmoid, got ~e" who kernel)]))
+    [(linear poly rbf sigmoid precomputed) (kernel-code kernel)]
+    [else
+     (logic-error "~a: kernel: expected 'linear, 'poly, 'rbf, 'sigmoid or 'precomputed, got ~e"
+                  who
+                  kernel)]))
 
 (define/who (gamma-value who gamma dt)
   (define f (flonum-of gamma))

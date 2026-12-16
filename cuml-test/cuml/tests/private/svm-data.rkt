@@ -28,6 +28,8 @@
                   svr-result-support
                   svr-result-support-vectors
                   svr-result?)
+         (only-in math/flonum fltanh)
+         (only-in racket/flonum ->fl fl* fl+ fl- flexp flexpt flvector in-flvector)
          (only-in racket/list first)
          (only-in racket/match match match-define struct*)
          (only-in racket/math exact-floor)
@@ -41,6 +43,7 @@
          (only-in "linear-data.rkt" dtypes on-matrix))
 
 (provide (struct-out encoding)
+         (struct-out gram-source)
          (struct-out svm-case)
          (struct-out svm-fit)
          svr-case
@@ -56,16 +59,24 @@
          encoded-labels
          fit-tol
          fresh-rows
+         gram-case
+         gram-kinds
+         gram-rows
          kernels
          kkt-cases
          label-encodings
+         native-case
+         precomputed-cases
+         precomputed-weighted-cases
          result->svm-fit
          svr-kkt-cases
+         svr-precomputed-cases
          svr-weighted-cases
          symbols-encoding
-         weighted-cases)
+         weighted-cases
+         with-weights)
 
-(struct svm-case (name X y w C kernel dtype gamma))
+(struct svm-case (name X y w C kernel dtype gamma source))
 
 (struct svr-case svm-case (epsilon) #:constructor-name make-svr-case #:omit-define-syntaxes)
 
@@ -77,8 +88,9 @@
                   #:w [w #f]
                   #:C [C 1]
                   #:gamma [gamma 'scale]
-                  #:epsilon [epsilon 1/10])
-  (make-svr-case name X y w C kernel dtype gamma epsilon))
+                  #:epsilon [epsilon 1/10]
+                  #:source [source #f])
+  (make-svr-case name X y w C kernel dtype gamma source epsilon))
 
 (define (check-refused prefix thunk)
   (define e (raised thunk))
@@ -155,27 +167,128 @@
 (define law-penalties '(1/10 1 10))
 (define svr-epsilons '(0 1/10 1/2))
 
-(define (svc-variant name X y w C kernel dt)
-  (svm-case name X y w C kernel dt 'scale))
+(define (svc-variant name X y w C kernel dt #:source [source #f])
+  (svm-case name X y w C kernel dt 'scale source))
 
-(define ((svr-variant epsilon) name X y w C kernel dt)
-  (svr-case (format "~a epsilon ~a" name epsilon) X y kernel dt #:w w #:C C #:epsilon epsilon))
+(define ((svr-variant epsilon) name X y w C kernel dt #:source [source #f])
+  (svr-case (format "~a epsilon ~a" name epsilon)
+            X
+            y
+            kernel
+            dt
+            #:w w
+            #:C C
+            #:epsilon epsilon
+            #:source source))
 
-(define (grid-cases data weights-of variants tag)
+(struct gram-source (points kernel gamma degree coef0))
+
+(define (fl-dot a b)
+  (for/fold ([s 0.0]) ([x (in-flvector a)] [z (in-flvector b)])
+    (fl+ s (fl* x z))))
+
+(define (squared-distance a b)
+  (for/fold ([s 0.0]) ([x (in-flvector a)] [z (in-flvector b)])
+    (define e (fl- x z))
+    (fl+ s (fl* e e))))
+
+(define ((gram-value source) a b)
+  (match-define (struct* gram-source ([kernel kernel] [gamma g] [degree degree] [coef0 c])) source)
+  (define γ (real->double-flonum g))
+  (define c₀ (real->double-flonum c))
+  (match kernel
+    ['linear (fl-dot a b)]
+    ['poly (flexpt (fl+ (fl* γ (fl-dot a b)) c₀) (->fl degree))]
+    ['rbf (flexp (fl* (fl- 0.0 γ) (squared-distance a b)))]
+    ['sigmoid (fltanh (fl+ (fl* γ (fl-dot a b)) c₀))]))
+
+(define (flonum-rows rows)
+  (for/list ([row (in-list rows)])
+    (apply flvector (map real->double-flonum row))))
+
+(define (gram-rows source rows)
+  (define k (gram-value source))
+  (define points (flonum-rows (gram-source-points source)))
+  (for/list ([row (in-list (flonum-rows rows))])
+    (for/list ([p (in-list points)])
+      (k row p))))
+
+(define (gram-case name points y dt #:kernel [kernel 'linear] #:gamma [γ 1] #:epsilon [epsilon #f])
+  (define source (gram-source points kernel γ 3 0))
+  (define G (gram-rows source points))
+  (if epsilon
+      (svr-case name G y 'precomputed dt #:epsilon epsilon #:source source)
+      (svm-case name G y #f 1 'precomputed dt 'scale source)))
+
+(define (with-weights c w)
+  (match-define (struct* svm-case
+                         ([name name] [X X]
+                                      [y y]
+                                      [C C]
+                                      [kernel kernel]
+                                      [dtype dt]
+                                      [gamma γ]
+                                      [source source]))
+    c)
+  (match c
+    [(? svr-case?)
+     (svr-case name
+               X
+               y
+               kernel
+               dt
+               #:w w
+               #:C C
+               #:gamma γ
+               #:epsilon (svr-case-epsilon c)
+               #:source source)]
+    [_ (svm-case name X y w C kernel dt γ source)]))
+
+(define (native-case c)
+  (match-define (struct* svm-case
+                         ([name name] [y y]
+                                      [w w]
+                                      [C C]
+                                      [dtype dt]
+                                      [source (struct* gram-source
+                                                       ([points points] [kernel kernel] [gamma γ]))]))
+    c)
+  (match c
+    [(? svr-case?)
+     (svr-case name points y kernel dt #:w w #:C C #:gamma γ #:epsilon (svr-case-epsilon c))]
+    [_ (svm-case name points y w C kernel dt γ #f)]))
+
+(define gram-kinds '((linear 1 3 0) (poly 1/4 3 1/2) (rbf 1/4 3 0) (sigmoid 1/16 3 1/2)))
+
+(define ((precomputed variant) name X y w C kind dt)
+  (define source (apply gram-source X kind))
+  (variant name (gram-rows source X) y w C 'precomputed dt #:source source))
+
+(define (kind-name kind)
+  (if (pair? kind)
+      (first kind)
+      kind))
+
+(define (grid-cases data
+                    weights-of
+                    variants
+                    tag
+                    #:kinds [kinds kernels]
+                    #:penalties [penalties law-penalties])
   (for*/list ([dt (in-list dtypes)]
-              [kernel (in-list kernels)]
+              [kind (in-list kinds)]
               [shape (in-list law-shapes)]
               [seed (in-list law-seeds)]
-              [C (in-list law-penalties)]
+              [C (in-list penalties)]
               [variant (in-list variants)])
     (match-define (list n d) shape)
     (define-values (X y) (data n d (+ seed (* 31 n))))
-    (variant (format "~a ~a ~a ~ax~a seed ~a C ~a" tag dt kernel n d seed C)
+    (variant (format "~a ~a ~a ~ax~a seed ~a C ~a" tag dt (kind-name kind) n d seed C)
              X
              y
              (weights-of seed n)
              C
-             kernel
+             kind
              dt)))
 
 (define (unweighted _seed _n)
@@ -204,13 +317,37 @@
 (define (svr-weighted-cases)
   (grid-cases dyadic-regression drawn-weights (list (svr-variant 1/10)) "svr weighted"))
 
+(define (precomputed-cases)
+  (grid-cases dyadic-blobs unweighted (list (precomputed svc-variant)) "gram" #:kinds gram-kinds))
+
+(define (svr-precomputed-cases)
+  (grid-cases dyadic-regression
+              unweighted
+              (list (precomputed (svr-variant 1/10)))
+              "svr gram"
+              #:kinds gram-kinds))
+
+(define (precomputed-weighted-cases)
+  (append (grid-cases dyadic-blobs
+                      drawn-weights
+                      (list (precomputed svc-variant))
+                      "weighted gram"
+                      #:kinds gram-kinds
+                      #:penalties '(1))
+          (grid-cases dyadic-regression
+                      drawn-weights
+                      (list (precomputed (svr-variant 1/10)))
+                      "svr weighted gram"
+                      #:kinds gram-kinds
+                      #:penalties '(1))))
+
 (define fit-tol 1e-3)
 
-(define (case-fit c #:tol [tol fit-tol] #:cache-size [cache-size 1024.0])
+(define (case-fit c #:tol [tol fit-tol] #:cache-size [cache-size 1024.0] #:X [given #f])
   (match-define (struct* svm-case
                          ([X rows] [y y] [w w] [C C] [kernel kernel] [dtype dt] [gamma gamma]))
     c)
-  (define X (on-matrix rows dt))
+  (define X (or given (on-matrix rows dt)))
   (define weights (on-vector (and w (map exact->inexact w)) dt))
   (match c
     [(? svr-case?)
@@ -239,7 +376,8 @@
     ((if svr? svr-get svc-get) r))
   (match-define (list dual) (device-matrix->list* (part svc-result-dual-coef svr-result-dual-coef)))
   (match-define (list b) (device-vector->list (part svc-result-intercept svr-result-intercept)))
-  (svm-fit (device-matrix->list* (part svc-result-support-vectors svr-result-support-vectors))
+  (define sv (part svc-result-support-vectors svr-result-support-vectors))
+  (svm-fit (and sv (device-matrix->list* sv))
            (device-vector->list (part svc-result-support svr-result-support))
            dual
            b

@@ -9,6 +9,7 @@
          (only-in raft/unsafe deposit->list)
          (only-in "apply.rkt"
                   checked-columns/who
+                  columns-of
                   decision-values/who
                   fit-settings/who
                   float-matrix/who
@@ -33,7 +34,8 @@
                          degree
                          gamma
                          coef0
-                         cache-size))
+                         cache-size
+                         n-features-in))
 
 (define-hyperparameters svr-params
   [kernel 'rbf]
@@ -95,7 +97,8 @@
               degree₀
               resolved
               coef0₀
-              cache))
+              cache
+              (columns-of X)))
 
 (define/who (svr-predict who result X #:resources [resources (current-device-resources)])
   (unless (svr-result? result)

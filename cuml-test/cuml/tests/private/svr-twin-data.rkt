@@ -18,10 +18,10 @@
                   fitted-trials
                   fixture
                   resolved
+                  sklearn-bound
                   trial
                   twin
-                  twin-gammas
-                  twin-sklearn-bounds))
+                  twin-gammas))
 
 (provide check-svr-sklearn-twins
          check-svr-twins
@@ -81,9 +81,7 @@
       (define ours (device-vector->list (svr-predict r (on-matrix rows dt))))
       (define their-predictions (hash-ref theirs 'predict))
       (define y (device-vector->list (on-vector ys dt)))
-      (check-law-case "S1"
-                      (worst ours their-predictions)
-                      (hash-ref (twin-sklearn-bounds svr-twin) kernel))
+      (check-law-case "S1" (worst ours their-predictions) (sklearn-bound svr-twin t))
       (law-case "S2"
         (check-true (differs-only-on? (lambda (target p q)
                                         (and (on-tube? target p) (on-tube? target q)))

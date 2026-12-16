@@ -6,6 +6,7 @@
                   svc-predict
                   svc-result
                   svc-result?
+                  svc-result-support
                   svc-result-support-vectors)
          (only-in math/flonum flprev)
          (only-in racket/list make-list)
@@ -15,9 +16,12 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
          (only-in "private/svm-data.rkt" check-refused dyadic-blobs result->svm-fit)
-         (only-in "private/svm-oracle.rkt" decision-bound))
+         (only-in "private/svm-oracle.rkt" decision-bound)
+         (only-in "private/svm-precomputed.rkt" gram-noisy gram-scaled gram-with linear-gram))
 
 (define-values (rows labels) (dyadic-blobs 40 3 17))
+
+(define gram (linear-gram rows))
 
 (define (scaled by)
   (for/list ([row (in-list rows)])
@@ -47,11 +51,39 @@
 
 (define fit-rows
   `(#hasheq((message
-             .
-             "svc-fit: kernel: 'precomputed is not supported; pass X with 'linear, 'poly, 'rbf or 'sigmoid")
-            (#:kernel . precomputed))
-    #hasheq((message . "svc-fit: kernel: expected 'linear, 'poly, 'rbf or 'sigmoid, got 'cubic")
+             . "svc-fit: kernel: expected 'linear, 'poly, 'rbf, 'sigmoid or 'precomputed, got 'cubic")
             (#:kernel . cubic))
+    #hasheq((message . "svc-fit: X: expected a square kernel matrix, got 40x3") (#:kernel . precomputed))
+    #hasheq((message . "svc-fit: X: expected a square kernel matrix, got 40x3")
+            (#:kernel . precomputed)
+            (y . ,(make-list 40 0)))
+    #hasheq((message . "svc-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0")
+            (#:kernel . precomputed)
+            (#:gamma . -1.0)
+            (X . ,gram))
+    #hasheq((message . "svc-fit: degree: expected an exact integer from 0 to 2147483647, got 2.5")
+            (#:kernel . precomputed)
+            (#:degree . 2.5)
+            (X . ,gram))
+    #hasheq((message . "svc-fit: coef0: expected a finite real, got +nan.0")
+            (#:kernel . precomputed)
+            (#:coef0 . +nan.0)
+            (X . ,gram))
+    #hasheq((message . "svc-fit: X: row 0, column 1: expected a finite value, got nan")
+            (#:kernel . precomputed)
+            (X . ,(gram-with gram 0 1 +nan.0)))
+    #hasheq((message . "svc-fit: X: element (0, 1) is ")
+            (#:kernel . precomputed)
+            (X . ,(gram-with gram 0 1 (+ 1.0 (list-ref (car gram) 1)))))
+    #hasheq((message . "svc-fit: X: element (0, 1) is ")
+            (#:kernel . precomputed)
+            (X . ,(gram-noisy gram 23)))
+    #hasheq((message
+             .
+             "svc-fit: cache-size: 1e+06 MiB overflows the kernel cache's index for 40 rows; pass at most ")
+            (#:kernel . precomputed)
+            (#:cache-size . 1e6)
+            (X . ,gram))
     #hasheq((message . "svc-fit: degree: expected an exact integer from 0 to 2147483647, got -1")
             (#:degree . -1))
     #hasheq((message . "svc-fit: degree: expected an exact integer from 0 to 2147483647, got 2.5")
@@ -150,14 +182,23 @@
             (#:kernel . poly)
             (#:degree . 40)
             (#:coef0 . 1)
-            (#:gamma . 1))))
+            (#:gamma . 1))
+    #hasheq((message . "svc-fit: X: the kernel matrix can overflow float32 (bound ")
+            (#:kernel . precomputed)
+            (X . ,(gram-scaled gram 1e36)))
+    #hasheq((message . "svc-fit: X: element (0, 1) is ")
+            (#:kernel . precomputed)
+            (X . ,(gram-with (gram-scaled gram 1e36) 0 1 0.5)))))
 
 (define float64-rows
   `(#hasheq((message
              .
              "svc-fit: sample-weight: row 0: C*w overflows float64; lower #:C or rescale the weights")
             (#:C . 1e300)
-            (host-weights . ,heavy-weights))))
+            (host-weights . ,heavy-weights))
+    #hasheq((message . "svc-fit: X: the kernel matrix can overflow float64 (bound ")
+            (#:kernel . precomputed)
+            (X . ,(gram-scaled gram 1e306)))))
 
 (define (fit-call dt row)
   (define X (on-matrix (hash-ref row 'X rows) dt))
@@ -255,3 +296,31 @@
         [whole (in-list whole-decisions)])
     (check-true (<= (abs (- (inexact->exact batched) (inexact->exact whole)))
                     (* 2 (decision-bound fit 'float32 x))))))
+
+(test-gpu "precomputed predict and decision refusals"
+  (for ([dt (in-list dtypes)])
+    (define G (on-matrix gram dt))
+    (define p (svc-fit G labels #:kernel 'precomputed))
+    (define support (device-vector->list (svc-result-support p)))
+    (define outside
+      (struct-copy svc-result
+                   p
+                   [support (list->device-vector (append (cdr support) (list 40)) #:dtype 'int32)]))
+    (for ([apply-svc (in-list (list svc-predict svc-decision-function))]
+          [who (in-list '(svc-predict svc-decision-function))])
+      (test-case (format "~a ~a" dt who)
+        (check-refused (format "~a: X: expected 40 columns, got 39" who)
+                       (lambda () (apply-svc p (on-matrix (map cdr gram) dt))))
+        (check-refused (format "~a: X: row 0, column 1: expected a finite value, got nan" who)
+                       (lambda () (apply-svc p (on-matrix (gram-with gram 0 1 +nan.0) dt))))
+        (check-refused (format "~a: support: element ~a: expected an index below 40, got 40"
+                               who
+                               (- (length support) 1))
+                       (lambda () (apply-svc outside G)))
+        (check-refused (format "~a: support-vectors: expected none for kernel 4" who)
+                       (lambda ()
+                         (apply-svc (struct-copy svc-result p [support-vectors (on-matrix rows dt)])
+                                    G)))
+        (when (eq? dt 'float32)
+          (check-refused (format "~a: X: the kernel rows can overflow float32 (bound " who)
+                         (lambda () (apply-svc p (on-matrix (gram-scaled gram 1e36) dt)))))))))

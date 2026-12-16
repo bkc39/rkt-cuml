@@ -18,6 +18,7 @@
          (only-in raft/unsafe deposit->list)
          (only-in "apply.rkt"
                   checked-columns/who
+                  columns-of
                   decision-values/who
                   fit-settings/who
                   float-matrix/who
@@ -46,11 +47,12 @@
                          degree
                          gamma
                          coef0
-                         cache-size)
+                         cache-size
+                         n-features-in)
   #:guard
-  (lambda (sv s dual b n-support classes kind n-iter kernel degree gamma coef0 cache-size name)
+  (lambda (sv s dual b n-support classes kind n-iter kernel degree gamma coef0 cache-size d name)
     (if (label-kind? kind)
-        (values sv s dual b n-support classes kind n-iter kernel degree gamma coef0 cache-size)
+        (values sv s dual b n-support classes kind n-iter kernel degree gamma coef0 cache-size d)
         (logic-error "~a: label-kind: expected the label kind of a fitted result, got ~e" name kind)))
   #:property prop:label-codes
   (lambda (who result y resources)
@@ -131,7 +133,8 @@
               degree₀
               resolved
               coef0₀
-              cache))
+              cache
+              (columns-of X)))
 
 (define (applied who result X mode resources)
   (unless (svc-result? result)
