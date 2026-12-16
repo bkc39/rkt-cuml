@@ -4,6 +4,7 @@
          (only-in racket/match match-define struct*)
          (only-in rackunit check-equal? check-false check-true test-case)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in threading ~>)
          (only-in "private/svm-data.rkt"
                   case-fit
                   kkt-cases
@@ -49,15 +50,16 @@
     (define fit (fitted c))
     (match-define (struct* svm-fit ([dual (cons d more)])) fit)
     (check-true (kkt-duals-nonnegative (kkt-of c fit)))
-    (check-false (kkt-duals-nonnegative (kkt-of c (struct-copy svm-fit fit [dual (cons (- d) more)])))))
+    (check-false
+     (~> (struct-copy svm-fit fit [dual (cons (- d) more)]) (kkt-of c _) kkt-duals-nonnegative)))
   (test-case "an svr dual of -1.5·C"
     (define c (first (svr-kkt-cases)))
     (define fit (fitted c))
     (match-define (struct* svm-case ([C C])) c)
     (match-define (struct* svm-fit ([dual (cons _ more)])) fit)
     (check-true (<= (kkt-box-excess (kkt-of c fit)) 1))
-    (check-true (> (kkt-box-excess (kkt-of c (struct-copy svm-fit fit [dual (cons (* -3/2 C) more)])))
-                   1)))
+    (check-true
+     (~> (struct-copy svm-fit fit [dual (cons (* -3/2 C) more)]) (kkt-of c _) kkt-box-excess (> 1))))
   (test-case "a nonzero dual on a zero-weight row"
     (define c (first (weighted-cases)))
     (define fit (fitted c))
@@ -65,9 +67,8 @@
     (match-define (struct* svm-fit ([support support] [dual dual])) fit)
     (define i (index-where w zero?))
     (check-equal? (kkt-zero-weight-alpha (kkt-of c fit)) 0)
-    (check-true (positive? (kkt-zero-weight-alpha
-                            (kkt-of c
-                                    (struct-copy svm-fit
-                                                 fit
-                                                 [support (append support (list i))]
-                                                 [dual (append dual '(1/2))])))))))
+    (check-true
+     (~> (struct-copy svm-fit fit [support (append support (list i))] [dual (append dual '(1/2))])
+         (kkt-of c _)
+         kkt-zero-weight-alpha
+         positive?))))

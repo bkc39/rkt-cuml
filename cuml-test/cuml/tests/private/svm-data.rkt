@@ -235,21 +235,23 @@
 
 (define (result->svm-fit r)
   (define svr? (svr-result? r))
-  (define (field svc-get svr-get)
+  (define (part svc-get svr-get)
     ((if svr? svr-get svc-get) r))
-  (match-define (list dual) (device-matrix->list* (field svc-result-dual-coef svr-result-dual-coef)))
-  (match-define (list b) (device-vector->list (field svc-result-intercept svr-result-intercept)))
-  (svm-fit (device-matrix->list* (field svc-result-support-vectors svr-result-support-vectors))
-           (device-vector->list (field svc-result-support svr-result-support))
+  (match-define (list dual) (device-matrix->list* (part svc-result-dual-coef svr-result-dual-coef)))
+  (match-define (list b) (device-vector->list (part svc-result-intercept svr-result-intercept)))
+  (svm-fit (device-matrix->list* (part svc-result-support-vectors svr-result-support-vectors))
+           (device-vector->list (part svc-result-support svr-result-support))
            dual
            b
            (and (not svr?) (svc-result-classes r))
-           (if svr? (list (svr-result-n-support r)) (svc-result-n-support r))
-           (field svc-result-n-iter svr-result-n-iter)
-           (field svc-result-kernel svr-result-kernel)
-           (field svc-result-gamma svr-result-gamma)
-           (field svc-result-degree svr-result-degree)
-           (field svc-result-coef0 svr-result-coef0)))
+           (if svr?
+               (list (svr-result-n-support r))
+               (svc-result-n-support r))
+           (part svc-result-n-iter svr-result-n-iter)
+           (part svc-result-kernel svr-result-kernel)
+           (part svc-result-gamma svr-result-gamma)
+           (part svc-result-degree svr-result-degree)
+           (part svc-result-coef0 svr-result-coef0)))
 
 (define (decisions r X)
   (device-vector->list (match r

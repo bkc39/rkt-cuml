@@ -148,10 +148,10 @@
   (match-define (struct* svm-fit ([sv sv] [support support] [dual dual] [b b] [n-iter n-iter]))
     (result->svm-fit r))
   (hash-union (hasheq 'support support
-                  'n_iter n-iter
-                  'support_vectors_bits (matrix->bits dt sv)
-                  'dual_coef_bits (floats->bits dt dual)
-                  'intercept_bits (floats->bits dt (list b)))
+                      'n_iter n-iter
+                      'support_vectors_bits (matrix->bits dt sv)
+                      'dual_coef_bits (floats->bits dt dual)
+                      'intercept_bits (floats->bits dt (list b)))
               ((twin-outputs family) r (on-matrix rows dt) dt)
               #:combine newer))
 
