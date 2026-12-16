@@ -3457,7 +3457,19 @@ ruled as recommended.
 - The shim runs steps 7–9 on X's own dtype (`require_bounded`, `require_searchable` in
   `knn_checks.hpp`), then narrows; a strided or column-major view is first gathered in its own
   dtype (`strided_rows`).
-- The exact oracle (`neighbors-oracle.rkt`) computes rational metrics exactly (integers when the
-  rows are integral, else rationals scaled by 2¹⁴⁹) and the transcendental ones (minkowski,
-  cosine, correlation, Jensen–Shannon, haversine) in double from exact sums, adding 2⁻⁴⁵ to ε
-  for the double rounding, in place of 128-bit bigfloat.
+
+### Deviations from the spec
+
+- **Oracle precision.** The spec asks for 128-bit bigfloat on the non-rational metrics. The
+  oracle (`neighbors-oracle.rkt`) computes the rational metrics exactly (integers when the rows
+  are integral, else rationals scaled by 2¹⁴⁹) and the rest (minkowski's p-th root, cosine's and
+  correlation's square roots, Jensen–Shannon's logs, haversine) in double from exact sums. Each
+  of those five bounds carries an explicit 2⁻⁴⁵ term (`slack`) for the double rounding, which is
+  far below the float32 ε it is added to. Reason: the referee files must fit the suite's 45 s
+  per-file budget, and a few double roundings (relative 2⁻⁵³ each) stay well inside 2⁻⁴⁵.
+- **Reduced S and TS grids.** S runs every metric, but only sqeuclidean, euclidean, manhattan,
+  cosine, correlation and inner-product on the full set (uniform 300×8, grid 200×4,
+  offset-1000 400×16, 50 duplicated rows, k = n − 1); chebyshev, minkowski, canberra,
+  haversine and Jensen–Shannon run S1–S3 on one 200-row case each (`rows-for`). TS runs every
+  metric sklearn has, on the seed-1 referee cases with d < 64 at k = 7. Reason: the full grid
+  exceeds 45 s per file.
