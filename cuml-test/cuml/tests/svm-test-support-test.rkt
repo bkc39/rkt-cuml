@@ -24,7 +24,7 @@
 
 (define steps '((-3 #f) (-2 #f) (-1 #t) (0 #t) (1 #t) (2 #f) (3 #f)))
 
-(test-case "T2 accepts a variance within one ulp of Python's in each dtype, and no further"
+(test-case "a variance within one ulp of Python's is accepted in each dtype, and none further"
   (for* ([dt (in-list dtypes)]
          [step (in-list steps)])
     (define bits (first (floats->bits dt (list variance))))
