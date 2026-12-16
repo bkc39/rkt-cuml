@@ -157,11 +157,18 @@
 (define (scale-gamma d variance)
   (fl/ 1.0 (fl* (->fl d) variance)))
 
-(define (one-rounding? dt d gamma theirs)
+(define (their-variance dt theirs [k 0])
   (match-define (list bits) (hash-ref theirs 'variance_bits))
+  (match-define (list variance) (bits->floats dt (list (+ bits k))))
+  variance)
+
+(define (one-rounding? dt d gamma theirs)
   (for/or ([k (in-list '(-1 0 1))])
-    (match-define (list variance) (bits->floats dt (list (+ bits k))))
-    (= gamma (scale-gamma d variance))))
+    (= gamma (scale-gamma d (their-variance dt theirs k)))))
+
+(define (their-scale-gamma? dt d theirs)
+  (= (first (hash-ref theirs 'gamma64_bits))
+     (gamma-bits (scale-gamma d (their-variance dt theirs)))))
 
 (define (gamma-bits gamma)
   (first (floats->bits 'float64 (list gamma))))
@@ -191,9 +198,10 @@
       t)
     (test-case (format "~a ~a ~a gamma ~a" name dt kernel gamma)
       (when (eq? gamma 'scale)
+        (define d (length (first rows)))
         (law-case "T2"
-          (check-true
-           (one-rounding? dt (length (first rows)) (svm-fit-gamma (result->svm-fit r)) theirs))))
+          (check-true (their-scale-gamma? dt d theirs))
+          (check-true (one-rounding? dt d (svm-fit-gamma (result->svm-fit r)) theirs))))
       (define ours (result->hash family r rows dt))
       (define reference (if (departs? t r theirs) at-ours theirs))
       (for ([(key v) (in-hash ours)])
