@@ -241,11 +241,12 @@
       linkRaft = dest: skip: ''
         _raft_root="${dest}"
         if [ ! -d "$_raft_root/raft" ]; then
-          rm -rf "$_raft_root" "$_raft_root.partial"
+          rm -rf "$_raft_root" "$_raft_root".partial.*
           mkdir -p "$(dirname "$_raft_root")"
-          cp -r ${rkt-raft} "$_raft_root.partial"
-          chmod -R u+w "$_raft_root.partial"
-          mv "$_raft_root.partial" "$_raft_root"
+          _raft_partial=$(mktemp -d "$_raft_root.partial.XXXXXX")
+          cp -r ${rkt-raft}/. "$_raft_partial"
+          chmod -R u+w "$_raft_partial"
+          mv -T "$_raft_partial" "$_raft_root" || rm -rf "$_raft_partial"
         fi
         raco pkg install --batch --deps fail --no-setup --link --scope user ${skip} \
           --name raft-x86_64-linux "$_raft_root/raft-x86_64-linux"
@@ -577,17 +578,30 @@
             fi
           '';
           fakeCp = pkgs.writeShellScriptBin "cp" ''
-            if [ -n "''${FAKE_CP_INTERRUPT:-}" ] && [ "$2" = ${rkt-raft} ]; then
-              mkdir -p "$3/raft"
-              exit 1
-            fi
+            case "$2" in
+              ${rkt-raft} | ${rkt-raft}/.)
+                if [ -n "''${FAKE_CP_INTERRUPT:-}" ]; then
+                  mkdir -p "$3/raft"
+                  exit 1
+                fi
+                if [ -n "''${FAKE_CP_RACE:-}" ]; then
+                  mkdir -p "$FAKE_CP_RACE/raft-x86_64-linux"
+                fi
+                ;;
+            esac
             exec ${pkgs.coreutils}/bin/cp "$@"
           '';
           infoFilesOnly = lib.fileset.toSource {
             root = ./.;
-            fileset = lib.fileset.unions (map (p: ./. + "/${p}/info.rkt") cumlPackages);
+            fileset = lib.fileset.unions (map (p: ./. + "/${p}") infoFilePaths);
           };
-          hook = pkgs.writeText "provision-linted" provisionLinted;
+          linted = pkgs.writeText "provision-linted" provisionLinted;
+          optionalTools = pkgs.writeText "provision-tools-optional" (provisionTools {
+            required = false;
+          });
+          requiredTools = pkgs.writeText "provision-tools-required" (provisionTools {
+            required = true;
+          });
         in
         pkgs.runCommand "rkt-cuml-provision-linted-stamp" { } ''
           unset GITHUB_ACTIONS
@@ -598,11 +612,15 @@
           ${pkgs.coreutils}/bin/cp -r ${infoFilesOnly} checkout
           cd checkout
           fail() { echo "$1" >&2; exit 1; }
+          partials() { find "$PLTUSERHOME" -maxdepth 1 -name "$(basename "$raft_root").partial.*" | wc -l; }
           provision() {
             rc=0
-            env "$@" ${pkgs.runtimeShell} ${hook} || rc=$?
-            stamps=$(find "$PLTUSERHOME" -maxdepth 1 -name '.cuml-linked-*' | wc -l)
+            env "$@" ${pkgs.runtimeShell} "$hook" || rc=$?
+            stamps=$(find "$PLTUSERHOME" -maxdepth 1 -name "$stamp_glob" | wc -l)
           }
+
+          hook=${linted}
+          stamp_glob='.cuml-linked-*'
 
           provision FAKE_RACO_FAIL=glmnet
           [ "$rc" = 0 ] || fail "a failed step outside CI exits the shell hook ($rc)"
@@ -613,14 +631,26 @@
           provision FAKE_CP_INTERRUPT=1
           [ "$stamps" = 0 ] || fail "an interrupted rkt-raft copy left $stamps stamps"
           [ ! -e "$raft_root" ] || fail "an interrupted rkt-raft copy is in place at $raft_root"
-          provision
-          [ "$rc" = 0 ] || fail "a clean provisioning run exited $rc"
-          [ "$stamps" = 1 ] || fail "a clean provisioning run left $stamps stamps, not 1"
-          [ -f "$raft_root/raft/info.rkt" ] || fail "the rkt-raft copy at $raft_root is partial"
-          [ ! -e "$raft_root.partial" ] || fail "a stale $raft_root.partial survives"
+          mkdir -p "$raft_root.partial.stale1/raft"
+          provision FAKE_CP_RACE="$raft_root.partial"
+          [ "$rc" = 0 ] || fail "a provisioning run racing another shell's copy exited $rc"
+          [ "$stamps" = 1 ] || fail "a provisioning run racing another shell's copy left $stamps stamps, not 1"
+          [ -f "$raft_root/raft/info.rkt" ] || fail "a copy racing another shell's left a partial rkt-raft at $raft_root"
+          [ "$(partials)" = 0 ] || fail "$(partials) stale or unfinished $raft_root.partial.* copies survive"
+          rm -rf "$raft_root.partial"
           provision
           [ "$stamps" = 1 ] || fail "a stamped run left $stamps stamps, not 1"
-          echo "provisionLinted stamps only a whole run, exits in CI on a failure, and replaces a partial rkt-raft copy"
+
+          hook=${optionalTools}
+          stamp_glob='.tools-installed-*'
+          provision FAKE_RACO_FAIL=cuml-lint GITHUB_ACTIONS=true
+          [ "$rc" = 0 ] || fail "a failed optional step in CI exits the shell hook ($rc)"
+          [ "$stamps" = 0 ] || fail "a failed optional step left $stamps stamps"
+          hook=${requiredTools}
+          provision FAKE_RACO_FAIL=cuml-lint GITHUB_ACTIONS=true
+          [ "$rc" != 0 ] || fail "a failed required step in CI does not exit the shell hook"
+          [ "$stamps" = 0 ] || fail "a failed required step in CI left $stamps stamps"
+          echo "stamped writes a stamp only for a whole run and exits in CI only for a required step; rkt-raft is copied whole"
           touch $out
         '';
 
@@ -632,6 +662,7 @@
           id,
           message,
           body,
+          required ? true,
         }:
         ''
           _stamp="$PLTUSERHOME/.${name}-$(${id})"
@@ -646,12 +677,14 @@
               touch "$_stamp"
             else
               echo "FAILED: ${message}; not stamped, so the next shell entry retries" >&2
-              [ -z "''${GITHUB_ACTIONS:-}" ] || exit 1
+              ${lib.optionalString required ''[ -z "''${GITHUB_ACTIONS:-}" ] || exit 1''}
             fi
           fi
         '';
 
-      infoFiles = lib.concatMapStringsSep " " (p: "${p}/info.rkt") cumlPackages;
+      infoFilePaths = map (p: "${p}/info.rkt") cumlPackages;
+
+      infoFiles = lib.concatStringsSep " " infoFilePaths;
 
       provisionRacket = ''
         export CUML_NATIVE_LIB_PATH=${shim}
@@ -694,20 +727,25 @@
         '';
       };
 
-      provisionTools = stamped {
-        name = "tools-installed";
-        id = "printf '%s' '${racketTools.sources}' | sha256sum | cut -c1-16";
-        message = "Installing raco fmt, raco review and cuml-lint";
-        body = ''
-          raco pkg install --batch -j 4 --copy --no-docs --scope user --skip-installed \
-            ${racketTools.sources}/*/
-          raco pkg install --batch -j 4 --no-docs --scope user --skip-installed \
-            --link --name cuml-lint "$PWD/lint"
-        '';
-      };
+      provisionTools =
+        { required }:
+        stamped {
+          inherit required;
+          name = "tools-installed";
+          id = "printf '%s' '${racketTools.sources}' | sha256sum | cut -c1-16";
+          message = "Installing raco fmt, raco review and cuml-lint";
+          body = ''
+            raco pkg install --batch -j 4 --copy --no-docs --scope user --skip-installed \
+              ${racketTools.sources}/*/
+            raco pkg install --batch -j 4 --no-docs --scope user --skip-installed \
+              --link --name cuml-lint "$PWD/lint"
+          '';
+        };
 
       provisionResyntax =
+        { required }:
         stamped {
+          inherit required;
           name = "resyntax-installed";
           id = "printf '%s' '${resyntaxSource}' | sha256sum | cut -c1-16";
           message = "Installing Resyntax";
@@ -840,13 +878,22 @@
           ++ cudaDevLibs;
           CUML_SOURCE_DIR = "${cumlSrc}/cpp/src";
           shellHook = inCheckout (
-            gpuHook + racketHome + provisionRacket + provisionTools + provisionResyntax
+            gpuHook
+            + racketHome
+            + provisionRacket
+            + provisionTools { required = false; }
+            + provisionResyntax { required = false; }
           );
         };
 
         ci = pkgs.mkShell {
           packages = [ racket ];
-          shellHook = inCheckout (racketHome + provisionLinted + provisionTools + provisionResyntax);
+          shellHook = inCheckout (
+            racketHome
+            + provisionLinted
+            + provisionTools { required = true; }
+            + provisionResyntax { required = true; }
+          );
         };
       };
 
