@@ -40,7 +40,7 @@ inline constexpr double most_minkowski_sum = most_float / overflow_margin;
 inline constexpr double minkowski_checked_above = 2.0;
 
 inline double minkowski_bound(double largest, double p, int64_t d) {
-  return std::pow(2.0 * largest, p) * static_cast<double>(d);
+  return std::pow(largest + largest, p) * static_cast<double>(d);
 }
 
 }  // namespace cumlrkt::neighbors

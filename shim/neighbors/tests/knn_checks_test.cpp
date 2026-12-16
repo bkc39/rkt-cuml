@@ -60,7 +60,8 @@ TEST(KnnChecks, FlatRowsAtAndJustPastTheThreshold) {
   const double below = e / 2;
   ASSERT_GE(ratio_of(spread_by(e)), threshold);
   ASSERT_LT(ratio_of(spread_by(below)), threshold);
-  std::vector<double> x = {0.5, -1.0, 2.0, 3.0};
+  const std::vector<double> spread{0.5, -1.0, 2.0, 3.0};
+  std::vector<double> x = spread;
   const std::vector<double> kept = spread_by(e);
   x.insert(x.end(), kept.begin(), kept.end());
   EXPECT_EQ(flat_row(x, width), -1);
@@ -78,19 +79,28 @@ TEST(KnnChecks, ZeroAndConstantRowsAreFlat) {
 
 TEST(KnnChecks, MinkowskiSumsAtAndPastTheBound) {
   const double most = neighbors::most_minkowski_sum;
-  EXPECT_NO_THROW(neighbors::require_minkowski_sums("X", 1e30, 2.0, 1));
-  EXPECT_NO_THROW(neighbors::require_minkowski_sums("X", 0.5, 60.0, 64));
-  const double edge = std::pow(most / 4, 1.0 / 3) / 2;
-  EXPECT_NO_THROW(neighbors::require_minkowski_sums("X", edge * 0.999, 3.0, 4));
-  EXPECT_THROW(neighbors::require_minkowski_sums("X", edge * 1.001, 3.0, 4),
+  const double huge = 1e30;
+  const double euclidean = 2.0;
+  const double half = 0.5;
+  const double steep = 60.0;
+  const double cubic = 3.0;
+  const double edge = std::pow(most / 4, 1.0 / cubic) / 2;
+  const double under = edge * 0.999;
+  const double over = edge * 1.001;
+  const double large = 30.0;
+  EXPECT_NO_THROW(neighbors::require_minkowski_sums("X", huge, euclidean, 1));
+  EXPECT_NO_THROW(neighbors::require_minkowski_sums("X", half, steep, 64));
+  EXPECT_NO_THROW(neighbors::require_minkowski_sums("X", under, cubic, 4));
+  EXPECT_THROW(neighbors::require_minkowski_sums("X", over, cubic, 4),
                cumlrkt::logic_error);
-  EXPECT_THROW(neighbors::require_minkowski_sums("X", 30.0, 60.0, 3),
+  EXPECT_THROW(neighbors::require_minkowski_sums("X", large, steep, 3),
                cumlrkt::logic_error);
 }
 
 TEST(KnnChecks, OnlyTheElevenDenseCodesAreAccepted) {
+  const int32_t past_last_code = 25;
   std::vector<int32_t> accepted;
-  for (int32_t code = -1; code < 25; ++code) {
+  for (int32_t code = -1; code < past_last_code; ++code) {
     if (neighbors::accepted_metric(code)) {
       accepted.push_back(code);
     }

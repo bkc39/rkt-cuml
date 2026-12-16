@@ -69,9 +69,16 @@ void require_metric(int32_t metric) {
   }
 }
 
+struct measure {
+  int32_t metric;
+  double p;
+};
+
 template <typename T>
 void fit_into(const raft::handle_t& handle, const rr_view* view,
-              rr_deposit* out, int32_t metric, double p) {
+              rr_deposit* out, const measure& m) {
+  const int32_t metric = m.metric;
+  const double p = m.p;
   const rmm::cuda_stream_view stream = stream_of(handle);
   const staged<T> x = staged_rows<T>(view, "X", stream);
   require_bounded("X", x.rows, stream);
@@ -189,7 +196,7 @@ int cuml_neighbors_fit(void* handle, const rr_view* x, rr_deposit* out,
     rr_deposit* const into = raftrkt::require(out, "out");
     cumlrkt::neighbors::require_metric(metric);
     cumlrkt::on_floats(x, "X", [&](auto tag) {
-      cumlrkt::neighbors::fit_into<decltype(tag)>(h, x, into, metric, p);
+      cumlrkt::neighbors::fit_into<decltype(tag)>(h, x, into, {metric, p});
     });
   });
 }

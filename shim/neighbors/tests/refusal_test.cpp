@@ -17,10 +17,17 @@ constexpr int64_t quiet_peak = int64_t{64} << 10;
 constexpr double nan = std::numeric_limits<double>::quiet_NaN();
 constexpr double inf = std::numeric_limits<double>::infinity();
 
+constexpr double grid_base = 0.25;
+constexpr double grid_step = 0.5;
+constexpr int64_t grid_stride = 7;
+constexpr int64_t grid_levels = 11;
+
 std::vector<double> grid() {
   std::vector<double> x;
+  x.reserve(static_cast<std::size_t>(rows * cols));
   for (int64_t i = 0; i < rows * cols; ++i) {
-    x.push_back(0.25 + (0.5 * static_cast<double>((i * 7) % 11)));
+    x.push_back(grid_base + (grid_step * static_cast<double>((i * grid_stride) %
+                                                             grid_levels)));
   }
   return x;
 }
@@ -96,27 +103,36 @@ struct refusal {
 };
 
 std::vector<refusal> refusals() {
+  const double overflowing = 1e19;
+  const double underflowing = 1e-25;
+  const std::vector<double> constant{1.5, 1.5, 1.5};
+  const std::vector<double> negative{0.5, -0.25, 0.75};
+  const double tenfold = 10;
+  const double steep = 60.0;
+  const int32_t first_gap = 4;
+  const int32_t second_gap = 11;
+  const int32_t past_last = 19;
   return {
       {with(0, nan), CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0,
        "X: row 0, column 0: expected a finite value, got nan"},
       {with(4, inf), CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0,
        "X: row 1, column 1: expected a finite value, got inf"},
-      {scaled(1e19), CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0,
+      {scaled(overflowing), CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0,
        "X: row 0: expected a squared norm of at most"},
       {row_set(3, {0.0, 0.0, 0.0}), CUML_NEIGHBORS_METRIC_COSINE, 0.0,
        "X: row 3: expected a squared norm of at least"},
-      {scaled(1e-25), CUML_NEIGHBORS_METRIC_COSINE, 0.0,
+      {scaled(underflowing), CUML_NEIGHBORS_METRIC_COSINE, 0.0,
        "X: row 0: expected a squared norm of at least"},
-      {row_set(2, {1.5, 1.5, 1.5}), CUML_NEIGHBORS_METRIC_CORRELATION, 0.0,
+      {row_set(2, constant), CUML_NEIGHBORS_METRIC_CORRELATION, 0.0,
        "X: row 2: expected a row that is not constant under correlation"},
-      {row_set(1, {0.5, -0.25, 0.75}), CUML_NEIGHBORS_METRIC_JENSENSHANNON, 0.0,
+      {row_set(1, negative), CUML_NEIGHBORS_METRIC_JENSENSHANNON, 0.0,
        "X: row 1, column 1: expected a nonnegative value under jensenshannon, "
        "got -0.25"},
-      {scaled(10), CUML_NEIGHBORS_METRIC_MINKOWSKI, 60.0,
+      {scaled(tenfold), CUML_NEIGHBORS_METRIC_MINKOWSKI, steep,
        "X: the sum of |x − y|^p can overflow float32"},
-      {grid(), 4, 0.0, "metric: expected a distance code"},
-      {grid(), 11, 0.0, "metric: expected a distance code"},
-      {grid(), 19, 0.0, "metric: expected a distance code"},
+      {grid(), first_gap, 0.0, "metric: expected a distance code"},
+      {grid(), second_gap, 0.0, "metric: expected a distance code"},
+      {grid(), past_last, 0.0, "metric: expected a distance code"},
   };
 }
 

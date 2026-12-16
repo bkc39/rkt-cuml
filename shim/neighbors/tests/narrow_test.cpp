@@ -17,18 +17,19 @@ constexpr int64_t cols = 3;
 std::vector<double> edges() {
   const double tie = 1.0 + 0x1p-24;
   const double odd_tie = 1.0 + 0x1p-23 + 0x1p-24;
-  return {tie,
-          odd_tie,
-          -tie,
-          1e-40,
-          -1e-45,
-          0x1p-149,
-          0x1p-150,
-          0x1p-150 + 0x1p-200,
-          0.0,
-          -0.0,
-          3.4028234663852886e38,
-          0.1};
+  const std::vector<double> x{tie,
+                              odd_tie,
+                              -tie,
+                              1e-40,
+                              -1e-45,
+                              0x1p-149,
+                              0x1p-150,
+                              0x1p-150 + 0x1p-200,
+                              0.0,
+                              -0.0,
+                              3.4028234663852886e38,
+                              0.1};
+  return x;
 }
 
 template <typename T>
@@ -49,6 +50,7 @@ std::vector<uint32_t> narrowed_bits(const std::vector<T>& host, int64_t n,
 
 std::vector<uint32_t> expected_bits(const std::vector<double>& row_major) {
   std::vector<uint32_t> bits;
+  bits.reserve(row_major.size());
   for (const double v : row_major) {
     bits.push_back(std::bit_cast<uint32_t>(static_cast<float>(v)));
   }
@@ -74,7 +76,8 @@ TEST(Narrow, ColumnMajorAndStridedViewsNarrowAsRowMajor) {
   }
   EXPECT_EQ(narrowed_bits(columns, rows, cols, 1, rows), expected_bits(x));
   constexpr int64_t gap = 5;
-  std::vector<double> padded(static_cast<std::size_t>(rows * gap * 2), 7.0);
+  const double filler = 7.0;
+  std::vector<double> padded(static_cast<std::size_t>(rows * gap * 2), filler);
   for (int64_t i = 0; i < rows; ++i) {
     for (int64_t j = 0; j < cols; ++j) {
       padded[(i * gap) + (j * 2)] = x[(i * cols) + j];
@@ -90,6 +93,7 @@ TEST(Narrow, Float32IsCopiedUnchanged) {
     x.push_back(static_cast<float>(v));
   }
   std::vector<uint32_t> want;
+  want.reserve(x.size());
   for (const float f : x) {
     want.push_back(std::bit_cast<uint32_t>(f));
   }
