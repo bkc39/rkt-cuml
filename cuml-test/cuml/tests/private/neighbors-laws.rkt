@@ -86,12 +86,12 @@
     (check-self-on "50 duplicated rows" dup metric 4)
     (unless (eq? metric 'inner-product)
       (law-case (format "S5 ~a" metric)
-        (define-values (D I) (searched dup metric 1 #:p (metric-p metric)))
+        (define-values (_ I) (searched dup metric 1 #:p (metric-p metric)))
         (for ([i (in-range 150 200)])
           (check-equal? (car (list-ref I i)) (- i 150) (format "row ~a's duplicate" i)))))
     (define small (seeded 9 (lambda () (uniform-rows 40 3))))
     (law-case (format "S4 ~a" metric)
-      (define-values (D I) (searched small metric 39 #:p (metric-p metric)))
+      (define-values (_ I) (searched small metric 39 #:p (metric-p metric)))
       (for ([row (in-list I)]
             [i (in-naturals)])
         (check-equal? (sort row <) (remove i (range 40))))))
@@ -124,7 +124,7 @@
 (define (check-digits-self-all X)
   (law-case "digits S4"
     (define head (take X 60))
-    (define-values (D I) (searched head 'manhattan 59 #:dtype 'float64))
+    (define-values (_ I) (searched head 'manhattan 59 #:dtype 'float64))
     (for ([row (in-list I)]
           [i (in-naturals)])
       (check-equal? (sort row <) (remove i (range 60))))))
@@ -219,9 +219,9 @@
         (check-equal? (full-matrix X+ Q+ metric) (full-matrix X Q metric))))
     (law-case (format "T L2 d ~a" d)
       (define terms (exact-terms 'sqeuclidean X+ Q+))
-      (define (worst X Q)
+      (define (worst A B)
         (for*/fold ([m 0])
-                   ([(row i) (in-indexed (full-matrix X Q 'sqeuclidean))]
+                   ([(row i) (in-indexed (full-matrix A B 'sqeuclidean))]
                     [(v j) (in-indexed row)])
           (max m (abs (- (inexact->exact v) (car (vector-ref (vector-ref terms i) j)))))))
       (for ([metric (in-list '(sqeuclidean euclidean))])
@@ -264,11 +264,12 @@
 
 (define (check-float64)
   (law-case "N1"
-    (define X (edge-rows))
-    (define r (nearest-neighbors-fit (list*->device-matrix X #:dtype 'float64) #:metric 'manhattan))
-    (define got (device-matrix->list* (nearest-neighbors-result-X r)))
+    (define edges (edge-rows))
+    (define fitted
+      (nearest-neighbors-fit (list*->device-matrix edges #:dtype 'float64) #:metric 'manhattan))
+    (define got (device-matrix->list* (nearest-neighbors-result-X fitted)))
     (for ([g (in-list (append* got))]
-          [x (in-list (append* X))])
+          [x (in-list (append* edges))])
       (check-true (eqv? g (flsingle x)) (format "~a narrows to ~a" x g))))
   (for ([metric (in-list '(euclidean manhattan cosine correlation))])
     (define-values (X Q)

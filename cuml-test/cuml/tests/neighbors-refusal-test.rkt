@@ -15,8 +15,8 @@
     (for/list ([j (in-range 3)])
       (+ 0.25 (* 0.5 (modulo (+ (* 7 i) (* 3 j)) 11))))))
 
-(define (on rows dt)
-  (list*->device-matrix rows #:dtype dt))
+(define (on xs dt)
+  (list*->device-matrix xs #:dtype dt))
 
 (define (scaled by)
   (for/list ([row (in-list rows)])

@@ -149,10 +149,10 @@
 
 (define (usable metric rows)
   (if (memq metric '(cosine correlation))
-      (filter (lambda (row) (defined-under? metric row)) rows)
+      (filter (lambda (row) (accepted-under? metric row)) rows)
       rows))
 
-(define (defined-under? metric row)
+(define (accepted-under? metric row)
   (define exact (map inexact->exact row))
   (define squared (for/sum ([v (in-list exact)]) (* v v)))
   (define mean (/ (apply + exact) (length exact)))

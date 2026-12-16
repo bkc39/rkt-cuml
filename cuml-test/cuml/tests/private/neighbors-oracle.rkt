@@ -1,8 +1,8 @@
 #lang racket/base
 
 (require (only-in racket/list check-duplicates last)
-         (only-in racket/math pi)
          (only-in racket/match match match-define)
+         (only-in racket/math pi)
          (only-in racket/set list->set set=?)
          (only-in rackunit check-equal? check-true)
          (only-in raft device-matrix->list* dtype shape)
