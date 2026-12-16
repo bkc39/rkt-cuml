@@ -5,6 +5,7 @@
          (only-in cuml/svm/private/native libcuml-version)
          (only-in json json-null)
          (only-in racket/flonum ->fl fl* fl/)
+         (only-in racket/hash hash-union)
          (only-in racket/list first)
          (only-in racket/match match-define struct*)
          (only-in racket/runtime-path define-runtime-path)
@@ -110,12 +111,10 @@
               'C 1.0
               'tol 1e-3
               'cache_size 1024.0)
-      (merged (twin-settings family))
-      (merged settings)))
+      (hash-union (twin-settings family) settings #:combine newer)))
 
-(define (merged into from)
-  (for/fold ([h into]) ([(key v) (in-hash from)])
-    (hash-set h key v)))
+(define (newer _old new)
+  new)
 
 (define (twin-params family #:unbound unbound)
   (twin-default-params (twin-script family)
@@ -148,12 +147,13 @@
 (define (result->hash family r rows dt)
   (match-define (struct* svm-fit ([sv sv] [support support] [dual dual] [b b] [n-iter n-iter]))
     (result->svm-fit r))
-  (merged (hasheq 'support support
+  (hash-union (hasheq 'support support
                   'n_iter n-iter
                   'support_vectors_bits (matrix->bits dt sv)
                   'dual_coef_bits (floats->bits dt dual)
                   'intercept_bits (floats->bits dt (list b)))
-          ((twin-outputs family) r (on-matrix rows dt) dt)))
+              ((twin-outputs family) r (on-matrix rows dt) dt)
+              #:combine newer))
 
 (define (scale-gamma d variance)
   (fl/ 1.0 (fl* (->fl d) variance)))
