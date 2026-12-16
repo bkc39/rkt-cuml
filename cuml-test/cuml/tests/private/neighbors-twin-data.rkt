@@ -7,9 +7,9 @@
                   nearest-neighbors-result-effective-p)
          (only-in cuml/neighbors/private/native libcuml-version)
          (only-in json json-null)
-         (only-in racket/list take)
          (only-in racket/match match-define)
          (only-in racket/math nan?)
+         (only-in racket/sequence in-slice)
          racket/runtime-path
          (only-in racket/string string-replace)
          (only-in rackunit check-equal? check-true test-case)
@@ -75,11 +75,6 @@
     (nearest-neighbors-kneighbors r (and Q (list*->device-matrix Q #:dtype dt)) #:n-neighbors k))
   (values r (device-matrix->list* D) (device-matrix->list* I)))
 
-(define (rows-of flat k)
-  (if (null? flat)
-      '()
-      (cons (take flat k) (rows-of (list-tail flat k) k))))
-
 (define (clamped metric rows)
   (if (eq? metric 'jensenshannon)
       (for/list ([row (in-list rows)])
@@ -95,7 +90,8 @@
       (define k (twin-k t))
       (define D*
         (clamped (twin-metric t)
-                 (rows-of (bits->floats 'float32 (hash-ref theirs 'distances_bits)) k)))
+                 (for/list ([row (in-slice k (bits->floats 'float32 (hash-ref theirs 'distances_bits)))])
+                   row)))
       (define I* (hash-ref theirs 'indices))
       (check-equal? (map (lambda (row) (floats->bits 'float32 row)) D)
                     (map (lambda (row) (floats->bits 'float32 row)) D*))

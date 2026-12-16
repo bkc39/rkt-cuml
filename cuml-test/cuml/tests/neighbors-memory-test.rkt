@@ -19,11 +19,11 @@
                 (list #rx"^nearest-neighbors-kneighbors: X: row 0: expected a squared norm"
                       (lambda () (nearest-neighbors-kneighbors fitted zero-row))))))
 
-(define fit-and-two-searches 5)
+(define buffers-per-round 5)
 
 (test-fit-memory "nearest-neighbors"
                  #:rounds 100
                  #:sample-every 10
                  #:setup setup
-                 #:buffers-per-round fit-and-two-searches
+                 #:buffers-per-round buffers-per-round
                  #:buffers-per-refusal 0)

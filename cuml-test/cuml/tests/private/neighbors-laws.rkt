@@ -1,13 +1,13 @@
 #lang racket/base
 
 (require (only-in cuml/neighbors nearest-neighbors-fit nearest-neighbors-result-X)
-         (only-in math/flonum flsingle)
-         (only-in racket/list append* range shuffle take)
+         (only-in racket/flonum flsingle)
+         (only-in racket/list append* index-of range shuffle take)
          (only-in racket/match match-define)
-         (only-in rackunit check-equal? check-true test-case)
+         (only-in rackunit check-equal? check-false check-true test-case)
          (only-in raft device-matrix->list* list*->device-matrix)
-         (only-in "common-data.rkt" columns-of shifted-rows)
-         (only-in "linear-data.rkt" law-case)
+         (only-in "common-data.rkt" columns-of float32-rows shifted-rows)
+         (only-in "linear-data.rkt" law-case remove-at)
          (only-in "neighbors-data.rkt"
                   all-metrics
                   case-rows
@@ -55,7 +55,7 @@
   (law-case (format "S ~a ~a k ~a" name metric k)
     (for ([row (in-list I)]
           [i (in-naturals)])
-      (check-true (not (memv i row)) (format "S1 row ~a keeps itself" i)))
+      (check-false (memv i row) (format "S1 row ~a keeps itself" i)))
     (check-rows metric terms D I k #:self #t #:name "S2")
     (define-values (D+ I+) (searched X metric (add1 k) #:p (metric-p metric) #:query X))
     (for ([d (in-list D)]
@@ -64,15 +64,6 @@
           [i (in-naturals)])
       (define at (or (index-of i+ i) k))
       (check-equal? (sort d <) (sort (remove-at d+ at) <) (format "S3 row ~a" i)))))
-
-(define (index-of xs x)
-  (for/first ([y (in-list xs)]
-              [j (in-naturals)]
-              #:when (= x y))
-    j))
-
-(define (remove-at xs at)
-  (append (take xs at) (list-tail xs (add1 at))))
 
 (define (check-self)
   (for ([metric (in-list self-metrics)])
@@ -119,7 +110,7 @@
       (define-values (D I) (searched X 'euclidean k #:dtype 'float64))
       (for ([row (in-list I)]
             [i (in-naturals)])
-        (check-true (not (memv i row)) (format "S1 row ~a keeps itself" i)))
+        (check-false (memv i row) (format "S1 row ~a keeps itself" i)))
       (check-rows 'euclidean terms D I k #:self #t #:name "S2"))))
 
 (define (check-digits-self-all X)
@@ -226,9 +217,6 @@
       (when (= d 64)
         (check-true (> (worst X+ Q+) (worst X Q)))))))
 
-(define (in-indexed xs)
-  (in-parallel (in-list xs) (in-naturals)))
-
 (define (check-permutation)
   (for* ([d (in-list '(3 16 64))]
          [metric (in-list all-metrics)])
@@ -268,12 +256,8 @@
   (for ([metric (in-list '(euclidean manhattan cosine correlation))])
     (define-values (X Q)
       (seeded 3 (lambda () (values (offset-rows 300 8 10.0) (offset-rows 20 8 10.0)))))
-    (define X64
-      (for/list ([row (in-list X)])
-        (map (lambda (v) (+ v 1e-9)) row)))
-    (define narrowed
-      (for/list ([row (in-list X64)])
-        (map flsingle row)))
+    (define X64 (shifted-rows X 1e-9))
+    (define narrowed (float32-rows X64))
     (law-case (format "N2 ~a" metric)
       (define-values (D I) (searched X64 metric 7 #:query Q #:dtype 'float64))
       (define-values (D32 I32) (searched narrowed metric 7 #:query Q))
@@ -283,6 +267,4 @@
       (define r
         (nearest-neighbors-fit (list*->device-matrix X64 #:dtype 'float64 #:layout 'col-major)
                                #:metric metric))
-      (check-equal? (device-matrix->list* (nearest-neighbors-result-X r))
-                    (for/list ([row (in-list X64)])
-                      (map flsingle row))))))
+      (check-equal? (device-matrix->list* (nearest-neighbors-result-X r)) narrowed))))

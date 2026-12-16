@@ -3,7 +3,7 @@
 (require (only-in cuml/neighbors nearest-neighbors-fit nearest-neighbors-kneighbors)
          (only-in racket/list take)
          (only-in racket/match match-define)
-         (only-in racket/math pi)
+         (only-in racket/math exact-floor pi)
          (only-in raft device-matrix->list* list*->device-matrix)
          (only-in "common-data.rkt" float32-rows gaussian))
 
@@ -96,9 +96,6 @@
                   (for/list ([_ (in-range d)])
                     (- (random (add1 (* 2 bound))) bound)))))
 
-(define (exact-floor v)
-  (inexact->exact (floor v)))
-
 (define (dyadic-rows n d)
   (float32-rows (for/list ([_ (in-range n)])
                   (for/list ([_ (in-range d)])
@@ -155,9 +152,7 @@
 
 (define (search X metric k #:p [p 2] #:query [Q #f] #:dtype [dt 'float32])
   (define r (nearest-neighbors-fit (list*->device-matrix X #:dtype dt) #:metric metric #:p p))
-  (define-values (D I)
-    (nearest-neighbors-kneighbors r (and Q (list*->device-matrix Q #:dtype dt)) #:n-neighbors k))
-  (values D I))
+  (nearest-neighbors-kneighbors r (and Q (list*->device-matrix Q #:dtype dt)) #:n-neighbors k))
 
 (define (searched X metric k #:p [p 2] #:query [Q #f] #:dtype [dt 'float32])
   (define-values (D I) (search X metric k #:p p #:query Q #:dtype dt))

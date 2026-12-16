@@ -91,7 +91,7 @@
                        (append positional (list (or y (logic-error "~a: ~a needs y" who owner)))))))]
     [else proc]))
 
-(define (with-n-neighbors proc k)
+(define (supplying-n-neighbors proc k)
   (make-keyword-procedure (lambda (keywords keyword-values . positional)
                             (keyword-call proc
                                           positional
@@ -168,7 +168,7 @@
       #:attr kind #f
       #:with generic #'gen:neighbors
       #:with (method ...) #'((define (kneighbors e [X #f] #:n-neighbors [k #f])
-                               (on-model (with-n-neighbors proc k) 'kneighbors e X))))
+                               (on-model (supplying-n-neighbors proc k) 'kneighbors e X))))
     (pattern [score proc:expr (~optional (~and weighted #:sample-weight))]
       #:attr kind #f
       #:attr weight (and (attribute weighted) #'w)
