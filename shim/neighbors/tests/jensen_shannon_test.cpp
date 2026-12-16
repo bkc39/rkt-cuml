@@ -3,6 +3,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <vector>
 
 #include "cumlrkt/neighbors.h"
@@ -11,17 +12,21 @@
 namespace cumlrkt::test {
 namespace {
 
-float bits(uint32_t b) {
-  return std::bit_cast<float>(b);
+std::vector<float> floats(std::initializer_list<uint32_t> bits) {
+  std::vector<float> out;
+  for (const uint32_t b : bits) {
+    out.push_back(std::bit_cast<float>(b));
+  }
+  return out;
 }
 
 TEST(JensenShannon, NearIdenticalRowsAreNeverNaN) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  const std::vector<float> x{bits(0x3f1b1e63), 0.0F, bits(0x3ec9c33a),
-                             bits(0x3f3c3127), bits(0x3e879db2), 0.0F};
-  const std::vector<float> q{bits(0x3f1b1fc7), 0.0F, bits(0x3ec9c072),
-                             bits(0x3f3c22d9), bits(0x3e87ba4d), 0.0F};
+  const std::vector<float> x = floats({0x3f1b1e63, 0, 0x3ec9c33a,  //
+                                       0x3f3c3127, 0x3e879db2, 0});
+  const std::vector<float> q = floats({0x3f1b1fc7, 0, 0x3ec9c072,  //
+                                       0x3f3c22d9, 0x3e87ba4d, 0});
   const filled<float> fx(res, x, {2, 3});
   record fit(res);
   ASSERT_EQ(cuml_neighbors_fit(res.handle, fx.view(), &fit.r,

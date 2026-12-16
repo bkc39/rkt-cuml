@@ -93,7 +93,9 @@
     (test-case (twin-name t)
       (define-values (r D I) (ours t))
       (define k (twin-k t))
-      (define D* (clamped (twin-metric t) (rows-of (bits->floats 'float32 (hash-ref theirs 'distances_bits)) k)))
+      (define D*
+        (clamped (twin-metric t)
+                 (rows-of (bits->floats 'float32 (hash-ref theirs 'distances_bits)) k)))
       (define I* (hash-ref theirs 'indices))
       (check-equal? (map (lambda (row) (floats->bits 'float32 row)) D)
                     (map (lambda (row) (floats->bits 'float32 row)) D*))
