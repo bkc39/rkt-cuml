@@ -1,18 +1,17 @@
 #lang racket/base
 
 (require (only-in cuml/neighbors nearest-neighbors-fit nearest-neighbors-kneighbors)
-         (only-in math/flonum flsingle)
          (only-in racket/list take)
          (only-in racket/match match-define)
          (only-in racket/math pi)
-         (only-in raft device-matrix->list* list*->device-matrix))
+         (only-in raft device-matrix->list* list*->device-matrix)
+         (only-in "common-data.rkt" float32-rows gaussian))
 
 (provide (struct-out ncase)
          all-metrics
          case-rows
          clustered-rows
          dyadic-rows
-         float32-rows
          grid-rows
          haversine-rows
          integer-rows
@@ -61,13 +60,6 @@
     (random-seed seed)
     (thunk)))
 
-(define (normal)
-  (* (sqrt (* -2.0 (log (- 1.0 (random))))) (cos (* 2.0 pi (random)))))
-
-(define (float32-rows rows)
-  (for/list ([row (in-list rows)])
-    (map (lambda (v) (flsingle (exact->inexact v))) row)))
-
 (define (uniform-rows n d)
   (float32-rows (for/list ([_ (in-range n)])
                   (for/list ([_ (in-range d)])
@@ -76,12 +68,12 @@
 (define (normal-rows n d)
   (float32-rows (for/list ([_ (in-range n)])
                   (for/list ([_ (in-range d)])
-                    (normal)))))
+                    (gaussian)))))
 
 (define (offset-rows n d [at 100.0])
   (float32-rows (for/list ([_ (in-range n)])
                   (for/list ([_ (in-range d)])
-                    (+ at (normal))))))
+                    (+ at (gaussian))))))
 
 (define (clustered-rows n d)
   (define centres
@@ -90,7 +82,7 @@
         (random))))
   (float32-rows (for/list ([i (in-range n)])
                   (for/list ([c (in-list (list-ref centres (modulo i 5)))])
-                    (+ c (* 1e-3 (normal)))))))
+                    (+ c (* 1e-3 (gaussian)))))))
 
 (define (grid-rows n d)
   (float32-rows (for/list ([_ (in-range n)])

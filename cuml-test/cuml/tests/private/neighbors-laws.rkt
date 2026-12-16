@@ -6,6 +6,7 @@
          (only-in racket/match match-define)
          (only-in rackunit check-equal? check-true test-case)
          (only-in raft device-matrix->list* list*->device-matrix)
+         (only-in "common-data.rkt" columns-of shifted-rows)
          (only-in "linear-data.rkt" law-case)
          (only-in "neighbors-data.rkt"
                   all-metrics
@@ -169,9 +170,6 @@
       (vector-set! slots j v))
     (vector->list slots)))
 
-(define (transposed rows)
-  (apply map list rows))
-
 (define (check-symmetry)
   (for* ([d (in-list '(3 16 64))]
          [metric (in-list all-metrics)])
@@ -180,7 +178,7 @@
     (define Y (list-tail rows 80))
     (law-case (format "Y ~a d ~a" metric d)
       (define forward (full-matrix X Y metric))
-      (define backward (transposed (full-matrix Y X metric)))
+      (define backward (columns-of (full-matrix Y X metric)))
       (cond
         [(memq metric elementwise) (check-equal? forward backward)]
         [else
@@ -203,17 +201,13 @@
     [(jensenshannon) (* e e)]
     [else e]))
 
-(define (shifted rows t)
-  (for/list ([row (in-list rows)])
-    (map (lambda (v) (+ v t)) row)))
-
 (define (check-translation)
   (for ([d (in-list '(3 16 64))])
     (define rows (seeded (+ 50 d) (lambda () (dyadic-rows 150 d))))
     (define X (take rows 120))
     (define Q (list-tail rows 120))
-    (define X+ (shifted X 1024.0))
-    (define Q+ (shifted Q 1024.0))
+    (define X+ (shifted-rows X 1024.0))
+    (define Q+ (shifted-rows Q 1024.0))
     (for ([metric (in-list '(manhattan chebyshev minkowski))])
       (law-case (format "T ~a d ~a" metric d)
         (check-equal? (full-matrix X+ Q+ metric) (full-matrix X Q metric))))

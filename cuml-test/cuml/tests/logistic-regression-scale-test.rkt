@@ -11,7 +11,7 @@
          (only-in raft device-matrix->list* device-vector->list)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/blob-data.rkt" normal-source uniform-source)
-         (only-in "private/common-data.rkt" on-vector)
+         (only-in "private/common-data.rkt" on-vector shifted-rows)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
          (only-in "private/logistic-data.rkt"
                   cutoff-message
@@ -53,10 +53,6 @@
 (define (coef-of r)
   (car (device-matrix->list* (logistic-regression-result-coef r))))
 
-(define (shifted X offset)
-  (for/list ([r (in-list X)])
-    (map (lambda (v) (+ v offset)) r)))
-
 (define (check-near-oracle r X y dt #:fit-intercept fi #:lam lam)
   (define gap (relative-gap (coef-of r) (newton-coef X y #:lam lam #:fit-intercept fi)))
   (check-true (<= gap (default-tol-cap dt)) (format "gap ~a" gap)))
@@ -65,7 +61,7 @@
 
 (define (offset-fit offset dt penalty #:tol [tol 1e-4])
   (define-values (X0 y) (offset-data offset-rows 9))
-  (define X (shifted X0 offset))
+  (define X (shifted-rows X0 offset))
   (values (fit-or-message X y dt #:fit-intercept #f #:penalty penalty #:tol tol)
           (lambda (r)
             (check-near-oracle r
@@ -116,7 +112,7 @@
 
 (test-gpu "without an intercept the oracle accepts what the shim's check accepts on an offset"
   (define-values (X0 y) (offset-data offset-rows 9))
-  (define X (shifted X0 1000.0))
+  (define X (shifted-rows X0 1000.0))
   (define r (fit-or-message X y 'float64 #:fit-intercept #f #:tol 1e-6))
   (match-define (residual K _ bound)
     (residual-of X
@@ -130,7 +126,8 @@
 
 (test-gpu "iris on an offset of 1e4 without an intercept is never fitted as all zeros"
   (define iris (labelled-set 'iris "species" '()))
-  (define X (shifted (map (lambda (r) (map exact->inexact r)) (lr-case-X (labelled-case iris))) 1e4))
+  (define X
+    (shifted-rows (map (lambda (r) (map exact->inexact r)) (lr-case-X (labelled-case iris))) 1e4))
   (for ([dt (in-list dtypes)])
     (test-case (format "~a" dt)
       (define r
