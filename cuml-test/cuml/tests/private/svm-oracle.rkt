@@ -57,14 +57,14 @@
          test-gpu-part)
 
 (struct kkt
-        (signs-agree box-excess
-                     balance
-                     gap
-                     violation
-                     zero-weight-alpha
-                     support-exact
-                     rows-exact
-                     counts)
+        (duals-nonnegative box-excess
+                           balance
+                           gap
+                           violation
+                           zero-weight-alpha
+                           support-exact
+                           rows-exact
+                           counts)
   #:transparent)
 
 (define (exact v)
@@ -145,26 +145,24 @@
 
 (define (variables c fit gs duals Cs)
   (match-define (struct* svm-case ([y y₀] [dtype dt])) c)
-  (match c
-    [(? svr-case?)
-     (define ε (rounded dt (svr-case-epsilon c)))
-     (append* (for/list ([g (in-list gs)]
-                         [v (in-list y₀)]
-                         [C (in-list Cs)]
-                         [d (in-vector duals)])
-                (define f (- g (rounded dt v)))
-                (list (variable 1 (max d 0) C (+ f ε)) (variable -1 (max (- d) 0) C (- f ε)))))]
-    [_
-     (for/list ([g (in-list gs)]
-                [y (in-list (signed-labels (svm-fit-classes fit) y₀))]
-                [C (in-list Cs)]
-                [d (in-vector duals)])
-       (variable y (* y d) C (- g y)))]))
+  (define ε (and (svr-case? c) (rounded dt (svr-case-epsilon c))))
+  (if (svr-case? c)
+      (append* (for/list ([g (in-list gs)]
+                          [v (in-list y₀)]
+                          [C (in-list Cs)]
+                          [d (in-vector duals)])
+                 (define f (- g (rounded dt v)))
+                 (list (variable 1 (max d 0) C (+ f ε)) (variable -1 (max (- d) 0) C (- f ε)))))
+      (for/list ([g (in-list gs)]
+                 [y (in-list (signed-labels (svm-fit-classes fit) y₀))]
+                 [C (in-list Cs)]
+                 [d (in-vector duals)])
+        (variable y (* y d) C (- g y)))))
 
 (define (support-counts c dual)
-  (match c
-    [(? svr-case?) (list (count (lambda (d) (not (zero? d))) dual))]
-    [_ (list (count negative? dual) (count positive? dual))]))
+  (if (svr-case? c)
+      (list (count (lambda (d) (not (zero? d))) dual))
+      (list (count negative? dual) (count positive? dual))))
 
 (define (in-up? v)
   (match-define (variable y a C _) v)
@@ -202,7 +200,7 @@
   (define lowest-up (apply min (over in-up?)))
   (define total (for/sum ([d (in-list dual)]) (abs d)))
   (define rows (list->vector X₀))
-  (define signs-agree
+  (define duals-nonnegative
     (for/and ([v (in-list vs)])
       (>= (variable-alpha v) 0)))
   (define box-excess
@@ -224,7 +222,7 @@
   (define balance (/ (abs (apply + dual)) (balance-bound dt n-iter Cs dual total)))
   (define gap (- highest-low lowest-up))
   (define violation (max (+ highest-low b) (- (- b) lowest-up)))
-  (kkt signs-agree
+  (kkt duals-nonnegative
        box-excess
        balance
        gap
@@ -335,17 +333,18 @@
   (match-define (struct* svm-case ([dtype dt])) c)
   (define-values (box gap-bound) (kkt-bounds dt fit-tol))
   (match-define (struct* kkt
-                         ([signs-agree signs] [box-excess excess]
-                                              [balance ratio]
-                                              [gap gap]
-                                              [violation violation]
-                                              [zero-weight-alpha zero-alpha]
-                                              [support-exact support]
-                                              [rows-exact rows]
-                                              [counts counts]))
+                         ([duals-nonnegative nonnegative] [box-excess excess]
+                                                          [balance ratio]
+                                                          [gap gap]
+                                                          [violation violation]
+                                                          [zero-weight-alpha zero-alpha]
+                                                          [support-exact support]
+                                                          [rows-exact rows]
+                                                          [counts counts]))
     (kkt-of c fit))
-  (law-case "K1 signs"
-    (check-true signs))
+  (unless (svr-case? c)
+    (law-case "K1 duals nonnegative"
+      (check-true nonnegative)))
   (check-law-case "K1 box" excess box)
   (check-law-case "K2" ratio 1)
   (check-law-case "K3" gap gap-bound)
