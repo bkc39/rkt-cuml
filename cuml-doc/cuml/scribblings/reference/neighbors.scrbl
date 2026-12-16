@@ -18,9 +18,9 @@
 @declare-exporting[cuml/neighbors cuml]
 
 @examples[#:eval ev #:hidden
-(define X (list*->device-matrix '((0.0 0.0) (0.0 1.0) (1.0 0.0) (3.0 3.0) (3.0 4.0) (4.0 3.0))
+(define X (list*->device-matrix '((0.0 0.0) (1.0 0.0) (0.0 2.0) (5.0 5.0) (6.0 5.0) (5.0 7.0))
                                 #:dtype 'float64))
-(define Q (list*->device-matrix '((0.5 0.5) (3.5 3.5)) #:dtype 'float64))
+(define Q (list*->device-matrix '((0.0 0.5) (5.0 5.5)) #:dtype 'float64))
 ]
 
 @defstruct*[nearest-neighbors-result ([X device-matrix?]
