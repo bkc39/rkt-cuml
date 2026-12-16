@@ -1,7 +1,7 @@
 #lang racket/base
 
-(require racket/runtime-path
-         (only-in racket/file make-directory*)
+(require (only-in racket/file make-directory*)
+         racket/runtime-path
          (only-in rackunit check-false check-regexp-match check-true test-case)
          (only-in "../lint/private/modules.rkt" with-temporary-directory write-module)
          (only-in "private/run-resyntax.rkt" run-resyntax))
@@ -24,14 +24,14 @@
     (list exn:fail:cuml? dtype)))
 
 (define (run-module language forms #:name [name "module.rkt"] #:base-dir [base-dir #f])
-  (with-temporary-directory (root "resyntax-skip-~a" #:base-dir base-dir)
-                            (define file (build-path root name))
-                            (write-module file language forms)
-                            (parameterize ([current-environment-variables
-                                            (environment-variables-copy
-                                             (current-environment-variables))])
-                              (putenv "GITHUB_ACTIONS" "true")
-                              (run-resyntax file))))
+  (with-temporary-directory
+   (root "resyntax-skip-~a" #:base-dir base-dir)
+   (define file (build-path root name))
+   (write-module file language forms)
+   (parameterize ([current-environment-variables
+                   (environment-variables-copy (current-environment-variables))])
+     (putenv "GITHUB_ACTIONS" "true")
+     (run-resyntax file))))
 
 (define (check-passed language forms)
   (define-values (ok? output) (run-module language forms))
@@ -45,7 +45,8 @@
                       (check-passed language forms)))
 
 (define (check-skipped name #:base-dir [base-dir #f])
-  (define-values (ok? output) (run-module "#lang racket/base" hash-unquote #:name name #:base-dir base-dir))
+  (define-values (ok? output)
+    (run-module "#lang racket/base" hash-unquote #:name name #:base-dir base-dir))
   (check-false ok? output)
   (check-regexp-match #rx"resyntax: files skipped, not analysed: 1\n" output)
   (check-regexp-match #rx"\n    [^\n]*visit is missing original path" output)
@@ -78,7 +79,8 @@
   (make-directory* scratch-dir)
   (define output (check-skipped "hash-unquote.rkt" #:base-dir scratch-dir))
   (check-regexp-match #rx"\n  [.]scratch/resyntax-skip-[0-9]+/hash-unquote[.]rkt\n" output)
-  (check-regexp-match #rx"\n::error file=[.]scratch/resyntax-skip-[0-9]+/hash-unquote[.]rkt::" output))
+  (check-regexp-match #rx"\n::error file=[.]scratch/resyntax-skip-[0-9]+/hash-unquote[.]rkt::"
+                      output))
 
 (test-case "a #lang Resyntax does not read is a warning, not a skip"
   (check-regexp-match #rx"skipping [^\n]*module[.]rkt because it's written in #lang info"
