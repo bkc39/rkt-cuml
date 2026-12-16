@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "cumlrkt/neighbors.h"
@@ -225,30 +226,36 @@ std::string forged(const resources& res, const std::vector<double>& fitted_rows,
   return outcome(status);
 }
 
+constexpr std::string_view minkowski_p_refused =
+    "p: expected a finite real at least 1 under minkowski, got ";
+
+void expect_p_refused(const resources& res, double p) {
+  const std::string prefix(minkowski_p_refused);
+  const std::string fit =
+      fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_MINKOWSKI, p).message;
+  EXPECT_EQ(fit.substr(0, prefix.size()), prefix) << fit;
+  const std::string search =
+      searched<float>(res, grid(), 2, CUML_NEIGHBORS_METRIC_MINKOWSKI, p)
+          .message;
+  EXPECT_EQ(search.substr(0, prefix.size()), prefix) << search;
+  const std::string self =
+      forged(res, grid(), cols, {}, CUML_NEIGHBORS_METRIC_MINKOWSKI, p);
+  EXPECT_EQ(self.substr(0, prefix.size()), prefix) << self;
+}
+
 TEST(Refusal, AMinkowskiPBelowOneOrNotFiniteIsRefusedAtBothEntries) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  const std::string prefix =
-      "p: expected a finite real at least 1 under minkowski, got ";
   const double half = 0.5;
   for (const double p : {0.0, half, -1.0, nan, inf, -inf}) {
-    const std::string fit =
-        fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_MINKOWSKI, p).message;
-    EXPECT_EQ(fit.substr(0, prefix.size()), prefix) << fit;
-    const std::string search =
-        searched<float>(res, grid(), 2, CUML_NEIGHBORS_METRIC_MINKOWSKI, p)
-            .message;
-    EXPECT_EQ(search.substr(0, prefix.size()), prefix) << search;
-    EXPECT_EQ(forged(res, grid(), cols, {}, CUML_NEIGHBORS_METRIC_MINKOWSKI, p)
-                  .substr(0, prefix.size()),
-              prefix);
+    expect_p_refused(res, p);
   }
-  EXPECT_EQ(fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_MINKOWSKI, nan)
-                .message,
-            prefix + "nan");
-  EXPECT_EQ(fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_EUCLIDEAN, nan)
-                .message,
-            "accepted");
+  EXPECT_EQ(
+      fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_MINKOWSKI, nan).message,
+      std::string(minkowski_p_refused) + "nan");
+  EXPECT_EQ(
+      fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_EUCLIDEAN, nan).message,
+      "accepted");
 }
 
 TEST(Refusal, AResultTooNarrowForHaversineOrCorrelationIsRefused) {
@@ -304,11 +311,10 @@ TEST(Refusal, AStridedViewInHostMemoryIsRefused) {
                                        CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0)),
             "X: not a view bound to device memory");
   expect_untouched(out);
-  EXPECT_EQ(outcome(cuml_neighbors_kneighbors(res.handle, x.view(), &host,
-                                              &out.r, 2,
-                                              CUML_NEIGHBORS_METRIC_EUCLIDEAN,
-                                              0.0)),
-            "X: not a view bound to device memory");
+  EXPECT_EQ(
+      outcome(cuml_neighbors_kneighbors(res.handle, x.view(), &host, &out.r, 2,
+                                        CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0)),
+      "X: not a view bound to device memory");
   expect_untouched(out);
 }
 

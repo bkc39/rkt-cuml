@@ -5,9 +5,9 @@
 #include <format>
 #include <memory>
 #include <optional>
-#include <type_traits>
 #include <raft/core/handle.hpp>
 #include <rmm/cuda_stream_view.hpp>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -195,8 +195,8 @@ void self_kneighbors_into(const raft::handle_t& handle,
   require_at_most("n-neighbors", s.k, x.n - 1);
   require_searchable("result", x, s.metric, stream);
   if (s.metric == CUML_NEIGHBORS_METRIC_MINKOWSKI) {
-    require_minkowski_sums("result", largest_magnitude(x.data, x.n * x.d, stream),
-                           s.p, x.d);
+    require_minkowski_sums(
+        "result", largest_magnitude(x.data, x.n * x.d, stream), s.p, x.d);
   }
   search_parts found = searched(handle, x, x.data, x.n, s, true);
   require_in_range(found.indices.data(), x.n * s.k, x.n, stream);

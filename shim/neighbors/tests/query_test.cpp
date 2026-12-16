@@ -18,16 +18,21 @@ constexpr int64_t wide_rows = 4096;
 constexpr int64_t wide_width = 64;
 constexpr int64_t query_salt = 5;
 
-std::vector<float> stepped(int64_t n, int64_t d, int64_t salt) {
+struct extents {
+  int64_t n;
+  int64_t d;
+};
+
+std::vector<float> stepped(extents e, int64_t salt) {
   constexpr float base = 0.125F;
   constexpr float step = 0.0625F;
   constexpr int64_t stride = 7;
   constexpr int64_t levels = 13;
   std::vector<float> x;
-  x.reserve(static_cast<std::size_t>(n * d));
-  for (int64_t i = 0; i < n * d; ++i) {
-    x.push_back(base + (step * static_cast<float>(((i + salt) * stride) %
-                                                  levels)));
+  x.reserve(static_cast<std::size_t>(e.n * e.d));
+  for (int64_t i = 0; i < e.n * e.d; ++i) {
+    x.push_back(base +
+                (step * static_cast<float>(((i + salt) * stride) % levels)));
   }
   return x;
 }
@@ -55,8 +60,8 @@ found search(const resources& res, const rr_view* x, const rr_view* q,
 TEST(Query, AFloat32RowMajorQueryIsSearchedUnchangedUnderEveryMetric) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  const std::vector<float> x_host = stepped(fitted_rows, width, 0);
-  const std::vector<float> q_host = stepped(fitted_rows, width, query_salt);
+  const std::vector<float> x_host = stepped({fitted_rows, width}, 0);
+  const std::vector<float> q_host = stepped({fitted_rows, width}, query_salt);
   const filled<float> x(res, x_host, {fitted_rows, width});
   const filled<float> q(res, q_host, {fitted_rows, width});
   std::vector<float> q_columns(q_host.size());
@@ -89,11 +94,13 @@ TEST(Query, AFloat32RowMajorQueryIsSearchedUnchangedUnderEveryMetric) {
 TEST(Query, AFloat32RowMajorQueryIsNotCopied) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  const std::vector<float> x_host = stepped(fitted_rows, wide_width, 0);
-  const std::vector<float> q_host = stepped(wide_rows, wide_width, query_salt);
+  const std::vector<float> x_host = stepped({fitted_rows, wide_width}, 0);
+  const std::vector<float> q_host =
+      stepped({wide_rows, wide_width}, query_salt);
   const filled<float> x(res, x_host, {fitted_rows, wide_width});
   const filled<float> single(res, q_host, {wide_rows, wide_width});
-  const filled<double> twice(res, std::vector<double>(q_host.begin(), q_host.end()),
+  const filled<double> twice(res,
+                             std::vector<double>(q_host.begin(), q_host.end()),
                              {wide_rows, wide_width});
   const auto peak_of = [&](const rr_view* q) {
     const allocation_meter meter;

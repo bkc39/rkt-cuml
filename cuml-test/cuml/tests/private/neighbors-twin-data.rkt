@@ -89,9 +89,10 @@
       (define-values (r D I) (ours t))
       (define k (twin-k t))
       (define D*
-        (clamped (twin-metric t)
-                 (for/list ([row (in-slice k (bits->floats 'float32 (hash-ref theirs 'distances_bits)))])
-                   row)))
+        (clamped
+         (twin-metric t)
+         (for/list ([row (in-slice k (bits->floats 'float32 (hash-ref theirs 'distances_bits)))])
+           row)))
       (define I* (hash-ref theirs 'indices))
       (check-equal? (map (lambda (row) (floats->bits 'float32 row)) D)
                     (map (lambda (row) (floats->bits 'float32 row)) D*))

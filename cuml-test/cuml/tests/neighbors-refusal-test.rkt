@@ -96,8 +96,9 @@
   `((#rx"^X: row 0, column 0: expected a finite value, got nan$" () ,(with-cell +nan.0))
     (#rx"^X: row 0, column 0: expected a finite value, got inf$" () ,(with-cell +inf.0))
     (#rx"^X: row 0, column 0: expected a finite value, got -inf$" () ,(with-cell -inf.0))
-    (#rx"^X: row 0: expected a squared norm of at most 4.253529586511731e\\+37, got " ()
-                                                                                      ,(scaled-rows rows 1e19))
+    (#rx"^X: row 0: expected a squared norm of at most 4.253529586511731e\\+37, got "
+     ()
+     ,(scaled-rows rows 1e19))
     ,@(if (eq? dt 'float64)
           `((#rx"^X: row 0: expected a squared norm of at most 4.253529586511731e\\+37, got "
              ()
@@ -106,9 +107,9 @@
     (#rx"^X: row 3: expected a squared norm of at least [^ ]+ under cosine, got 0$"
      ((#:metric . cosine))
      ,(with-row 3 '(0.0 0.0 0.0)))
-    (#rx"^X: row 0: expected a squared norm of at least [^ ]+ under cosine, got " ((#:metric .
-                                                                                             cosine))
-                                                                                  ,(scaled-rows rows 1e-25))
+    (#rx"^X: row 0: expected a squared norm of at least [^ ]+ under cosine, got "
+     ((#:metric . cosine))
+     ,(scaled-rows rows 1e-25))
     (#rx"^X: row 2: expected a row that is not constant under correlation \\(centred squared norm at least [^ ]+ times its squared norm\\), got 0$"
      ((#:metric . correlation))
      ,(with-row 2 '(1.5 1.5 1.5)))
@@ -182,10 +183,13 @@
 (test-gpu "a forged result is re-validated before the search"
   (define r (nearest-neighbors-fit (on rows 'float32)))
   (for ([p (in-list '(0.0 +nan.0))])
-    (define forged (struct-copy nearest-neighbors-result r [effective-metric 'minkowski] [effective-p p]))
-    (refused (format "nearest-neighbors-kneighbors: p: expected a real at least 1, or +inf.0, got ~a" p)
+    (define forged
+      (struct-copy nearest-neighbors-result r [effective-metric 'minkowski] [effective-p p]))
+    (refused (format "nearest-neighbors-kneighbors: p: expected a real at least 1, or +inf.0, got ~a"
+                     p)
              (lambda () (nearest-neighbors-kneighbors forged (on rows 'float32))))
-    (refused (format "nearest-neighbors-kneighbors: p: expected a real at least 1, or +inf.0, got ~a" p)
+    (refused (format "nearest-neighbors-kneighbors: p: expected a real at least 1, or +inf.0, got ~a"
+                     p)
              (lambda () (nearest-neighbors-kneighbors forged))))
   (refused (string-append "nearest-neighbors-kneighbors: metric 'haversine: result: expected 2 "
                           "columns (latitude and longitude in radians), got 3")
@@ -194,8 +198,9 @@
               (struct-copy nearest-neighbors-result r [effective-metric 'haversine])
               (on rows 'float32))))
   (define zero-row (nearest-neighbors-fit (on (with-row 3 '(0.0 0.0 0.0)) 'float32)))
-  (refused (prefixed "nearest-neighbors-kneighbors: "
-                     #rx"^result: row 3: expected a squared norm of at least [^ ]+ under cosine, got 0$")
-           (lambda ()
-             (nearest-neighbors-kneighbors
-              (struct-copy nearest-neighbors-result zero-row [effective-metric 'cosine])))))
+  (refused
+   (prefixed "nearest-neighbors-kneighbors: "
+             #rx"^result: row 3: expected a squared norm of at least [^ ]+ under cosine, got 0$")
+   (lambda ()
+     (nearest-neighbors-kneighbors
+      (struct-copy nearest-neighbors-result zero-row [effective-metric 'cosine])))))
