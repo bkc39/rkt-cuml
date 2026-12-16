@@ -13,15 +13,18 @@
          (only-in "real-mbsgd-data.rkt" diabetes)
          (only-in "svm-data.rkt" dyadic-regression)
          (only-in "svm-twin-data.rkt"
+                  check-cuml-twins
                   differs-only-on?
                   fitted-trials
                   fixture
                   resolved
                   trial
                   twin
+                  twin-gammas
                   twin-sklearn-bounds))
 
 (provide check-svr-sklearn-twins
+         check-svr-twins
          diabetes-fixture
          svr-twin
          svr-twin-fixtures
@@ -89,3 +92,10 @@
                                       y
                                       ours
                                       their-predictions))))))
+
+(define (check-svr-twins dt kernels)
+  (check-cuml-twins svr-twin
+                    (for*/list ([fx (in-list (svr-twin-fixtures))]
+                                [kernel (in-list kernels)]
+                                [gamma (in-list twin-gammas)])
+                      (trial fx dt kernel gamma))))
