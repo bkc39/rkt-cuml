@@ -385,19 +385,18 @@ TEST(svc_refusal, F_a_kernel_matrix_that_can_overflow_is_refused) {
   const resources res;
   const int64_t before = meter.peak();
   std::string got = fitted<float>(res, gram_scaled(float_overflowing_scale));
-  EXPECT_EQ(
-      got.rfind("X: the kernel matrix can overflow float32 (bound ", 0), 0U)
+  EXPECT_EQ(got.rfind("X: the kernel matrix can overflow float32 (bound ", 0),
+            0U)
       << got;
   EXPECT_NE(got.find("); rescale X or lower #:C"), std::string::npos) << got;
   got = fitted<double>(res, gram_scaled(double_overflowing_scale));
-  EXPECT_EQ(
-      got.rfind("X: the kernel matrix can overflow float64 (bound ", 0), 0U)
+  EXPECT_EQ(got.rfind("X: the kernel matrix can overflow float64 (bound ", 0),
+            0U)
       << got;
   fit_case both = gram_scaled(float_overflowing_scale);
   both.x[1] = asymmetric_value;
   got = fitted<float>(res, both);
-  EXPECT_EQ(got.rfind("X: element (0, 1) is 2.5 but element (1, 0) is ", 0),
-            0U)
+  EXPECT_EQ(got.rfind("X: element (0, 1) is 2.5 but element (1, 0) is ", 0), 0U)
       << got;
   EXPECT_LT(meter.peak() - before, quiet_peak);
 }

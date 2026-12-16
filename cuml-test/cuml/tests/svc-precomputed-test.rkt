@@ -40,8 +40,9 @@
   (for ([kernel (in-list kernels)])
     (test-case (format "~a" kernel)
       (law-case "H2"
-        (check-equal? (svc-result-n-features-in (svc-fit (on-matrix rows 'float32) labels #:kernel kernel))
-                      3)))))
+        (check-equal?
+         (svc-result-n-features-in (svc-fit (on-matrix rows 'float32) labels #:kernel kernel))
+         3)))))
 
 (test-gpu "precomputed fits repeat bitwise, and across caches of 1024 and 4096 MiB"
   (check-cases (for/list ([dt (in-list dtypes)])

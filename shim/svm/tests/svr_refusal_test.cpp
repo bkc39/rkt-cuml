@@ -88,9 +88,9 @@ std::string fitted(const resources& res, const fit_case& c) {
   int32_t n_iter = 0;
   int32_t n_support = 0;
   const int status = cuml_svm_svr_fit(
-      res.handle, x.view(), y.view(), w ? w->view() : nullptr, &out.r,
-      c.kernel, 3, c.gamma_mode, c.gamma, c.coef0, c.C, c.tol,
-      c.epsilon, 1024.0, -1, 1000, &gamma, &n_iter, &n_support);
+      res.handle, x.view(), y.view(), w ? w->view() : nullptr, &out.r, c.kernel,
+      3, c.gamma_mode, c.gamma, c.coef0, c.C, c.tol, c.epsilon, 1024.0, -1,
+      1000, &gamma, &n_iter, &n_support);
   if (status != RR_OK) {
     expect_untouched(out);
   }
@@ -330,8 +330,8 @@ TEST(svr_refusal, F_precomputed_refusals_come_before_the_fit) {
     v *= float_overflowing_scale;
   }
   const std::string got = fitted<float>(res, scaled);
-  EXPECT_EQ(
-      got.rfind("X: the kernel matrix can overflow float32 (bound ", 0), 0U)
+  EXPECT_EQ(got.rfind("X: the kernel matrix can overflow float32 (bound ", 0),
+            0U)
       << got;
   EXPECT_EQ(fitted<float>(res, gram()), "accepted");
   EXPECT_EQ(fitted<double>(res, gram()), "accepted");

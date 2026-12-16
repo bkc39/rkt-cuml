@@ -296,7 +296,7 @@
     ['precomputed 0]
     [_
      (for/sum ([s (in-list sv)] [d (in-list dual)])
-       (* (abs (exact d)) (kernel-error fit u (map exact s) ex)))]))
+              (* (abs (exact d)) (kernel-error fit u (map exact s) ex)))]))
 
 (define (decision-bound fit dt x)
   (match-define (struct* svm-fit ([dual dual] [b b])) fit)

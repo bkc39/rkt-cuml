@@ -43,7 +43,8 @@
     #hasheq((message
              . "svr-fit: kernel: expected 'linear, 'poly, 'rbf, 'sigmoid or 'precomputed, got 'cubic")
             (#:kernel . cubic))
-    #hasheq((message . "svr-fit: X: expected a square kernel matrix, got 40x3") (#:kernel . precomputed))
+    #hasheq((message . "svr-fit: X: expected a square kernel matrix, got 40x3")
+            (#:kernel . precomputed))
     #hasheq((message . "svr-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0")
             (#:kernel . precomputed)
             (#:gamma . -1.0)
@@ -61,10 +62,7 @@
     #hasheq((message . "svr-fit: X: element (0, 1) is ")
             (#:kernel . precomputed)
             (X . ,(gram-noisy gram 23)))
-    #hasheq((message . ,no-support)
-            (#:kernel . precomputed)
-            (#:epsilon . 100)
-            (X . ,gram))
+    #hasheq((message . ,no-support) (#:kernel . precomputed) (#:epsilon . 100) (X . ,gram))
     #hasheq((message . "svr-fit: degree: expected an exact integer from 0 to 2147483647, got -1")
             (#:degree . -1))
     #hasheq((message . "svr-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0")
@@ -318,10 +316,9 @@
       (check-refused (format "svr-predict: support: element ~a: expected an index below 40, got 40"
                              (- (length support) 1))
                      (lambda () (svr-predict outside G)))
-      (check-refused "svr-predict: support-vectors: expected none for kernel 4"
-                     (lambda ()
-                       (svr-predict (struct-copy svr-result p [support-vectors (on-matrix rows dt)])
-                                    G)))
+      (check-refused
+       "svr-predict: support-vectors: expected none for kernel 4"
+       (lambda () (svr-predict (struct-copy svr-result p [support-vectors (on-matrix rows dt)]) G)))
       (when (eq? dt 'float32)
         (check-refused "svr-predict: X: the kernel rows can overflow float32 (bound "
                        (lambda () (svr-predict p (on-matrix (gram-scaled gram 1e36) dt))))))))

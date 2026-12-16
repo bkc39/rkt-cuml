@@ -54,7 +54,8 @@
   `(#hasheq((message
              . "svc-fit: kernel: expected 'linear, 'poly, 'rbf, 'sigmoid or 'precomputed, got 'cubic")
             (#:kernel . cubic))
-    #hasheq((message . "svc-fit: X: expected a square kernel matrix, got 40x3") (#:kernel . precomputed))
+    #hasheq((message . "svc-fit: X: expected a square kernel matrix, got 40x3")
+            (#:kernel . precomputed))
     #hasheq((message . "svc-fit: X: expected a square kernel matrix, got 40x3")
             (#:kernel . precomputed)
             (y . ,(make-list 40 0)))
@@ -318,10 +319,9 @@
                                who
                                (- (length support) 1))
                        (lambda () (apply-svc outside G)))
-        (check-refused (format "~a: support-vectors: expected none for kernel 4" who)
-                       (lambda ()
-                         (apply-svc (struct-copy svc-result p [support-vectors (on-matrix rows dt)])
-                                    G)))
+        (check-refused
+         (format "~a: support-vectors: expected none for kernel 4" who)
+         (lambda () (apply-svc (struct-copy svc-result p [support-vectors (on-matrix rows dt)]) G)))
         (when (eq? dt 'float32)
           (check-refused (format "~a: X: the kernel rows can overflow float32 (bound " who)
                          (lambda () (apply-svc p (on-matrix (gram-scaled gram 1e36) dt)))))))))

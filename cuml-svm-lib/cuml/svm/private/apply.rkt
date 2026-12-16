@@ -20,7 +20,15 @@
          float-matrix/who)
 
 (struct svm-kernel-fit
-        (support-vectors support dual-coef intercept n-features-in kernel degree gamma coef0 cache-size))
+        (support-vectors support
+                         dual-coef
+                         intercept
+                         n-features-in
+                         kernel
+                         degree
+                         gamma
+                         coef0
+                         cache-size))
 
 (define float-dtypes '(float32 float64))
 

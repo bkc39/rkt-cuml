@@ -4,8 +4,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cuml/matrix/kernel_params.hpp>
-#include <format>
 #include <cuml/svm/svc.hpp>
+#include <format>
 #include <raft/core/handle.hpp>
 #include <rmm/cuda_stream_view.hpp>
 #include <utility>
@@ -110,8 +110,8 @@ buffer<T> precomputed_decision_of(const raft::handle_t& handle,
   const rmm::cuda_stream_view stream = stream_of(handle);
   const matrix<T, int64_t> x = rows_of<T, int64_t>(
       views.x, "X", raftrkt::any_extent, raftrkt::any_extent);
-  const matrix<T, int64_t> dual = rows_of<T, int64_t>(
-      views.dual, "dual-coef", 1, raftrkt::any_extent);
+  const matrix<T, int64_t> dual =
+      rows_of<T, int64_t>(views.dual, "dual-coef", 1, raftrkt::any_extent);
   const int64_t ns = dual.d;
   int32_t* support =
       raftrkt::vector_data<int32_t, int32_t>(views.support, "support", ns);
@@ -123,9 +123,9 @@ buffer<T> precomputed_decision_of(const raft::handle_t& handle,
   require_finite("X", x, stream);
   const int64_t k = first_outside(support, ns, x.d, stream);
   if (k >= 0) {
-    throw logic_error(std::format(
-        "support: element {}: expected an index below {}, got {}", k, x.d,
-        read_one(support, k, stream)));
+    throw logic_error(
+        std::format("support: element {}: expected an index below {}, got {}",
+                    k, x.d, read_one(support, k, stream)));
   }
   require_gram<T>("kernel rows", largest_magnitude(x.data, x.n * x.d, stream),
                   absolute_total(dual.data, ns, stream), "rescale X");
@@ -140,8 +140,8 @@ buffer<T> precomputed_decision_of(const raft::handle_t& handle,
                   .dual = dual.data,
                   .support_columns = nullptr,
                   .support = support});
-  ML::matrix::KernelParams kernel{ML::matrix::KernelType::PRECOMPUTED,
-                                  s.degree, 0.0, s.coef0};
+  ML::matrix::KernelParams kernel{ML::matrix::KernelType::PRECOMPUTED, s.degree,
+                                  0.0, s.coef0};
   buffer<T> out = scratch<T>(x.n, stream);
   if (x.n > 0) {
     ML::SVM::svcPredict(handle, x_columns.data(), static_cast<int>(x.n),
@@ -187,11 +187,10 @@ extern "C" {
 
 int cuml_svm_apply(void* handle, const rr_view* x,
                    const rr_view* support_vectors, const rr_view* support,
-                   const rr_view* dual_coef,
-                   const rr_view* intercept, const rr_view* classes,
-                   rr_deposit* out, int32_t kernel, int32_t degree,
-                   double gamma, double coef0, double cache_size,
-                   int32_t mode) {
+                   const rr_view* dual_coef, const rr_view* intercept,
+                   const rr_view* classes, rr_deposit* out, int32_t kernel,
+                   int32_t degree, double gamma, double coef0,
+                   double cache_size, int32_t mode) {
   return cumlrkt::guarded(
       handle,
       {{"X", x},

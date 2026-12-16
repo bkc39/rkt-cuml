@@ -273,18 +273,14 @@ TEST_P(precomputed_ownership, O1_rebuilt_predicts_bitwise) {
   }
 }
 
-INSTANTIATE_TEST_SUITE_P(kernel4, precomputed_ownership,
-                         ::testing::Combine(::testing::Bool(),
-                                            ::testing::Bool(),
-                                            ::testing::Bool()),
-                         [](const auto& info) {
-                           return std::string(std::get<0>(info.param)
-                                                  ? "svr"
-                                                  : "svc") +
-                                  (std::get<1>(info.param) ? "_f64" : "_f32") +
-                                  (std::get<2>(info.param) ? "_large"
-                                                           : "_small");
-                         });
+INSTANTIATE_TEST_SUITE_P(
+    kernel4, precomputed_ownership,
+    ::testing::Combine(::testing::Bool(), ::testing::Bool(), ::testing::Bool()),
+    [](const auto& info) {
+      return std::string(std::get<0>(info.param) ? "svr" : "svc") +
+             (std::get<1>(info.param) ? "_f64" : "_f32") +
+             (std::get<2>(info.param) ? "_large" : "_small");
+    });
 
 template <typename T>
 void expect_zeroed_free_is_a_no_op(const raft::handle_t& h) {

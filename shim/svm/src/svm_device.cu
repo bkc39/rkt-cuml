@@ -290,7 +290,7 @@ void threshold_labels(const T* decision, int64_t n, const L* classes, L* out,
   template std::pair<double, double> target_extremes<T>(                       \
       const T*, const T*, int64_t, double, rmm::cuda_stream_view);             \
   template int64_t first_asymmetric<T>(const T*, int64_t,                      \
-                                        rmm::cuda_stream_view);                \
+                                       rmm::cuda_stream_view);                 \
   template double largest_squared_norm<T>(const T*, int64_t, int64_t,          \
                                           rmm::cuda_stream_view);              \
   template double absolute_total<T>(const T*, int64_t, rmm::cuda_stream_view); \

@@ -72,8 +72,8 @@ matrix<T, int64_t> fit_rows(const rr_view* view, const fit_settings& s) {
   require_some("X", "row", x.n);
   require_some("X", "column", x.d);
   if (precomputed(s) && x.n != x.d) {
-    throw logic_error(std::format(
-        "X: expected a square kernel matrix, got {}x{}", x.n, x.d));
+    throw logic_error(
+        std::format("X: expected a square kernel matrix, got {}x{}", x.n, x.d));
   }
   return x;
 }
@@ -174,8 +174,7 @@ double require_gram_bounds(const fit_settings& s, const matrix<T, int64_t>& x,
   require_symmetric(x, stream);
   std::forward<Between>(between)();
   require_gram<T>("kernel matrix", largest_magnitude(x.data, x.n * x.d, stream),
-                  penalty_weight(s, x.n, w, stream),
-                  "rescale X or lower #:C");
+                  penalty_weight(s, x.n, w, stream), "rescale X or lower #:C");
   require_cache<T>(s.cache_size, x.n);
   return 0.0;
 }

@@ -184,11 +184,15 @@
 (struct gram-source (points kernel gamma degree coef0))
 
 (define (fl-dot a b)
-  (for/fold ([s 0.0]) ([x (in-flvector a)] [z (in-flvector b)])
+  (for/fold ([s 0.0])
+            ([x (in-flvector a)]
+             [z (in-flvector b)])
     (fl+ s (fl* x z))))
 
 (define (squared-distance a b)
-  (for/fold ([s 0.0]) ([x (in-flvector a)] [z (in-flvector b)])
+  (for/fold ([s 0.0])
+            ([x (in-flvector a)]
+             [z (in-flvector b)])
     (define e (fl- x z))
     (fl+ s (fl* e e))))
 
@@ -221,14 +225,9 @@
       (svm-case name G y #f 1 'precomputed dt 'scale source)))
 
 (define (with-weights c w)
-  (match-define (struct* svm-case
-                         ([name name] [X X]
-                                      [y y]
-                                      [C C]
-                                      [kernel kernel]
-                                      [dtype dt]
-                                      [gamma γ]
-                                      [source source]))
+  (match-define (struct*
+                 svm-case
+                 ([name name] [X X] [y y] [C C] [kernel kernel] [dtype dt] [gamma γ] [source source]))
     c)
   (match c
     [(? svr-case?)
@@ -246,12 +245,12 @@
 
 (define (native-case c)
   (match-define (struct* svm-case
-                         ([name name] [y y]
-                                      [w w]
-                                      [C C]
-                                      [dtype dt]
-                                      [source (struct* gram-source
-                                                       ([points points] [kernel kernel] [gamma γ]))]))
+                         ([name name]
+                          [y y]
+                          [w w]
+                          [C C]
+                          [dtype dt]
+                          [source (struct* gram-source ([points points] [kernel kernel] [gamma γ]))]))
     c)
   (match c
     [(? svr-case?)

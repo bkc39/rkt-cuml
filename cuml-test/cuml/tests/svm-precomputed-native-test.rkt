@@ -6,7 +6,12 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" on-vector worst)
          (only-in "private/linear-data.rkt" check-law-case dtypes on-matrix)
-         (only-in "private/svm-data.rkt" dyadic-blobs dyadic-regression fresh-rows gram-rows gram-source))
+         (only-in "private/svm-data.rkt"
+                  dyadic-blobs
+                  dyadic-regression
+                  fresh-rows
+                  gram-rows
+                  gram-source))
 
 (define native-bounds '((poly 1/4 2 1 0.022) (rbf 1/8 3 0 0.0022)))
 
@@ -41,6 +46,7 @@
                 (list (exact->inexact coef0) degree (exact->inexact γ) kernel)))
       (define ours (fit-of (on-matrix (gram-rows source X) dt) y dt '(#:kernel) '(precomputed)))
       (check-law-case "N"
-                      (worst (device-vector->list (decide ours (on-matrix (gram-rows source fresh) dt)))
+                      (worst (device-vector->list (decide ours
+                                                          (on-matrix (gram-rows source fresh) dt)))
                              (device-vector->list (decide native (on-matrix fresh dt))))
                       bound))))

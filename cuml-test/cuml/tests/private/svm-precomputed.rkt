@@ -118,7 +118,9 @@
       (define rows
         (for/list ([row (in-list (gram-rows source points))])
           (for/list ([j (in-range columns)])
-            (if (< j n) (list-ref row j) 0.0))))
+            (if (< j n)
+                (list-ref row j)
+                0.0))))
       (check-refused (format "~a: X: expected ~a columns, got ~a" refusal-prefix n columns)
                      (lambda () (decisions r (on-matrix rows dt)))))))
 
