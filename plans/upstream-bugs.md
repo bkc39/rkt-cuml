@@ -1,7 +1,7 @@
 # Upstream bugs
 
 Found by the cluster arc (#5), the metrics leg (A2, #34), the PCA leg (A4, #47), the truncated SVD leg
-(A5, #48), the UMAP leg (B1, #50) and the linear-model legs (L1–L5) against libcuml 26.08.00, cuVS 26.08.01 and raft
+(A5, #48), the UMAP leg (B1, #50), the linear-model legs (L1–L5) and the SVM legs (V0–V2) against libcuml 26.08.00, cuVS 26.08.01 and raft
 26.08. None is filed upstream (owner, 2026-10-20: log locally). Each is refused,
 worked around or documented by the shim, and a test pins it; the leg's PR
 packet (§4) has the detail.
@@ -218,3 +218,8 @@ packet (§4) has the detail.
 | V1 #169 | a fit with no support vectors has b = mean(y) (−mean of f over 2n), outside the optimal [max y − ε, min y + ε] for skewed y: b −0.0238 against sklearn's midpoint −0.1326 (half-width 6e-5·range) | `svrFit` (`Results::CalcB`) | refused before the fit by the exact first-gap predicate (U12) |
 | V1 #169 | \|y\| + ε past T's range overflows f's initialisation: b +inf, silently (float32 y 3e38, ε 1e38) | `SmoSolver::SvrInit` | refused past max\|y\| + ε > `most_kernel_value<T>` (U13) |
 | V1 #169 | tol 0 with `svrFit` gives no return in 240 s in either dtype, without U1's throw (`svcFit` threw at 14 s / 37 s); C = +inf runs 30.0M updates in 136 s (float32) and 5.0M in 59 s (float64) | `svrFit` | refused before the fit |
+| V2 #170 | PRECOMPUTED indexes kernel rows as int `src_row + src_col·n_rows`: predict with m·n > 2³¹−1 dies with cudaErrorIllegalAddress (64-row matrix, m 4·10⁷, float32; m 10⁶ correct). The fit tile has the same index for n ≥ 46341 (`kernelcache.cuh:723`, by reading) | `svcPredict` (`svc_impl.cuh:298`), `KernelCache` | `require_index` on (m, n) at predict and (n, n) at fit (U14) |
+| V2 #170 | PRECOMPUTED predict skips the column assert (`svc_impl.cuh:241-242`), so `support_idx` indexes X's columns unchecked: an out-of-bounds read when X has no more columns than the largest support index. Python checks `n_features_in_` | `svcPredict` | the column check against `n-features-in`, and the shim refuses a support index outside X's columns (`first_outside`) (U15) |
+| V2 #170 | NaN or ±inf in the kernel matrix fits silently, with non-finite predictions; Python and sklearn refuse | `svcFit`, `svrFit` | refused (U16) |
+| V2 #170 | no symmetry check: one asymmetric entry fits silently; a strongly asymmetric matrix (K + ½N(0,1)) gives no return in 240 s (float32 svc and svr), a silent fit (float64 svc) or U1's abort (float64 svr). Python and sklearn accept it | `SmoSolver` | refused, naming the first asymmetric pair (U17) |
+| V2 #170 | Python cuML computes `'scale'` γ on the kernel matrix (ZeroDivisionError on a constant one; sklearn accepts it) and accepts γ −1, degree −2 or 2.5 and coef0 NaN with precomputed (sklearn refuses) | `SVMBase._get_gamma`, `SVC`, `SVR` | validated as sklearn does, never resolved (U18) |
