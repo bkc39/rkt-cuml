@@ -3,7 +3,7 @@
 (require racket/runtime-path
          (only-in rackunit check-false check-regexp-match check-true test-case)
          (only-in "../lint/private/modules.rkt" with-temporary-directory write-module)
-         (only-in "private/run-resyntax.rkt" run-resyntax with-environment))
+         (only-in "private/run-resyntax.rkt" check-no-match run-resyntax with-environment))
 
 (define-runtime-path fake-resyntax "fixtures/fake-resyntax")
 
@@ -35,7 +35,7 @@
       #rx"\n  [^\n]*resyntax-timeout-[0-9]+/module[.]rkt: [^\n]*identifier-usage-analyzer"
       output)
      (check-regexp-match #rx"in the analysed files; files not fully analysed: 1," output)
-     (check-false (regexp-match? #rx"every file fully analysed" output)))))
+     (check-no-match #rx"every file fully analysed" output))))
 
 (test-case "RESYNTAX_ANALYZER_TIMEOUT sets the analyzer timeout"
   (call-with-fixture (lambda (file)
@@ -50,7 +50,7 @@
                        (define-values (ok? output) (run-resyntax file))
                        (check-true ok?)
                        (check-regexp-match #rx"every file fully analysed" output)
-                       (check-false (regexp-match? #rx"not fully analysed" output)))))
+                       (check-no-match #rx"not fully analysed" output))))
 
 (test-case "an analyzer timeout that is not a number of milliseconds is refused"
   (call-with-fixture (lambda (file)
@@ -82,7 +82,7 @@
      (define-values (ok? output) (run-faked file 0 #:pad-lines 4000))
      (check-true (> (string-length output) 300000))
      (check-true ok?)
-     (check-false (regexp-match? #rx"Argument list too long" output))
+     (check-no-match #rx"Argument list too long" output)
      (check-regexp-match #rx"files not fully analysed: 1;" output)
      (check-regexp-match
       #rx"\n  [^\n]*/module[.]rkt: identifier-usage-analyzer, variable-mutability-analyzer\n"

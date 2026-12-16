@@ -3,14 +3,14 @@
 (require (only-in racket/file make-directory*)
          racket/runtime-path
          (only-in rackunit
+                  check-exn
                   check-false
                   check-regexp-match
                   check-true
-                  define-check
-                  fail-check
+                  exn:test:check?
                   test-case)
          (only-in "../lint/private/modules.rkt" with-temporary-directory write-module)
-         (only-in "private/run-resyntax.rkt" run-resyntax with-environment))
+         (only-in "private/run-resyntax.rkt" check-no-match run-resyntax with-environment))
 
 (define-runtime-path checkout-dir "..")
 
@@ -41,10 +41,6 @@
                      ["FAKE_RESYNTAX_ERROR" error])
                     (run-resyntax (string->path file))))
 
-(define-check (check-no-match pattern output)
-  (when (regexp-match? pattern output)
-    (fail-check)))
-
 (define (check-passed ok? output)
   (check-true ok? output)
   (check-no-match #rx"files skipped" output)
@@ -59,6 +55,12 @@
   (check-regexp-match #rx"resyntax: files skipped, not analysed: 1\n" output)
   (check-regexp-match #rx"\n    [^\n]*visit is missing original path" output)
   (check-no-match #rx"no suggestions" output))
+
+(test-case "a check-no-match failure names the pattern and the output"
+  (check-exn (lambda (e)
+               (and (exn:test:check? e)
+                    (regexp-match? #rx"#rx\"sk[.]p\" matched the output:\nskip me" (exn-message e))))
+             (lambda () (check-no-match #rx"sk.p" "skip me"))))
 
 (test-case "a file Resyntax skips fails the lane, named with its error"
   (define-values (ok? output) (run-module "#lang racket/base" hash-unquote #:name "hash-unquote.rkt"))

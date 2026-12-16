@@ -4,9 +4,11 @@
                      syntax/parse/pre)
          racket/runtime-path
          (only-in racket/system system*)
+         (only-in rackunit define-check fail-check)
          (only-in syntax/parse/define define-syntax-parse-rule))
 
-(provide run-resyntax
+(provide check-no-match
+         run-resyntax
          with-environment)
 
 (define-runtime-path resyntax-script "../resyntax.sh")
@@ -27,3 +29,7 @@
              resyntax-script
              (append options (list "--file" (path->string file))))))
   (values ok? (get-output-string output)))
+
+(define-check (check-no-match pattern output)
+  (when (regexp-match? pattern output)
+    (fail-check (format "~s matched the output:\n~a" pattern output))))
