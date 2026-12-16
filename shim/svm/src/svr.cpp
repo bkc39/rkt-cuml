@@ -79,7 +79,8 @@ fit_report fit_into(const raft::handle_t& handle, const fit_views& views,
   const double epsilon = static_cast<T>(s.epsilon);
   const double gamma = require_fit_bounds(s, x, w, stream, [&] {
     require_targets<T>(
-        largest_magnitude(y, x.n, stream), epsilon,
+        {.largest_abs_y = largest_magnitude(y, x.n, stream),
+         .epsilon = epsilon},
         [&](double most) { return first_large_element(y, x.n, most, stream); });
   });
   require_support(y, w, x.n, s, stream);

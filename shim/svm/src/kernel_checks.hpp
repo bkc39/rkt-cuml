@@ -45,10 +45,15 @@ void require_narrowed(const char* key, double v, bool positive) {
 
 // SmoSolver::SvrInit sets f to ±epsilon - y in T before any kernel sum
 // joins it.
+struct target_reach {
+  double largest_abs_y;
+  double epsilon;
+};
+
 template <typename T, typename RowOf>
-void require_targets(double largest_abs_y, double epsilon, RowOf&& row_of) {
-  const double most = most_kernel_value<T> - epsilon;
-  if (!(largest_abs_y <= most)) {
+void require_targets(target_reach reach, RowOf&& row_of) {
+  const double most = most_kernel_value<T> - reach.epsilon;
+  if (!(reach.largest_abs_y <= most)) {
     throw logic_error(
         std::format("y: element {}: |y| + epsilon can overflow {}; rescale y",
                     std::forward<RowOf>(row_of)(most), float_name<T>));

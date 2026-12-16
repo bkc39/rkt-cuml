@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 
 #include "cumlrkt/limits.hpp"
@@ -239,11 +240,27 @@ constexpr double tying_ulps = 1.5;
 template <typename T>
 bool targets_accepted(double largest, double epsilon) {
   try {
-    require_targets<T>(largest, epsilon, [](double) { return any_row; });
+    require_targets<T>({.largest_abs_y = largest, .epsilon = epsilon},
+                       [](double) { return any_row; });
     return true;
   } catch (const logic_error&) {
     return false;
   }
+}
+
+template <typename T>
+std::optional<double> refusal_bound(double largest, double epsilon) {
+  std::optional<double> bound;
+  try {
+    require_targets<T>({.largest_abs_y = largest, .epsilon = epsilon},
+                       [&](double b) {
+                         bound = b;
+                         return any_row;
+                       });
+  } catch (const logic_error&) {
+    return bound;
+  }
+  return std::nullopt;
 }
 
 template <typename T>
@@ -266,10 +283,11 @@ TEST(kernel_checks, the_target_refusal_names_its_row_and_remedy) {
   constexpr double large_y = 3e38;
   constexpr double large_epsilon = 1e38;
   try {
-    require_targets<float>(large_y, large_epsilon, [](double most) {
-      EXPECT_EQ(most, most_kernel_value<float> - large_epsilon);
-      return int64_t{4};
-    });
+    require_targets<float>(
+        {.largest_abs_y = large_y, .epsilon = large_epsilon}, [](double most) {
+          EXPECT_EQ(most, most_kernel_value<float> - large_epsilon);
+          return int64_t{4};
+        });
     FAIL() << "accepted";
   } catch (const logic_error& e) {
     EXPECT_EQ(std::string(e.what()),
@@ -281,15 +299,9 @@ TEST(kernel_checks, a_refused_target_lies_above_the_bound_its_row_search_uses) {
   const double most = most_kernel_value<double>;
   const double u = most - std::nextafter(most, 0.0);
   const double largest = most - u;
-  bool found = true;
-  try {
-    require_targets<double>(largest, tying_ulps * u, [&](double bound) {
-      found = largest > bound;
-      return int64_t{2};
-    });
-  } catch (const logic_error&) {
-  }
-  EXPECT_TRUE(found);
+  const std::optional<double> bound =
+      refusal_bound<double>(largest, tying_ulps * u);
+  EXPECT_TRUE(!bound.has_value() || largest > *bound);
 }
 
 TEST(kernel_checks, the_initial_gap_is_the_span_less_twice_epsilon) {
