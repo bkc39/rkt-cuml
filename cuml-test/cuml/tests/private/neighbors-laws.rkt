@@ -104,7 +104,8 @@
 (define (check-integer)
   (for* ([d (in-list '(3 16 64))]
          [seed (in-list '(1 2))])
-    (define-values (X Q) (seeded (+ seed d) (lambda () (values (integer-rows 300 d) (integer-rows 20 d)))))
+    (define-values (X Q)
+      (seeded (+ seed d) (lambda () (values (integer-rows 300 d) (integer-rows 20 d)))))
     (check-integer-rows X Q (format "d ~a seed ~a" d seed) #:dtype 'float32)))
 
 (define (check-digits-integer X Q)
@@ -146,8 +147,14 @@
              (check-true (<= (expt (- q ulp) 2) e (expt (+ q ulp) 2)) (format "√~a as ~a" e v))]
             [(inner-product) (check-equal? (inexact->exact v) (- e))]
             [else (check-equal? (inexact->exact v) e)]))
-        (define exact (sort (for/list ([t (in-vector row)]) (car t)) <))
-        (define returned (sort (for/list ([j (in-list I-row)]) (car (vector-ref row j))) <))
+        (define exact
+          (sort (for/list ([t (in-vector row)])
+                  (car t))
+                <))
+        (define returned
+          (sort (for/list ([j (in-list I-row)])
+                  (car (vector-ref row j)))
+                <))
         (check-equal? returned (take exact 10))))))
 
 (define elementwise '(manhattan chebyshev minkowski canberra))
@@ -210,8 +217,9 @@
     (law-case (format "T L2 d ~a" d)
       (define terms (exact-terms 'sqeuclidean X+ Q+))
       (define (worst X Q)
-        (for*/fold ([m 0]) ([(row i) (in-indexed (full-matrix X Q 'sqeuclidean))]
-                            [(v j) (in-indexed row)])
+        (for*/fold ([m 0])
+                   ([(row i) (in-indexed (full-matrix X Q 'sqeuclidean))]
+                    [(v j) (in-indexed row)])
           (max m (abs (- (inexact->exact v) (car (vector-ref (vector-ref terms i) j)))))))
       (for ([metric (in-list '(sqeuclidean euclidean))])
         (for* ([(row i) (in-indexed (full-matrix X+ Q+ metric))]
@@ -230,12 +238,16 @@
     (define rows (rows-for metric 220 (if (eq? metric 'haversine) 2 d) (+ d 77)))
     (define-values (X Q) (values (take rows 200) (list-tail rows 200)))
     (define π (seeded d (lambda () (shuffle (range 200)))))
-    (define X* (for/list ([j (in-list π)]) (list-ref X j)))
+    (define X*
+      (for/list ([j (in-list π)])
+        (list-ref X j)))
     (law-case (format "P ~a d ~a" metric d)
       (for ([k (in-list '(1 10 200))])
         (define-values (D I) (searched X metric k #:query Q #:p (metric-p metric)))
         (define-values (D* I*) (searched X* metric k #:query Q #:p (metric-p metric)))
-        (define I** (for/list ([row (in-list I*)]) (map (lambda (j) (list-ref π j)) row)))
+        (define I**
+          (for/list ([row (in-list I*)])
+            (map (lambda (j) (list-ref π j)) row)))
         (check-equal? D* D)
         (check-true (tie-equal? D I D* I**))))))
 
@@ -249,16 +261,20 @@
 (define (check-float64)
   (law-case "N1"
     (define X (edge-rows))
-    (define r (nearest-neighbors-fit (list*->device-matrix X #:dtype 'float64)
-                                     #:metric 'manhattan))
+    (define r (nearest-neighbors-fit (list*->device-matrix X #:dtype 'float64) #:metric 'manhattan))
     (define got (device-matrix->list* (nearest-neighbors-result-X r)))
     (for ([g (in-list (append* got))]
           [x (in-list (append* X))])
       (check-true (eqv? g (flsingle x)) (format "~a narrows to ~a" x g))))
   (for ([metric (in-list '(euclidean manhattan cosine correlation))])
-    (define-values (X Q) (seeded 3 (lambda () (values (offset-rows 300 8 10.0) (offset-rows 20 8 10.0)))))
-    (define X64 (for/list ([row (in-list X)]) (map (lambda (v) (+ v 1e-9)) row)))
-    (define narrowed (for/list ([row (in-list X64)]) (map flsingle row)))
+    (define-values (X Q)
+      (seeded 3 (lambda () (values (offset-rows 300 8 10.0) (offset-rows 20 8 10.0)))))
+    (define X64
+      (for/list ([row (in-list X)])
+        (map (lambda (v) (+ v 1e-9)) row)))
+    (define narrowed
+      (for/list ([row (in-list X64)])
+        (map flsingle row)))
     (law-case (format "N2 ~a" metric)
       (define-values (D I) (searched X64 metric 7 #:query Q #:dtype 'float64))
       (define-values (D32 I32) (searched narrowed metric 7 #:query Q))
@@ -270,4 +286,5 @@
         (nearest-neighbors-fit (list*->device-matrix X64 #:dtype 'float64 #:layout 'col-major)
                                #:metric metric))
       (check-equal? (device-matrix->list* (nearest-neighbors-result-X r))
-                    (for/list ([row (in-list X64)]) (map flsingle row))))))
+                    (for/list ([row (in-list X64)])
+                      (map flsingle row))))))

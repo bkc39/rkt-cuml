@@ -69,7 +69,9 @@
                  (predict-log-proba classifier X)
                  (decision-function classifier X))
 
-(define-generics neighbors (kneighbors neighbors [X] #:n-neighbors [n-neighbors]) #:requires (kneighbors))
+(define-generics neighbors
+                 (kneighbors neighbors [X] #:n-neighbors [n-neighbors])
+                 #:requires (kneighbors))
 
 (define (keyword->symbol kw)
   (string->symbol (keyword->string kw)))

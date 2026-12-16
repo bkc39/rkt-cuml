@@ -5,5 +5,4 @@
          (only-in "private/neighbors-oracle.rkt" check-referee))
 
 (test-gpu "the canberra searches are within ε of the exact top k, at 64 columns"
-  (check-referee '(canberra)
-                 #:cases (filter (lambda (c) (= (ncase-d c) 64)) (referee-cases))))
+  (check-referee '(canberra) #:cases (filter (lambda (c) (= (ncase-d c) 64)) (referee-cases))))

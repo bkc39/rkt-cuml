@@ -143,8 +143,7 @@
               (case metric
                 [(haversine) (haversine-rows (+ n m))]
                 [(jensenshannon) (simplex-rows (+ n m) d)]
-                [(cosine correlation)
-                 (take (usable metric (kind-rows kind (* 2 (+ n m)) d)) (+ n m))]
+                [(cosine correlation) (take (usable metric (kind-rows kind (* 2 (+ n m)) d)) (+ n m))]
                 [else (kind-rows kind (+ n m) d)]))
             (values (take all n) (list-tail all n)))))
 
@@ -171,4 +170,3 @@
 (define (searched X metric k #:p [p 2] #:query [Q #f] #:dtype [dt 'float32])
   (define-values (D I) (search X metric k #:p p #:query Q #:dtype dt))
   (values (device-matrix->list* D) (device-matrix->list* I)))
-

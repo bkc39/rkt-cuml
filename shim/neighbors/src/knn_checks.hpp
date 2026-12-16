@@ -65,11 +65,11 @@ void require_nonnegative(const char* name, const matrix<T, int64_t>& x,
                          rmm::cuda_stream_view stream) {
   const int64_t i = first_negative(x.data, x.n * x.d, stream);
   if (i >= 0) {
-    throw logic_error(std::format(
-        "{}: row {}, column {}: expected a nonnegative value under "
-        "jensenshannon, got {}",
-        name, i / x.d, i % x.d,
-        printed(static_cast<double>(read_one(x.data, i, stream)))));
+    throw logic_error(
+        std::format("{}: row {}, column {}: expected a nonnegative value under "
+                    "jensenshannon, got {}",
+                    name, i / x.d, i % x.d,
+                    printed(static_cast<double>(read_one(x.data, i, stream)))));
   }
 }
 

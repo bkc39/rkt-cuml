@@ -15,12 +15,11 @@
   (check-equal? theirs (nearest-neighbors-params)))
 
 (test-twin "query searches are Python cuML's: distances bitwise, indices up to ties"
-  (check-cuml-twins
-   (for*/list ([c (in-list (referee-cases))]
-               [config (in-list (twin-configs))]
-               [dt (in-list (if (equal? (ncase-name c) "uniform 400x3/40 seed 1")
-                                '(float32 float64)
-                                '(float32)))])
-     (define-values (metric p) (values (car config) (cdr config)))
-     (define-values (X Q) (case-rows c metric))
-     (twin (format "~a p ~a ~a ~a" metric p (ncase-name c) dt) X Q metric p 7 dt))))
+  (check-cuml-twins (for*/list ([c (in-list (referee-cases))]
+                                [config (in-list (twin-configs))]
+                                [dt (in-list (if (equal? (ncase-name c) "uniform 400x3/40 seed 1")
+                                                 '(float32 float64)
+                                                 '(float32)))])
+                      (define-values (metric p) (values (car config) (cdr config)))
+                      (define-values (X Q) (case-rows c metric))
+                      (twin (format "~a p ~a ~a ~a" metric p (ncase-name c) dt) X Q metric p 7 dt))))

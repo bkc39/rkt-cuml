@@ -53,7 +53,9 @@
           'dtype (symbol->string dt)
           'd (length (car X))
           'X (matrix->bits dt X)
-          'Q (if Q (matrix->bits dt Q) (json-null))
+          'Q (if Q
+                 (matrix->bits dt Q)
+                 (json-null))
           'metric (python-name metric)
           'p (p->json p)
           'k k))
@@ -91,8 +93,7 @@
       (check-equal? (python-name (nearest-neighbors-result-effective-metric r))
                     (hash-ref theirs 'effective_metric))
       (check-equal? (nearest-neighbors-result-effective-p r)
-                    (let ([p (hash-ref theirs 'effective_p)])
-                      (and (not (eq? p (json-null))) p))))))
+                    (let ([p (hash-ref theirs 'effective_p)]) (and (not (eq? p (json-null))) p))))))
 
 (define sklearn-metrics
   '(sqeuclidean euclidean manhattan chebyshev minkowski canberra cosine correlation haversine))

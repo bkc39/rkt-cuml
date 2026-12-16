@@ -110,8 +110,9 @@ void require_in_range(const int64_t* indices, int64_t count, int64_t n,
                       rmm::cuda_stream_view stream) {
   const int64_t e = first_out_of_range(indices, count, 0, n, stream);
   if (e >= 0) {
-    throw logic_error(std::format("the search returned index {} outside 0 to {}",
-                                  read_one(indices, e, stream), n - 1));
+    throw logic_error(
+        std::format("the search returned index {} outside 0 to {}",
+                    read_one(indices, e, stream), n - 1));
   }
 }
 

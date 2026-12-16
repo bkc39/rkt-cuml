@@ -62,9 +62,8 @@
     ("p: expected a real at least 1, or +inf.0, got 0.5" (#:p . 0.5))
     ("p: expected a real at least 1, or +inf.0, got 0.5" (#:p . 0.5) (#:metric . cosine))
     ("p: 1e+39 overflows float32" (#:p . 1e39))
-    ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
-     (#:n-neighbors . 0)
-     (#:metric . l2))))
+    ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" (#:n-neighbors . 0)
+                                                                          (#:metric . l2))))
 
 (define (fit-with dt kws [X-rows rows])
   (define sorted (sort kws keyword<? #:key car))
@@ -100,9 +99,8 @@
   `((#rx"^X: row 0, column 0: expected a finite value, got nan$" () ,(with-cell +nan.0))
     (#rx"^X: row 0, column 0: expected a finite value, got inf$" () ,(with-cell +inf.0))
     (#rx"^X: row 0, column 0: expected a finite value, got -inf$" () ,(with-cell -inf.0))
-    (#rx"^X: row 0: expected a squared norm of at most 4.253529586511731e\\+37, got "
-     ()
-     ,(scaled 1e19))
+    (#rx"^X: row 0: expected a squared norm of at most 4.253529586511731e\\+37, got " ()
+                                                                                      ,(scaled 1e19))
     ,@(if (eq? dt 'float64)
           `((#rx"^X: row 0: expected a squared norm of at most 4.253529586511731e\\+37, got "
              ()
@@ -111,9 +109,9 @@
     (#rx"^X: row 3: expected a squared norm of at least [^ ]+ under cosine, got 0$"
      ((#:metric . cosine))
      ,(with-row 3 '(0.0 0.0 0.0)))
-    (#rx"^X: row 0: expected a squared norm of at least [^ ]+ under cosine, got "
-     ((#:metric . cosine))
-     ,(scaled 1e-25))
+    (#rx"^X: row 0: expected a squared norm of at least [^ ]+ under cosine, got " ((#:metric .
+                                                                                             cosine))
+                                                                                  ,(scaled 1e-25))
     (#rx"^X: row 2: expected a row that is not constant under correlation \\(centred squared norm at least [^ ]+ times its squared norm\\), got 0$"
      ((#:metric . correlation))
      ,(with-row 2 '(1.5 1.5 1.5)))
@@ -147,27 +145,32 @@
     (define r (nearest-neighbors-fit (on rows dt)))
     (refused "nearest-neighbors-kneighbors: result: expected a nearest-neighbors-result, got 'r"
              (lambda () (nearest-neighbors-kneighbors 'r)))
-    (refused "nearest-neighbors-kneighbors: X: expected #f or a device-matrix of float32 or float64, got 'X"
-             (lambda () (nearest-neighbors-kneighbors r 'X)))
+    (refused
+     "nearest-neighbors-kneighbors: X: expected #f or a device-matrix of float32 or float64, got 'X"
+     (lambda () (nearest-neighbors-kneighbors r 'X)))
     (refused "nearest-neighbors-kneighbors: X: expected 3 columns, got 2"
              (lambda () (nearest-neighbors-kneighbors r (on '((1.0 2.0)) dt))))
     (refused "nearest-neighbors-kneighbors: X: expected 3 columns, got 2"
              (lambda () (nearest-neighbors-kneighbors r (device-matrix 0 2 #:dtype dt))))
     (refused "nearest-neighbors-kneighbors: X: expected at least 1 row, got 0"
              (lambda () (nearest-neighbors-kneighbors r (device-matrix 0 3 #:dtype dt))))
-    (refused "nearest-neighbors-kneighbors: n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
-             (lambda () (nearest-neighbors-kneighbors r (on rows dt) #:n-neighbors 0)))
-    (refused "nearest-neighbors-kneighbors: n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
-             (lambda () (nearest-neighbors-kneighbors r #:n-neighbors 0)))
-    (refused "nearest-neighbors-kneighbors: n-neighbors: expected at most 12 (the fitted rows), got 13"
-             (lambda () (nearest-neighbors-kneighbors r (on rows dt) #:n-neighbors 13)))
+    (refused
+     "nearest-neighbors-kneighbors: n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
+     (lambda () (nearest-neighbors-kneighbors r (on rows dt) #:n-neighbors 0)))
+    (refused
+     "nearest-neighbors-kneighbors: n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
+     (lambda () (nearest-neighbors-kneighbors r #:n-neighbors 0)))
+    (refused
+     "nearest-neighbors-kneighbors: n-neighbors: expected at most 12 (the fitted rows), got 13"
+     (lambda () (nearest-neighbors-kneighbors r (on rows dt) #:n-neighbors 13)))
     (refused (string-append "nearest-neighbors-kneighbors: n-neighbors: expected at most 11 (the "
                             "fitted rows less one, without X), got 12")
              (lambda () (nearest-neighbors-kneighbors r #:n-neighbors 12)))
     (refused (string-append "nearest-neighbors-kneighbors: n-neighbors: expected at most 11 (the "
                             "fitted rows less one, without X), got 12")
              (lambda ()
-               (nearest-neighbors-kneighbors (nearest-neighbors-fit (on rows dt) #:n-neighbors 12))))))
+               (nearest-neighbors-kneighbors (nearest-neighbors-fit (on rows dt)
+                                                                    #:n-neighbors 12))))))
 
 (test-gpu "a one-row fit has no self-mode neighbours"
   (define r (nearest-neighbors-fit (on '((1.0 2.0 3.0)) 'float32)))
@@ -177,7 +180,6 @@
 
 (test-gpu "a forged result whose metric code is unknown is refused by the shim"
   (define r (nearest-neighbors-fit (on rows 'float32)))
-  (define forged
-    (struct-copy nearest-neighbors-result r [effective-metric 'braycurtis]))
+  (define forged (struct-copy nearest-neighbors-result r [effective-metric 'braycurtis]))
   (refused (prefixed "nearest-neighbors-kneighbors: " #rx"metric")
            (lambda () (nearest-neighbors-kneighbors forged (on rows 'float32)))))

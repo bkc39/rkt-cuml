@@ -35,7 +35,8 @@
   (check-equal? (estimator-params (estimator-set-params e (estimator-params e))) (estimator-params e))
   (check-equal? (hash-ref (estimator-params (estimator-set-params e (hash 'metric 'cosine))) 'metric)
                 'cosine)
-  (check-equal? (format "~v" (nearest-neighbors #:n-neighbors 3)) "#<nearest-neighbors #:n-neighbors 3>")
+  (check-equal? (format "~v" (nearest-neighbors #:n-neighbors 3))
+                "#<nearest-neighbors #:n-neighbors 3>")
   (check-equal? (format "~v" (nearest-neighbors)) "#<nearest-neighbors>"))
 
 (test-gpu "fit and kneighbors equal the procedures, with and without X"
@@ -67,9 +68,10 @@
   (check-cuml-error 'logic
                     "kneighbors: nearest-neighbors is not fitted"
                     (lambda () (kneighbors (nearest-neighbors) X)))
-  (check-cuml-error 'logic
-                    "kneighbors: n-neighbors: expected at most 29 (the fitted rows less one, without X), got 30"
-                    (lambda () (kneighbors (fit (nearest-neighbors) X) #:n-neighbors 30)))
+  (check-cuml-error
+   'logic
+   "kneighbors: n-neighbors: expected at most 29 (the fitted rows less one, without X), got 30"
+   (lambda () (kneighbors (fit (nearest-neighbors) X) #:n-neighbors 30)))
   (check-cuml-error 'logic
                     "fit: metric: 'l2 is spelled 'euclidean here"
                     (lambda () (fit (nearest-neighbors #:metric 'l2) X))))

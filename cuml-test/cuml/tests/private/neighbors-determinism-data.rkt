@@ -12,14 +12,13 @@
          run-configs)
 
 (define configs
-  '((uniform euclidean 10)
-    (uniform manhattan 100)
-    (uniform cosine 10)
-    (uniform inner-product 100)
-    (grid euclidean 10)
-    (grid euclidean 100)
-    (uniform euclidean 1000)
-    (uniform manhattan 1000)))
+  '((uniform euclidean 10) (uniform manhattan 100)
+                           (uniform cosine 10)
+                           (uniform inner-product 100)
+                           (grid euclidean 10)
+                           (grid euclidean 100)
+                           (uniform euclidean 1000)
+                           (uniform manhattan 1000)))
 
 (define (rows-of kind)
   (seeded 11

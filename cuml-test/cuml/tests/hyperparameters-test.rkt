@@ -19,8 +19,7 @@
 (define/who (skipping who X #:hyperparameters widget-params #:ignoring (shade label))
   (list who X size scale))
 
-(define/who (optional who X [Y #f] #:extra [extra 0])
-  (list who X Y extra))
+(define/who (optional who X [Y #f] #:extra [extra 0]) (list who X Y extra))
 
 (define literal (hasheq 'size 3 'scale 6 'shade 'plain 'label "w"))
 

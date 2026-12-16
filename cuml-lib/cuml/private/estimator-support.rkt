@@ -92,9 +92,11 @@
     [else proc]))
 
 (define (with-n-neighbors proc k)
-  (make-keyword-procedure
-   (lambda (keywords keyword-values . positional)
-     (keyword-call proc positional (cons (cons '#:n-neighbors k) (map cons keywords keyword-values))))))
+  (make-keyword-procedure (lambda (keywords keyword-values . positional)
+                            (keyword-call proc
+                                          positional
+                                          (cons (cons '#:n-neighbors k)
+                                                (map cons keywords keyword-values))))))
 
 (define (call-fit proc who owner X y hyperparameters settings weighted? sample-weight)
   (define named

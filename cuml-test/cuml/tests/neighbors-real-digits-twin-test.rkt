@@ -6,8 +6,13 @@
 
 (test-twin "digits against Python cuML, queries and self mode"
   (check-cuml-twins
-   (append (for*/list ([metric (in-list '(euclidean sqeuclidean manhattan chebyshev cosine
-                                          correlation canberra inner-product))]
+   (append (for*/list ([metric (in-list '(euclidean sqeuclidean
+                                                    manhattan
+                                                    chebyshev
+                                                    cosine
+                                                    correlation
+                                                    canberra
+                                                    inner-product))]
                        [k (in-list '(1 5 10))])
              (twin (format "digits ~a k ~a" metric k) digits queries metric 2 k 'float64))
            (for*/list ([metric (in-list '(euclidean manhattan cosine))]

@@ -7,13 +7,7 @@
          (only-in rackunit check-equal? check-true)
          (only-in raft device-matrix->list* dtype shape)
          (only-in "linear-data.rkt" law-case)
-         (only-in "neighbors-data.rkt"
-                  case-rows
-                  ncase-n
-                  ncase-name
-                  referee-cases
-                  referee-ks
-                  search))
+         (only-in "neighbors-data.rkt" case-rows ncase-n ncase-name referee-cases referee-ks search))
 
 (provide check-referee
          check-rows
@@ -85,12 +79,18 @@
     [(sqeuclidean euclidean)
      (define s (* s2 (for/sum ([x (in-vector a)] [y (in-vector b)]) (expt (- x y) 2))))
      (define norms (+ (sqrt (fl (* s2 (squared a)))) (sqrt (fl (* s2 (squared b))))))
-     (values s (up (* (+ (* (fl (γ (+ d 3))) norms norms) (* (+ d 2) (fl η))) (+ 1.0 (expt 2.0 -48)))))]
+     (values s
+             (up (* (+ (* (fl (γ (+ d 3))) norms norms) (* (+ d 2) (fl η))) (+ 1.0 (expt 2.0 -48)))))]
     [(manhattan)
      (define s (/ (for/sum ([x (in-vector a)] [y (in-vector b)]) (abs (- x y))) scale))
      (values s (* (γ (+ d 1)) s))]
     [(chebyshev)
-     (define s (/ (for/fold ([m 0]) ([x (in-vector a)] [y (in-vector b)]) (max m (abs (- x y)))) scale))
+     (define s
+       (/ (for/fold ([m 0])
+                    ([x (in-vector a)]
+                     [y (in-vector b)])
+            (max m (abs (- x y))))
+          scale))
      (values s (* u s))]
     [(minkowski)
      (define e
@@ -101,8 +101,10 @@
     [(canberra)
      (define s
        (for/sum ([x (in-vector a)] [y (in-vector b)])
-         (define denominator (+ (abs x) (abs y)))
-         (if (zero? denominator) 0 (/ (abs (- x y)) denominator))))
+                (define denominator (+ (abs x) (abs y)))
+                (if (zero? denominator)
+                    0
+                    (/ (abs (- x y)) denominator))))
      (values s (* (γ (+ d 3)) s))]
     [(cosine)
      (define e (- 1.0 (/ (fl (dot a b)) (sqrt (* (fl (squared a)) (fl (squared b)))))))
@@ -119,8 +121,7 @@
              (+ (* (γ (+ (* 2 d) 6)) (up (+ (* ρa ρb) (* ρa ρa) (* ρb ρb)))) slack))]
     [(inner-product)
      (values (- (* s2 (dot a b)))
-             (+ (* (γ d) s2 (for/sum ([x (in-vector a)] [y (in-vector b)]) (abs (* x y))))
-                (* d η)))]
+             (+ (* (γ d) s2 (for/sum ([x (in-vector a)] [y (in-vector b)]) (abs (* x y)))) (* d η)))]
     [(haversine)
      (match-define (vector lat1 lon1) (vector-map-fl a))
      (match-define (vector lat2 lon2) (vector-map-fl b))
@@ -128,10 +129,17 @@
        (+ (expt (sin (/ (- lat1 lat2) 2)) 2)
           (* (cos lat1) (cos lat2) (expt (sin (/ (- lon1 lon2) 2)) 2))))
      (define θ (* 2 (asin (sqrt (min 1.0 h)))))
-     (values (inexact->exact θ) (+ (expt 2 -19) slack (if (> θ (/ pi 2)) (up (antipodal-spread)) 0)))]
+     (values (inexact->exact θ)
+             (+ (expt 2 -19)
+                slack
+                (if (> θ (/ pi 2))
+                    (up (antipodal-spread))
+                    0)))]
     [(jensenshannon)
      (define-values (J spread mass)
-       (for/fold ([J 0.0] [spread 0.0] [mass 0.0])
+       (for/fold ([J 0.0]
+                  [spread 0.0]
+                  [mass 0.0])
                  ([x (in-vector (vector-map-fl a))]
                   [y (in-vector (vector-map-fl b))])
          (define m (/ (+ x y) 2))
@@ -168,8 +176,7 @@
     (case metric
       [(euclidean) (values (abs (- (* D D) e)) (+ ε (* 4 u e)))]
       [(inner-product) (values (abs (- (- D) e)) ε)]
-      [(jensenshannon)
-       (values (abs (- (fl D) (sqrt (fl e)))) (+ (sqrt (fl ε)) (* 2 (fl u) (fl D))))]
+      [(jensenshannon) (values (abs (- (fl D) (sqrt (fl e)))) (+ (sqrt (fl ε)) (* 2 (fl u) (fl D))))]
       [else (values (abs (- D e)) ε)]))
   (cond
     [(zero? deviation) 0.0]
@@ -218,8 +225,9 @@
       (unless (<= r 1)
         (check-true #f (format "~a R1 row ~a index ~a: ~a of the bound" name i j r))))
     (define returned-most
-      (for/fold ([m -inf.0]) ([j (in-list I-row)]
-                              #:when (and (<= 0 j) (< j n)))
+      (for/fold ([m -inf.0])
+                ([j (in-list I-row)]
+                 #:when (and (<= 0 j) (< j n)))
         (max m (car (vector-ref row-terms j)))))
     (unless (<= returned-most (+ e-k (* 2 ε-most)))
       (check-true #f (format "~a R2 row ~a: ~a past ~a" name i (- returned-most e-k) (* 2 ε-most))))

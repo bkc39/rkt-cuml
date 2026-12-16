@@ -39,9 +39,8 @@ TEST(DropSelf, RemovesSelfWhereverItIsElseTheLast) {
                                      0.5F, 0.5F, 0.75F};
   const dropped got = drop(distances, indices, 4, 2);
   EXPECT_EQ(got.indices, (std::vector<int64_t>{5, 7, 4, 9, 3, 6, 8, 0}));
-  EXPECT_EQ(got.distances,
-            (std::vector<float>{1.0F, 2.0F, 0.0F, 3.0F, 1.0F, 2.0F, 0.5F,
-                                0.5F}));
+  EXPECT_EQ(got.distances, (std::vector<float>{1.0F, 2.0F, 0.0F, 3.0F, 1.0F,
+                                               2.0F, 0.5F, 0.5F}));
 }
 
 TEST(DropSelf, SelfTiedWithAnotherRowLeavesTheOther) {

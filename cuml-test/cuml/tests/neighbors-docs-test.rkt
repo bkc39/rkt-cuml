@@ -31,8 +31,7 @@
 (test-gpu "the manual: kneighbors with and without X"
   (define nn (nearest-neighbors-fit (X) #:n-neighbors 2))
   (define-values (D I) (nearest-neighbors-kneighbors nn (Q)))
-  (check-equal? (device-matrix->list* D)
-                '((0.5 1.1180340051651) (0.5 1.1180340051651)))
+  (check-equal? (device-matrix->list* D) '((0.5 1.1180340051651) (0.5 1.1180340051651)))
   (check-equal? (device-matrix->list* I) '((0 1) (3 4)))
   (define-values (D₀ I₀) (nearest-neighbors-kneighbors nn #:n-neighbors 1))
   (check-equal? (device-matrix->list* D₀) '((1.0) (1.0) (2.0) (1.0) (1.0) (2.0)))

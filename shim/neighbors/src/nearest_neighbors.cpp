@@ -1,7 +1,6 @@
-#include <cuml/common/distance_type.hpp>
-
 #include <algorithm>
 #include <cstdint>
+#include <cuml/common/distance_type.hpp>
 #include <cuml/neighbors/knn.hpp>
 #include <format>
 #include <memory>
@@ -36,8 +35,8 @@ staged<T> staged_rows(const rr_view* view, const char* name,
                       rmm::cuda_stream_view stream) {
   const rr_view& v = *raftrkt::require(view, name);
   if (v.rank != 2) {
-    throw logic_error(std::format("{}: expected a matrix, got rank {}", name,
-                                  v.rank));
+    throw logic_error(
+        std::format("{}: expected a matrix, got rank {}", name, v.rank));
   }
   const int64_t n = v.shape[0];
   const int64_t d = v.shape[1];
@@ -101,8 +100,8 @@ struct search {
 };
 
 search_parts searched(const raft::handle_t& handle,
-                      const matrix<float, int64_t>& x, float* query,
-                      int64_t m, const search& s, bool self) {
+                      const matrix<float, int64_t>& x, float* query, int64_t m,
+                      const search& s, bool self) {
   const rmm::cuda_stream_view stream = stream_of(handle);
   const int64_t width = s.k + (self ? 1 : 0);
   require_index("result", m, width);
@@ -131,8 +130,8 @@ void deposit_found(const raft::handle_t& handle, search_parts found, int64_t m,
   auto owned = std::make_unique<search_parts>(std::move(found));
   const rr_view distances = raftrkt::region(owned->distances.data(), m, k,
                                             raftrkt::layout::row_major);
-  const rr_view indices = raftrkt::region(owned->indices.data(), m, k,
-                                          raftrkt::layout::row_major);
+  const rr_view indices =
+      raftrkt::region(owned->indices.data(), m, k, raftrkt::layout::row_major);
   settle(handle);
   raftrkt::deposit(out, "out", handle, std::move(owned), {distances, indices});
 }
@@ -158,8 +157,7 @@ void kneighbors_into(const raft::handle_t& handle,
     require_minkowski_sums("X", largest, s.p, x.d);
   }
   buffer<float> query = narrowed(q.rows, stream);
-  search_parts found =
-      searched(handle, x, query.data(), q.rows.n, s, false);
+  search_parts found = searched(handle, x, query.data(), q.rows.n, s, false);
   require_in_range(found.indices.data(), q.rows.n * s.k, x.n, stream);
   deposit_found(handle, std::move(found), q.rows.n, s.k, out);
 }
@@ -197,15 +195,13 @@ int cuml_neighbors_kneighbors(void* handle, const rr_view* fitted,
                               const rr_view* query, rr_deposit* out, int32_t k,
                               int32_t metric, double p) {
   return cumlrkt::guarded(
-      handle, {{"result", fitted}, {"X", query}},
-      [&](const raft::handle_t& h) {
+      handle, {{"result", fitted}, {"X", query}}, [&](const raft::handle_t& h) {
         rr_deposit* const into = raftrkt::require(out, "out");
         cumlrkt::neighbors::require_metric(metric);
         cumlrkt::require_some("n-neighbors", "neighbour", k);
         const cumlrkt::matrix<float, int64_t> x =
-            cumlrkt::rows_of<float, int64_t>(fitted, "result",
-                                             raftrkt::any_extent,
-                                             raftrkt::any_extent);
+            cumlrkt::rows_of<float, int64_t>(
+                fitted, "result", raftrkt::any_extent, raftrkt::any_extent);
         cumlrkt::require_index("result", x.n, x.d);
         cumlrkt::require_some("result", "row", x.n);
         cumlrkt::require_some("result", "column", x.d);

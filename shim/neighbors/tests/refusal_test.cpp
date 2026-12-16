@@ -63,8 +63,8 @@ metered fitted(const resources& res, const std::vector<double>& x,
   const filled<T> view(res, as<T>(x), {rows, cols});
   record out(res);
   const allocation_meter meter;
-  const int status = cuml_neighbors_fit(res.handle, view.view(), &out.r,
-                                        metric, p);
+  const int status =
+      cuml_neighbors_fit(res.handle, view.view(), &out.r, metric, p);
   const int64_t peak = meter.peak();
   if (status != RR_OK) {
     expect_untouched(out);
@@ -73,15 +73,14 @@ metered fitted(const resources& res, const std::vector<double>& x,
 }
 
 template <typename T>
-metered searched(const resources& res, const std::vector<double>& q,
-                 int32_t k, int32_t metric, double p) {
+metered searched(const resources& res, const std::vector<double>& q, int32_t k,
+                 int32_t metric, double p) {
   const filled<float> x(res, as<float>(grid()), {rows, cols});
   const filled<T> view(res, as<T>(q), {rows, cols});
   record out(res);
   const allocation_meter meter;
-  const int status = cuml_neighbors_kneighbors(res.handle, x.view(),
-                                               view.view(), &out.r, k, metric,
-                                               p);
+  const int status = cuml_neighbors_kneighbors(
+      res.handle, x.view(), view.view(), &out.r, k, metric, p);
   const int64_t peak = meter.peak();
   if (status != RR_OK) {
     expect_untouched(out);
@@ -144,19 +143,19 @@ TEST(Refusal, EveryScanFiresBeforeCuvsAllocatesFloat64) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   expect_refused_quietly<double>(res);
-  EXPECT_EQ(fitted<double>(res, with(0, 1e300), CUML_NEIGHBORS_METRIC_MANHATTAN,
-                           0.0)
-                .message.substr(0, 43),
-            "X: row 0: expected a squared norm of at mos");
+  EXPECT_EQ(
+      fitted<double>(res, with(0, 1e300), CUML_NEIGHBORS_METRIC_MANHATTAN, 0.0)
+          .message.substr(0, 43),
+      "X: row 0: expected a squared norm of at mos");
 }
 
 TEST(Refusal, CountsBeyondTheFittedRowsAndColumnMismatches) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  EXPECT_EQ(searched<float>(res, grid(), 0, CUML_NEIGHBORS_METRIC_EUCLIDEAN,
-                            0.0)
-                .message,
-            "n-neighbors: expected at least 1 neighbour, got 0");
+  EXPECT_EQ(
+      searched<float>(res, grid(), 0, CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0)
+          .message,
+      "n-neighbors: expected at least 1 neighbour, got 0");
   EXPECT_EQ(searched<float>(res, grid(), rows + 1,
                             CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0)
                 .message,
@@ -169,9 +168,8 @@ TEST(Refusal, CountsBeyondTheFittedRowsAndColumnMismatches) {
   expect_untouched(out);
   const filled<float> narrow(res, std::vector<float>(rows * 2, 1.0F),
                              {rows, 2});
-  EXPECT_EQ(outcome(cuml_neighbors_kneighbors(res.handle, x.view(),
-                                              narrow.view(), &out.r, 2, 1,
-                                              0.0)),
+  EXPECT_EQ(outcome(cuml_neighbors_kneighbors(
+                res.handle, x.view(), narrow.view(), &out.r, 2, 1, 0.0)),
             "X: expected 3 columns, got 2");
   expect_untouched(out);
 }

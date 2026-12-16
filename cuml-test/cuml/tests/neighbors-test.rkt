@@ -39,7 +39,8 @@
       (check-equal? (nearest-neighbors-result-effective-p r) #f)
       (check-equal? (nearest-neighbors-result-fit-method r) 'brute)
       (check-equal? (nearest-neighbors-result-index r) #f)
-      (define-values (D I) (nearest-neighbors-kneighbors r (list*->device-matrix (list (car rows)) #:dtype dt)))
+      (define-values (D I)
+        (nearest-neighbors-kneighbors r (list*->device-matrix (list (car rows)) #:dtype dt)))
       (check-equal? (map dtype (list D I)) '(float32 int64))
       (check-equal? (map shape (list D I)) '((1 3) (1 3)))
       (define-values (D₀ I₀) (nearest-neighbors-kneighbors r #:n-neighbors 19))
@@ -53,5 +54,6 @@
     (define r (nearest-neighbors-fit X #:metric 'minkowski #:p p))
     (check-equal? (nearest-neighbors-result-effective-metric r) metric)
     (check-equal? (nearest-neighbors-result-effective-p r) effective-p))
-  (check-equal? (nearest-neighbors-result-effective-p (nearest-neighbors-fit X #:metric 'cosine #:p 3))
-                #f))
+  (check-equal?
+   (nearest-neighbors-result-effective-p (nearest-neighbors-fit X #:metric 'cosine #:p 3))
+   #f))

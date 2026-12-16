@@ -12,12 +12,19 @@ from twin_common import from_bits, host, params_of, put, run
 def rows(case, key):
     if case[key] is None:
         return None
-    return np.ascontiguousarray(from_bits(case[key], case["dtype"]).reshape(-1, case["d"]))
+    return np.ascontiguousarray(
+        from_bits(case[key], case["dtype"]).reshape(-1, case["d"])
+    )
 
 
 def settings(case):
     p = math.inf if case["p"] == "inf" else case["p"]
-    return {"n_neighbors": case["k"], "algorithm": "brute", "metric": case["metric"], "p": p}
+    return {
+        "n_neighbors": case["k"],
+        "algorithm": "brute",
+        "metric": case["metric"],
+        "p": p,
+    }
 
 
 def effective_p(m):
@@ -46,8 +53,10 @@ def sklearn_kneighbors(case):
 
 
 if __name__ == "__main__":
-    run({
-        "cuml-kneighbors": cuml_kneighbors,
-        "sklearn-kneighbors": sklearn_kneighbors,
-        "params": params_of(CuNN),
-    })
+    run(
+        {
+            "cuml-kneighbors": cuml_kneighbors,
+            "sklearn-kneighbors": sklearn_kneighbors,
+            "params": params_of(CuNN),
+        }
+    )

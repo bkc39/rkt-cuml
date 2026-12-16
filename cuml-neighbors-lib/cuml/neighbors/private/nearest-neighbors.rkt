@@ -25,17 +25,17 @@
   [p 2])
 
 (define-codes metric-code
-  [sqeuclidean 0]
-  [euclidean 1]
-  [cosine 2]
-  [manhattan 3]
-  [inner-product 6]
-  [chebyshev 7]
-  [canberra 8]
-  [minkowski 9]
-  [correlation 10]
-  [haversine 13]
-  [jensenshannon 15])
+              [sqeuclidean 0]
+              [euclidean 1]
+              [cosine 2]
+              [manhattan 3]
+              [inner-product 6]
+              [chebyshev 7]
+              [canberra 8]
+              [minkowski 9]
+              [correlation 10]
+              [haversine 13]
+              [jensenshannon 15])
 
 (struct nearest-neighbors-result
         (X n-samples-fit n-features-in n-neighbors effective-metric effective-p fit-method index))
@@ -59,7 +59,8 @@
   (cond
     [(and (symbol? metric) (<= 0 (metric-code metric))) metric]
     [(assq metric aliases)
-     => (lambda (alias) (logic-error "~a: metric: '~a is spelled '~a here" who metric (cdr alias)))]
+     =>
+     (lambda (alias) (logic-error "~a: metric: '~a is spelled '~a here" who metric (cdr alias)))]
     [else
      (logic-error
       (string-append "~a: metric: expected one of 'euclidean, 'sqeuclidean, 'manhattan, 'chebyshev, "
@@ -120,16 +121,18 @@
   (nearest-neighbors-result copy rows columns k searched searched-p method #f))
 
 (define (neighbour-count who k rows query?)
-  (define most (if query? rows (sub1 rows)))
+  (define most
+    (if query?
+        rows
+        (sub1 rows)))
   (cond
     [(<= k most) k]
     [query? (logic-error "~a: n-neighbors: expected at most ~a (the fitted rows), got ~a" who most k)]
     [else
-     (logic-error
-      "~a: n-neighbors: expected at most ~a (the fitted rows less one, without X), got ~a"
-      who
-      most
-      k)]))
+     (logic-error "~a: n-neighbors: expected at most ~a (the fitted rows less one, without X), got ~a"
+                  who
+                  most
+                  k)]))
 
 (define/who (nearest-neighbors-kneighbors who
                                           result

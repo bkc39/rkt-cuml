@@ -1,3 +1,5 @@
+#include "../src/knn_checks.hpp"
+
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -5,7 +7,6 @@
 #include <limits>
 #include <vector>
 
-#include "../src/knn_checks.hpp"
 #include "../src/metrics.hpp"
 #include "neighbors_fixture.hpp"
 

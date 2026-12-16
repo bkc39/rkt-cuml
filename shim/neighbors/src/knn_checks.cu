@@ -68,10 +68,9 @@ std::pair<int64_t, double> first_flat_row(const T* x, int64_t n, int64_t d,
     return {-1, 0.0};
   }
   std::vector<T> host(static_cast<std::size_t>(d));
-  raftrkt::cuda_check(
-      cudaMemcpyAsync(host.data(), x + (i * d), sizeof(T) * d,
-                      cudaMemcpyDeviceToHost, stream.value()),
-      "cudaMemcpyAsync");
+  raftrkt::cuda_check(cudaMemcpyAsync(host.data(), x + (i * d), sizeof(T) * d,
+                                      cudaMemcpyDeviceToHost, stream.value()),
+                      "cudaMemcpyAsync");
   raftrkt::cuda_check(cudaStreamSynchronize(stream.value()),
                       "cudaStreamSynchronize");
   const spread_and_norm s = centred<T>{host.data(), d}(0);
