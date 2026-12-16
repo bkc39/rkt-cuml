@@ -6,7 +6,7 @@
          (only-in racket/flonum flsingle)
          (only-in racket/list count first make-list)
          (only-in racket/match match match-define struct*)
-         (only-in rackunit check-true test-case)
+         (only-in rackunit check-pred check-true test-case)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in syntax/parse/define define-syntax-parse-rule)
          (only-in threading ~>)
@@ -266,6 +266,7 @@
                                          #:part i:exact-positive-integer
                                          #:of k:exact-positive-integer
                                          body:expr ...+)
+  #:fail-unless (<= (syntax-e #'i) (syntax-e #'k)) "expected a part no greater than the count after #:of"
   (test-gpu (format "~a, part ~a of ~a" title i k)
     (parameterize ([current-part (cons (- i 1) k)])
       body ...)))
@@ -290,7 +291,9 @@
     c))
 
 (define (check-cases cases check)
-  (for ([c (in-list (in-part cases))])
+  (define chosen (in-part cases))
+  (check-pred pair? chosen "the selection has no case")
+  (for ([c (in-list chosen)])
     (test-case (svm-case-name c)
       (check c))))
 
