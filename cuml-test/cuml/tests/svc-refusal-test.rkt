@@ -50,7 +50,7 @@
 
 (define (refusal-rows table)
   (map (match-lambda
-         [(list-rest message options) (make-immutable-hasheq (cons (cons 'message message) options))])
+         [(cons message options) (make-immutable-hasheq (cons (cons 'message message) options))])
        table))
 
 (define fit-rows
