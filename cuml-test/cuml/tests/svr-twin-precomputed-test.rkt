@@ -16,8 +16,8 @@
               [t (in-list (precomputed-trials fx dt))])
     t))
 
-(test-twin "T1: precomputed svr fits are Python cuML's, bit for bit"
+(test-twin "precomputed svr fits are Python cuML's, bit for bit"
   (check-cuml-twins svr-twin (trials)))
 
-(test-twin "S1, S2: precomputed predictions are near sklearn's; the supports differ only on the tube"
+(test-twin "precomputed predictions are near sklearn's; the supports differ only on the tube"
   (check-svr-sklearn-twins (trials)))

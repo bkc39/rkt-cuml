@@ -13,10 +13,10 @@
                   with-weights)
          (only-in "private/svm-oracle.rkt" cases-of check-cases check-kkt))
 
-(test-gpu "W1: the KKT law holds with C_i = C·w_i on kernel matrices"
+(test-gpu "the KKT law holds with C_i = C·w_i on kernel matrices"
   (check-cases (precomputed-weighted-cases) check-kkt))
 
-(test-gpu "W4: all weights 1 is no weights, bit for bit"
+(test-gpu "all weights 1 is no weights, bit for bit"
   (for ([c (in-list (cases-of (precomputed-weighted-cases) #:sources '(rbf)))])
     (test-case (svm-case-name c)
       (define ones (make-list (length (svm-case-y c)) 1))

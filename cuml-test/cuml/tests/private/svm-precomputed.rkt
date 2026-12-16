@@ -40,18 +40,10 @@
          check-shape-laws
          linear-gram
          gram-noisy
-         gram-scaled
-         gram-with)
+         gram-scaled)
 
 (define (linear-gram rows)
   (gram-rows (gram-source rows 'linear 1 3 0) rows))
-
-(define (gram-with G i j v)
-  (for/list ([row (in-list G)]
-             [a (in-naturals)])
-    (for/list ([g (in-list row)]
-               [b (in-naturals)])
-      (if (and (= a i) (= b j)) v g))))
 
 (define (gram-scaled G by)
   (for/list ([row (in-list G)])

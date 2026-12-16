@@ -24,18 +24,18 @@
 (define (first-of dt source)
   (first (cases-of (precomputed-cases) #:dtypes (list dt) #:sources (list source))))
 
-(test-gpu "G0: the linear Grams of the grid's dyadic rows are exact in both dtypes"
+(test-gpu "the linear Grams of the grid's dyadic rows are exact in both dtypes"
   (check-cases (cons (big 'float32) (cases-of (linear-cases) #:dtypes '(float32))) check-gram-exact))
 
-(test-gpu "G1: 'precomputed on an exact linear Gram is the 'linear fit, bit for bit"
+(test-gpu "'precomputed on an exact linear Gram is the 'linear fit, bit for bit"
   (check-cases (append (linear-cases) (map big dtypes)) check-linear-identity))
 
-(test-gpu "H1-H5: no support vectors or gamma, n columns, X untouched, kernel rows checked"
+(test-gpu "no support vectors or gamma, n columns, X untouched, kernel rows checked"
   (check-cases (for/list ([dt (in-list dtypes)])
                  (first-of dt 'linear))
                (lambda (c) (check-shape-laws c 'svc-decision-function))))
 
-(test-gpu "H2: every other kernel's fit records d columns"
+(test-gpu "every other kernel's fit records d columns"
   (define-values (rows labels) (dyadic-blobs 40 3 17))
   (for ([kernel (in-list kernels)])
     (test-case (format "~a" kernel)
@@ -43,7 +43,7 @@
         (check-equal? (svc-result-n-features-in (svc-fit (on-matrix rows 'float32) labels #:kernel kernel))
                       3)))))
 
-(test-gpu "D1, D2: precomputed fits repeat bitwise, and across caches of 1024 and 4096 MiB"
+(test-gpu "precomputed fits repeat bitwise, and across caches of 1024 and 4096 MiB"
   (check-cases (for/list ([dt (in-list dtypes)])
                  (first-of dt 'rbf))
                check-determinism))

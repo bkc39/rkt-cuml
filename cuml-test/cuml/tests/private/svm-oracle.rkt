@@ -255,7 +255,7 @@
        counts))
 
 (define (kernel-terms fit x)
-  (match-define (struct* svm-fit ([sv sv] [support support] [dual dual] [kernel kernel])) fit)
+  (match-define (struct* svm-fit ([sv sv] [support support] [kernel kernel])) fit)
   (define ex (map exact x))
   (match kernel
     ['precomputed

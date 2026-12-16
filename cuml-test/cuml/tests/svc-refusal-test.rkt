@@ -15,9 +15,10 @@
          (only-in raft device-matrix device-vector->list dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
+         (only-in "private/linear-refusal-rows.rkt" [with-cell gram-with])
          (only-in "private/svm-data.rkt" check-refused dyadic-blobs result->svm-fit)
          (only-in "private/svm-oracle.rkt" decision-bound)
-         (only-in "private/svm-precomputed.rkt" gram-noisy gram-scaled gram-with linear-gram))
+         (only-in "private/svm-precomputed.rkt" gram-noisy gram-scaled linear-gram))
 
 (define-values (rows labels) (dyadic-blobs 40 3 17))
 

@@ -1,9 +1,9 @@
 #lang racket/base
 
 (require (only-in cuml/svm svc-decision-function svc-fit svr-fit svr-predict)
+         (only-in rackunit test-case)
          (only-in raft device-vector->list)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in rackunit test-case)
          (only-in "private/common-data.rkt" on-vector worst)
          (only-in "private/linear-data.rkt" check-law-case dtypes on-matrix)
          (only-in "private/svm-data.rkt" dyadic-blobs dyadic-regression fresh-rows gram-rows gram-source))
