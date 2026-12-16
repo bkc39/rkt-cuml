@@ -333,6 +333,7 @@ fit_case gram_scaled(double by) {
 }
 
 constexpr double asymmetric_value = 2.5;
+constexpr double mirrored_value = 1.5;
 constexpr double float_overflowing_scale = 1e36;
 constexpr double double_overflowing_scale = 1e306;
 
@@ -344,7 +345,7 @@ std::vector<refusal> precomputed_refusals() {
   fit_case one_class = gram_at(0, 1, nan);
   one_class.codes[1] = 2;
   fit_case asymmetric = gram_at(0, 1, asymmetric_value);
-  asymmetric.x[rows] = 1.5;
+  asymmetric.x[rows] = mirrored_value;
   return {
       {unknown, "kernel: expected a code from 0 to 4"},
       {narrow, "X: expected a square kernel matrix, got 8x2"},

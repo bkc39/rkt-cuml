@@ -59,9 +59,12 @@ TEST(kernel_checks, the_gram_bound_is_the_largest_entry_times_the_weight) {
   expect_gram_bound<double>();
 }
 
+constexpr double above_float_kernel_bound = 4e38;
+
 TEST(kernel_checks, the_gram_refusal_names_its_bound_and_remedy) {
   try {
-    require_gram<float>("kernel rows", 4e38, 1.0, "rescale X");
+    require_gram<float>("kernel rows", above_float_kernel_bound, 1.0,
+                        "rescale X");
     FAIL() << "accepted";
   } catch (const logic_error& e) {
     EXPECT_EQ(std::string(e.what()),

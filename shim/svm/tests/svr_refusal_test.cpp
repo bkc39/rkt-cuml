@@ -286,6 +286,7 @@ fit_case gram_at(int64_t i, int64_t j, double v) {
 }
 
 constexpr double asymmetric_value = 2.5;
+constexpr double mirrored_value = 1.5;
 constexpr double float_overflowing_scale = 1e36;
 constexpr double wide_epsilon = 100.0;
 
@@ -295,7 +296,7 @@ std::vector<std::pair<fit_case, std::string>> precomputed_refusals() {
   fit_case undefined_y = gram_at(0, 1, nan);
   undefined_y.y[0] = nan;
   fit_case asymmetric = gram_at(0, 1, asymmetric_value);
-  asymmetric.x[rows] = 1.5;
+  asymmetric.x[rows] = mirrored_value;
   fit_case asymmetric_large_y = asymmetric;
   asymmetric_large_y.y[large_row] = float_large_target;
   fit_case large_y = gram();
@@ -325,6 +326,11 @@ TEST(svr_refusal, F_precomputed_refusals_come_before_the_fit) {
     EXPECT_EQ(got.rfind(prefix, 0), 0U) << got;
     EXPECT_LT(meter.peak() - before, quiet_peak) << prefix;
   }
+}
+
+TEST(svr_refusal, F_precomputed_overflow_is_refused_and_order_one_accepted) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
   fit_case scaled = gram();
   for (double& v : scaled.x) {
     v *= float_overflowing_scale;
