@@ -18,6 +18,13 @@
                             (write-module file "#lang racket/base" fixture)
                             (proc file)))
 
+(define (run-faked file rc #:pad-lines [pad-lines 0])
+  (with-environment (["PATH" (format "~a:~a" (path->string fake-resyntax) (getenv "PATH"))]
+                     ["FAKE_RESYNTAX_FILE" (path->string file)]
+                     ["FAKE_RESYNTAX_RC" (number->string rc)]
+                     ["FAKE_RESYNTAX_PAD_LINES" (number->string pad-lines)])
+                    (run-resyntax file)))
+
 (test-case "an analyzer timeout is listed by file as a warning, and the lane still passes"
   (call-with-fixture
    (lambda (file)
@@ -50,13 +57,6 @@
                        (define-values (ok? output) (run-resyntax file "--analyzer-timeout" "30s"))
                        (check-false ok?)
                        (check-regexp-match #rx"whole number of milliseconds, not '30s'" output))))
-
-(define (run-faked file rc #:pad-lines [pad-lines 0])
-  (with-environment (["PATH" (format "~a:~a" (path->string fake-resyntax) (getenv "PATH"))]
-                     ["FAKE_RESYNTAX_FILE" (path->string file)]
-                     ["FAKE_RESYNTAX_RC" (number->string rc)]
-                     ["FAKE_RESYNTAX_PAD_LINES" (number->string pad-lines)])
-                    (run-resyntax file)))
 
 (test-case "a file whose path has a space is listed whole, with every analyzer it missed"
   (with-temporary-directory
