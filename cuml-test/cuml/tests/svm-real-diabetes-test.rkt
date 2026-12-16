@@ -3,8 +3,8 @@
 (require (only-in racket/match match-define struct*)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes)
-         (only-in "private/svm-twin-data.rkt" fixture)
          (only-in "private/svm-data.rkt" svm-case)
+         (only-in "private/svm-twin-data.rkt" fixture)
          (only-in "private/svr-oracle.rkt" check-svr-kkt)
          (only-in "private/svr-twin-data.rkt" diabetes-fixture))
 

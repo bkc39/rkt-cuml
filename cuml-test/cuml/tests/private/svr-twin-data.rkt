@@ -2,8 +2,8 @@
 
 (require (for-syntax racket/base)
          (only-in cuml/svm svr-fit svr-predict svr-result-support)
-         (only-in racket/math sqr)
          (only-in racket/match match-define struct*)
+         (only-in racket/math sqr)
          (only-in racket/runtime-path define-runtime-path)
          (only-in rackunit check-true test-case)
          (only-in raft device-vector->list)
