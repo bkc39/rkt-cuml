@@ -281,7 +281,6 @@
       (check-equal? D D32)
       (check-true (tie-equal? D I D32 I32)))
     (law-case (format "N4 ~a" metric)
-      (define-values (D I) (searched X64 metric 7 #:query Q #:dtype 'float64))
       (define r
         (nearest-neighbors-fit (list*->device-matrix X64 #:dtype 'float64 #:layout 'col-major)
                                #:metric metric))
