@@ -489,7 +489,10 @@ home only when every command in it succeeded. In CI a failed required step exits
 the shell: every step of `.#ci`, and the Racket install of the default shell;
 the default shell's lint-tool and Resyntax installs are not required there, as
 the GPU lane uses neither. rkt-raft is copied to a unique `.partial.*` directory
-and moved into place whole. `checks.provision-linted-stamp` pins all three.
+and moved into place whole; a `.partial.*` copy is deleted only once it is an
+hour old, as a younger one may be another shell's.
+`checks.provision-linted-stamp` runs the provisioning text both shells ship and
+pins the stamps, which steps exit each shell in CI, and the copy.
 
 Resyntax's `identifier-usage-analyzer` is quadratic (#128), so the library
 modules with large macro expansions, such as `estimator-support.rkt`, can take

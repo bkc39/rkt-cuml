@@ -241,12 +241,14 @@
       linkRaft = dest: skip: ''
         _raft_root="${dest}"
         if [ ! -d "$_raft_root/raft" ]; then
-          rm -rf "$_raft_root" "$_raft_root".partial.*
+          rm -rf "$_raft_root"
           mkdir -p "$(dirname "$_raft_root")"
+          find "$(dirname "$_raft_root")" -maxdepth 1 -name "$(basename "$_raft_root").partial.*" \
+            -mmin +60 -exec rm -rf -- {} +
           _raft_partial=$(mktemp -d "$_raft_root.partial.XXXXXX")
-          cp -r ${rkt-raft}/. "$_raft_partial"
+          cp -r ${rkt-raft}/. "$_raft_partial" || { rm -rf "$_raft_partial"; false; }
           chmod -R u+w "$_raft_partial"
-          mv -T "$_raft_partial" "$_raft_root" || rm -rf "$_raft_partial"
+          mv -T "$_raft_partial" "$_raft_root" || { rm -rf "$_raft_partial"; [ -d "$_raft_root/raft" ]; }
         fi
         raco pkg install --batch --deps fail --no-setup --link --scope user ${skip} \
           --name raft-x86_64-linux "$_raft_root/raft-x86_64-linux"
@@ -571,11 +573,15 @@
       provisionLintedStamp =
         let
           fakeRaco = pkgs.writeShellScriptBin "raco" ''
+            [ -z "''${FAKE_RACO_FAIL_ALL:-}" ] || exit 1
             if [ -n "''${FAKE_RACO_FAIL:-}" ]; then
               case " $* " in
                 *" --name $FAKE_RACO_FAIL "*) exit 1 ;;
               esac
             fi
+          '';
+          fakeRacket = pkgs.writeShellScriptBin "racket" ''
+            printf '%s' "$PLTUSERHOME/bin"
           '';
           fakeCp = pkgs.writeShellScriptBin "cp" ''
             case "$2" in
@@ -596,17 +602,14 @@
             fileset = lib.fileset.unions (map (p: ./. + "/${p}") infoFilePaths);
           };
           linted = pkgs.writeText "provision-linted" provisionLinted;
-          optionalTools = pkgs.writeText "provision-tools-optional" (provisionTools {
-            required = false;
-          });
-          requiredTools = pkgs.writeText "provision-tools-required" (provisionTools {
-            required = true;
-          });
+          defaultShell = pkgs.writeText "provision-default-shell" (defaultTools + defaultResyntax);
+          ciTools' = pkgs.writeText "provision-ci-tools" ciTools;
+          ciResyntax' = pkgs.writeText "provision-ci-resyntax" ciResyntax;
         in
         pkgs.runCommand "rkt-cuml-provision-linted-stamp" { } ''
           unset GITHUB_ACTIONS
           export PLTUSERHOME=$TMPDIR/home
-          export PATH=${fakeRaco}/bin:${fakeCp}/bin:$PATH
+          export PATH=${fakeRaco}/bin:${fakeRacket}/bin:${fakeCp}/bin:$PATH
           raft_root=$PLTUSERHOME/${baseNameOf (toString rkt-raft)}
           mkdir -p "$PLTUSERHOME"
           ${pkgs.coreutils}/bin/cp -r ${infoFilesOnly} checkout
@@ -631,25 +634,38 @@
           provision FAKE_CP_INTERRUPT=1
           [ "$stamps" = 0 ] || fail "an interrupted rkt-raft copy left $stamps stamps"
           [ ! -e "$raft_root" ] || fail "an interrupted rkt-raft copy is in place at $raft_root"
-          mkdir -p "$raft_root.partial.stale1/raft"
+          [ "$(partials)" = 0 ] || fail "an interrupted rkt-raft copy left $(partials) $raft_root.partial.* copies"
+          mkdir -p "$raft_root.partial.stale1/raft" "$raft_root.partial.fresh1/raft"
+          touch -d '2 hours ago' "$raft_root.partial.stale1"
           provision FAKE_CP_RACE="$raft_root.partial"
           [ "$rc" = 0 ] || fail "a provisioning run racing another shell's copy exited $rc"
           [ "$stamps" = 1 ] || fail "a provisioning run racing another shell's copy left $stamps stamps, not 1"
           [ -f "$raft_root/raft/info.rkt" ] || fail "a copy racing another shell's left a partial rkt-raft at $raft_root"
-          [ "$(partials)" = 0 ] || fail "$(partials) stale or unfinished $raft_root.partial.* copies survive"
-          rm -rf "$raft_root.partial"
+          [ ! -e "$raft_root.partial.stale1" ] || fail "a stale $raft_root.partial.stale1 survives"
+          [ -d "$raft_root.partial.fresh1" ] || fail "another shell's in-flight $raft_root.partial.fresh1 was deleted"
+          [ "$(partials)" = 1 ] || fail "$(partials) $raft_root.partial.* copies, not just the in-flight one"
+          rm -rf "$raft_root" "$raft_root.partial" "$raft_root.partial.fresh1" "$PLTUSERHOME"/$stamp_glob
+          mkdir -p "$raft_root/raft-x86_64-linux"
+          provision
+          [ "$rc" = 0 ] || fail "a run over a root without raft exited $rc"
+          [ "$stamps" = 1 ] || fail "a run over a root without raft left $stamps stamps, not 1"
+          [ -f "$raft_root/raft/info.rkt" ] || fail "a run over a root without raft left no $raft_root/raft/info.rkt"
           provision
           [ "$stamps" = 1 ] || fail "a stamped run left $stamps stamps, not 1"
 
-          hook=${optionalTools}
-          stamp_glob='.tools-installed-*'
-          provision FAKE_RACO_FAIL=cuml-lint GITHUB_ACTIONS=true
-          [ "$rc" = 0 ] || fail "a failed optional step in CI exits the shell hook ($rc)"
-          [ "$stamps" = 0 ] || fail "a failed optional step left $stamps stamps"
-          hook=${requiredTools}
-          provision FAKE_RACO_FAIL=cuml-lint GITHUB_ACTIONS=true
-          [ "$rc" != 0 ] || fail "a failed required step in CI does not exit the shell hook"
-          [ "$stamps" = 0 ] || fail "a failed required step in CI left $stamps stamps"
+          hook=${defaultShell}
+          stamp_glob='.*-installed-*'
+          provision FAKE_RACO_FAIL_ALL=1 GITHUB_ACTIONS=true
+          [ "$rc" = 0 ] || fail "a failed lint-tool or Resyntax install in CI exits the default shell ($rc)"
+          [ "$stamps" = 0 ] || fail "a failed lint-tool or Resyntax install left $stamps stamps"
+          hook=${ciTools'}
+          provision FAKE_RACO_FAIL_ALL=1 GITHUB_ACTIONS=true
+          [ "$rc" != 0 ] || fail "a failed lint-tool install in CI does not exit the .#ci shell"
+          [ "$stamps" = 0 ] || fail "a failed lint-tool install in CI left $stamps stamps"
+          hook=${ciResyntax'}
+          provision FAKE_RACO_FAIL_ALL=1 GITHUB_ACTIONS=true
+          [ "$rc" != 0 ] || fail "a failed Resyntax install in CI does not exit the .#ci shell"
+          [ "$stamps" = 0 ] || fail "a failed Resyntax install in CI left $stamps stamps"
           echo "stamped writes a stamp only for a whole run and exits in CI only for a required step; rkt-raft is copied whole"
           touch $out
         '';
@@ -741,6 +757,14 @@
               --link --name cuml-lint "$PWD/lint"
           '';
         };
+
+      defaultTools = provisionTools { required = false; };
+
+      ciTools = provisionTools { required = true; };
+
+      defaultResyntax = provisionResyntax { required = false; };
+
+      ciResyntax = provisionResyntax { required = true; };
 
       provisionResyntax =
         { required }:
@@ -877,23 +901,12 @@
           ]
           ++ cudaDevLibs;
           CUML_SOURCE_DIR = "${cumlSrc}/cpp/src";
-          shellHook = inCheckout (
-            gpuHook
-            + racketHome
-            + provisionRacket
-            + provisionTools { required = false; }
-            + provisionResyntax { required = false; }
-          );
+          shellHook = inCheckout (gpuHook + racketHome + provisionRacket + defaultTools + defaultResyntax);
         };
 
         ci = pkgs.mkShell {
           packages = [ racket ];
-          shellHook = inCheckout (
-            racketHome
-            + provisionLinted
-            + provisionTools { required = true; }
-            + provisionResyntax { required = true; }
-          );
+          shellHook = inCheckout (racketHome + provisionLinted + ciTools + ciResyntax);
         };
       };
 
