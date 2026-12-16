@@ -12,7 +12,14 @@
          (only-in "python-env.rkt" floats->bits)
          (only-in "real-mbsgd-data.rkt" diabetes)
          (only-in "svm-data.rkt" dyadic-regression)
-         (only-in "svm-twin-data.rkt" fitted-trials fixture resolved trial twin))
+         (only-in "svm-twin-data.rkt"
+                  differs-only-on?
+                  fitted-trials
+                  fixture
+                  resolved
+                  trial
+                  twin
+                  twin-sklearn-bounds))
 
 (provide check-svr-sklearn-twins
          diabetes-fixture
@@ -31,7 +38,8 @@
         (lambda (ys dt) (floats->bits dt (device-vector->list (on-vector ys dt))))
         (hasheq 'epsilon twin-epsilon)
         (lambda (r X dt)
-          (hasheq 'predict_bits (floats->bits dt (device-vector->list (svr-predict r X)))))))
+          (hasheq 'predict_bits (floats->bits dt (device-vector->list (svr-predict r X)))))
+        (hasheq 'linear 0.011 'poly 0.022 'rbf 0.0025)))
 
 (define (regression n d seed)
   (define-values (rows targets) (dyadic-regression n d seed))
@@ -51,20 +59,10 @@
 (define (svr-twin-fixtures)
   (list (regression 300 4 5) (regression 2000 10 6)))
 
-(define sklearn-bounds (hasheq 'linear 0.011 'poly 0.022 'rbf 0.0025))
-
 (define tube-tol 5e-3)
 
 (define (on-tube? y p)
   (<= (abs (- (abs (- y p)) twin-epsilon)) tube-tol))
-
-(define (tube-only? ours theirs ys ps qs)
-  (for/and ([y (in-list ys)]
-            [p (in-list ps)]
-            [q (in-list qs)]
-            [i (in-naturals)]
-            #:unless (eq? (and (memv i ours) #t) (and (memv i theirs) #t)))
-    (and (on-tube? y p) (on-tube? y q))))
 
 (define (check-svr-sklearn-twins trials)
   (define-values (fits answers) (fitted-trials svr-twin "sklearn-fit" trials resolved))
@@ -80,10 +78,11 @@
       (define ours (device-vector->list (svr-predict r (on-matrix rows dt))))
       (define their-predictions (hash-ref theirs 'predict))
       (define y (device-vector->list (on-vector ys dt)))
-      (check-law-case "S1" (worst ours their-predictions) (hash-ref sklearn-bounds kernel))
+      (check-law-case "S1" (worst ours their-predictions) (hash-ref (twin-sklearn-bounds svr-twin) kernel))
       (law-case "S2"
-        (check-true (tube-only? (device-vector->list (svr-result-support r))
-                                (hash-ref theirs 'support)
-                                y
-                                ours
-                                their-predictions))))))
+        (check-true (differs-only-on? (lambda (y p q) (and (on-tube? y p) (on-tube? y q)))
+                                      (device-vector->list (svr-result-support r))
+                                      (hash-ref theirs 'support)
+                                      y
+                                      ours
+                                      their-predictions))))))

@@ -32,6 +32,7 @@
          check-cuml-twins
          check-sklearn-dtype
          check-sklearn-twins
+         differs-only-on?
          fitted-trials
          one-rounding?
          resolved
@@ -47,7 +48,7 @@
 
 (define-runtime-path svc-script "../python/svc_twin.py")
 
-(struct twin (script fit targets settings outputs))
+(struct twin (script fit targets settings outputs sklearn-bounds))
 
 (define svc-twin
   (twin svc-script
@@ -57,7 +58,8 @@
         (lambda (r X dt)
           (hasheq 'predict (svc-predict r X)
                   'decision_bits (floats->bits dt
-                                               (device-vector->list (svc-decision-function r X)))))))
+                                               (device-vector->list (svc-decision-function r X)))))
+        (hasheq 'linear 0.04 'poly 0.064 'rbf 0.002)))
 
 (struct fixture (name rows labels))
 
@@ -213,8 +215,6 @@
   (for/list ([kernel (in-list sklearn-kernels)])
     (trial fx dt kernel 'scale)))
 
-(define sklearn-bounds (hasheq 'linear 0.04 'poly 0.064 'rbf 0.002))
-
 (define sklearn-margin 0.05)
 
 (define (check-sklearn-twins trials #:separable? [separable? #f])
@@ -237,12 +237,13 @@
         [separable?
          (law-case "S3"
            (check-equal? labels their-labels)
-           (check-true (margin-only? (device-vector->list (svc-result-support r))
-                                     (hash-ref theirs 'support)
-                                     ours
-                                     their-decisions)))]
+           (check-true (differs-only-on? (lambda (d e) (and (on-margin? d) (on-margin? e)))
+                                         (device-vector->list (svc-result-support r))
+                                         (hash-ref theirs 'support)
+                                         ours
+                                         their-decisions)))]
         [else
-         (check-law-case "S1" (worst ours their-decisions) (hash-ref sklearn-bounds kernel))
+         (check-law-case "S1" (worst ours their-decisions) (hash-ref (twin-sklearn-bounds svc-twin) kernel))
          (law-case "S2"
            (for ([l (in-list labels)]
                  [l-sk (in-list their-labels)]
@@ -256,12 +257,11 @@
 (define (on-margin? d)
   (<= (abs (- (abs d) 1.0)) margin-tol))
 
-(define (margin-only? ours theirs ds es)
-  (for/and ([d (in-list ds)]
-            [e (in-list es)]
+(define (differs-only-on? on? ours theirs . columns)
+  (for/and ([row (in-list (apply map list columns))]
             [i (in-naturals)]
             #:unless (eq? (and (memv i ours) #t) (and (memv i theirs) #t)))
-    (and (on-margin? d) (on-margin? e))))
+    (apply on? row)))
 
 (define (check-sklearn-dtype dt)
   (test-twin (format
