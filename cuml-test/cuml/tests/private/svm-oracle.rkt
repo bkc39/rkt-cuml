@@ -4,9 +4,9 @@
                      syntax/parse/pre)
          (only-in math/bigfloat bf bf-precision bfexp bftanh bigfloat->rational)
          (only-in racket/flonum flsingle)
-         (only-in racket/list count first make-list)
+         (only-in racket/list append* count first make-list)
          (only-in racket/match match match-define struct*)
-         (only-in rackunit check-pred check-true test-case)
+         (only-in rackunit check-equal? check-pred check-true test-case)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in syntax/parse/define define-syntax-parse-rule)
          (only-in threading ~>)
@@ -16,15 +16,18 @@
          (only-in "svm-data.rkt"
                   case-fit
                   decisions
+                  fit-tol
                   fresh-rows
                   kernels
                   result->svm-fit
                   svm-case
                   svm-case-dtype
-                  svm-case-epsilon
                   svm-case-kernel
                   svm-case-name
                   svm-fit
+                  svm-fit-classes
+                  svr-case-epsilon
+                  svr-case?
                   weighted-cases))
 
 (provide (struct-out kkt)
@@ -44,6 +47,7 @@
          kkt-bounds
          kkt-of
          narrow
+         narrowed
          penalties
          penalties-of
          rounded
@@ -101,6 +105,9 @@
   (define single (if (eq? dt 'float32) flsingle values))
   (~> v real->double-flonum single))
 
+(define (narrowed dt vs)
+  (map (lambda (v) (narrow dt v)) vs))
+
 (define (rounded dt v)
   (exact (narrow dt v)))
 
@@ -134,13 +141,45 @@
   (define u (exact (unit-roundoff dt)))
   (+ (* 2 u n-iter (apply max Cs)) (* (gamma (length dual) u) total)))
 
+(struct variable (sign alpha C f))
+
+(define (variables c fit gs duals Cs)
+  (match-define (struct* svm-case ([y y₀] [dtype dt])) c)
+  (match c
+    [(? svr-case?)
+     (define ε (rounded dt (svr-case-epsilon c)))
+     (append* (for/list ([g (in-list gs)]
+                         [v (in-list y₀)]
+                         [C (in-list Cs)]
+                         [d (in-vector duals)])
+                (define f (- g (rounded dt v)))
+                (list (variable 1 (max d 0) C (+ f ε)) (variable -1 (max (- d) 0) C (- f ε)))))]
+    [_
+     (for/list ([g (in-list gs)]
+                [y (in-list (signed-labels (svm-fit-classes fit) y₀))]
+                [C (in-list Cs)]
+                [d (in-vector duals)])
+       (variable y (* y d) C (- g y)))]))
+
+(define (support-counts c dual)
+  (match c
+    [(? svr-case?) (list (count (lambda (d) (not (zero? d))) dual))]
+    [_ (list (count negative? dual) (count positive? dual))]))
+
+(define (in-up? v)
+  (match-define (variable y a C _) v)
+  (or (and (> y 0) (< a C)) (and (< y 0) (> a 0))))
+
+(define (in-low? v)
+  (match-define (variable y a C _) v)
+  (or (and (< y 0) (< a C)) (and (> y 0) (> a 0))))
+
 (define (kkt-of c fit)
-  (match-define (struct* svm-case ([X X₀] [y y₀] [w w] [dtype dt])) c)
+  (match-define (struct* svm-case ([X X₀] [dtype dt])) c)
   (match-define (struct* svm-fit
                          ([sv sv₀] [support support]
                                    [dual dual₀]
                                    [b b₀]
-                                   [classes classes]
                                    [n-support n-support]
                                    [n-iter n-iter]))
     fit)
@@ -148,49 +187,31 @@
   (define sv (exact-rows sv₀))
   (define dual (map exact dual₀))
   (define b (exact b₀))
-  (define ys (signed-labels classes y₀))
   (define Cs (penalties c))
-  (define n (length X))
   (define k (fit-kernel fit))
-  (define duals (spread-duals n support dual))
-  (define alphas
-    (for/list ([y (in-list ys)]
-               [i (in-naturals)])
-      (* y (vector-ref duals i))))
-  (define fs
-    (for/list ([x (in-list X)]
-               [y (in-list ys)])
-      (- (for/sum ([s (in-list sv)] [d (in-list dual)]) (* d (k s x))) y)))
-  (define (in-up? y a C)
-    (or (and (> y 0) (< a C)) (and (< y 0) (> a 0))))
-  (define (in-low? y a C)
-    (or (and (< y 0) (< a C)) (and (> y 0) (> a 0))))
+  (define duals (spread-duals (length X) support dual))
+  (define gs
+    (for/list ([x (in-list X)])
+      (for/sum ([s (in-list sv)] [d (in-list dual)]) (* d (k s x)))))
+  (define vs (variables c fit gs duals Cs))
   (define (over pred)
-    (for/list ([f (in-list fs)]
-               [y (in-list ys)]
-               [a (in-list alphas)]
-               [C (in-list Cs)]
-               #:when (pred y a C))
-      f))
+    (for/list ([v (in-list vs)]
+               #:when (pred v))
+      (variable-f v)))
   (define highest-low (apply max (over in-low?)))
   (define lowest-up (apply min (over in-up?)))
   (define total (for/sum ([d (in-list dual)]) (abs d)))
-  (define signs (list->vector ys))
   (define rows (list->vector X₀))
   (define signs-agree
-    (for/and ([i (in-list support)]
-              [d (in-list dual)])
-      (= (if (positive? d) 1 -1) (vector-ref signs i))))
+    (for/and ([v (in-list vs)])
+      (>= (variable-alpha v) 0)))
   (define box-excess
     (for/fold ([worst 0])
-              ([a (in-list alphas)]
-               [C (in-list Cs)]
-               #:when (positive? C))
-      (max worst (/ a C))))
+              ([v (in-list vs)]
+               #:when (positive? (variable-C v)))
+      (max worst (/ (variable-alpha v) (variable-C v)))))
   (define zero-weight-alpha
-    (if w
-        (for/sum ([a (in-list alphas)] [wi (in-list w)] #:when (zero? wi)) (abs a))
-        0))
+    (for/sum ([v (in-list vs)] #:when (zero? (variable-C v))) (abs (variable-alpha v))))
   (define lengths-agree (= (length sv) (length support) (length dual) (apply + n-support)))
   (define support-exact
     (and lengths-agree (andmap (lambda (d) (not (zero? d))) dual) (apply < support)))
@@ -199,7 +220,7 @@
          (for/and ([s (in-list sv)]
                    [i (in-list support)])
            (equal? s (map (lambda (v) (rounded dt v)) (vector-ref rows i))))))
-  (define counts (equal? n-support (list (count negative? dual) (count positive? dual))))
+  (define counts (equal? n-support (support-counts c dual)))
   (define balance (/ (abs (apply + dual)) (balance-bound dt n-iter Cs dual total)))
   (define gap (- highest-low lowest-up))
   (define violation (max (+ highest-low b) (- (- b) lowest-up)))
@@ -287,7 +308,7 @@
   (for/list ([c (in-list cases)]
              #:when (memq (svm-case-dtype c) chosen-dtypes)
              #:when (memq (svm-case-kernel c) chosen-kernels)
-             #:when (or (not epsilon) (eqv? (svm-case-epsilon c) epsilon)))
+             #:when (or (not epsilon) (and (svr-case? c) (eqv? (svr-case-epsilon c) epsilon))))
     c))
 
 (define (check-cases cases check)
@@ -310,11 +331,9 @@
 (define (check-referee cases chosen-kernels #:dtypes [chosen-dtypes dtypes])
   (check-cases (cases-of cases #:dtypes chosen-dtypes #:kernels chosen-kernels) referee))
 
-(define kkt-tol 1e-3)
-
 (define (check-kkt c [fit (result->svm-fit (case-fit c))])
   (match-define (struct* svm-case ([dtype dt])) c)
-  (define-values (box gap-bound) (kkt-bounds dt kkt-tol))
+  (define-values (box gap-bound) (kkt-bounds dt fit-tol))
   (match-define (struct* kkt
                          ([signs-agree signs] [box-excess excess]
                                               [balance ratio]
@@ -332,7 +351,7 @@
   (check-law-case "K3" gap gap-bound)
   (check-law-case "K4" violation gap-bound)
   (law-case "K5"
-    (check-true (zero? zero-alpha)))
+    (check-equal? zero-alpha 0))
   (law-case "K6"
     (check-true support)
     (check-true counts))

@@ -14,7 +14,8 @@
                   fresh-rows
                   result->svm-fit
                   svm-case
-                  svm-fit))
+                  svm-fit
+                  svr-case))
 
 (define-values (rows targets) (dyadic-regression 300 4 1))
 (define probe (fresh-rows 200 4 1))
@@ -26,7 +27,7 @@
                          #:y [y targets]
                          #:w [w #f]
                          #:gamma [gamma 'scale])
-  (svm-case name X y w 1 kernel dt gamma 1/10))
+  (svr-case name X y kernel dt #:w w #:gamma gamma))
 
 (define (base-gamma dt)
   (svr-result-gamma (case-fit (regression-case "base" dt 'rbf))))
@@ -35,10 +36,7 @@
   (match-define (struct* svm-case ([dtype dt])) c)
   (device-vector->list (svr-predict (case-fit c) (on-matrix probe dt))))
 
-(define arms
-  (for*/list ([dt (in-list dtypes)]
-              [kernel (in-list '(linear poly rbf))])
-    (list dt kernel)))
+(define weighted-kernels '(linear poly rbf))
 
 (define dropped
   (for/list ([i (in-range 300)])
@@ -60,8 +58,8 @@
   (define w
     (for/list ([drop? (in-list dropped)])
       (if drop? 0 1)))
-  (for ([arm (in-list arms)])
-    (match-define (list dt kernel) arm)
+  (for* ([dt (in-list dtypes)]
+         [kernel (in-list weighted-kernels)])
     (test-case (format "~a ~a" dt kernel)
       (define g (base-gamma dt))
       (define zeroed (regression-case "zeroed" dt kernel #:w w #:gamma g))
@@ -81,8 +79,8 @@
       (add1 (modulo (* 7 i) 3))))
   (define (repeated xs)
     (append-map (lambda (x k) (make-list k x)) xs counts))
-  (for ([arm (in-list arms)])
-    (match-define (list dt kernel) arm)
+  (for* ([dt (in-list dtypes)]
+         [kernel (in-list weighted-kernels)])
     (test-case (format "~a ~a" dt kernel)
       (define g (base-gamma dt))
       (define weighted (predictions (regression-case "weighted" dt kernel #:w counts #:gamma g)))
@@ -92,8 +90,8 @@
       (check-law-case "W3" (worst weighted repeat) 0.0076))))
 
 (test-gpu "all weights 1 is bit-identical to no weights"
-  (for ([arm (in-list arms)])
-    (match-define (list dt kernel) arm)
+  (for* ([dt (in-list dtypes)]
+         [kernel (in-list weighted-kernels)])
     (test-case (format "~a ~a" dt kernel)
       (law-case "W4"
         (check-equal?

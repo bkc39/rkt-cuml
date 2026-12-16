@@ -25,6 +25,9 @@
 (provide (struct-out encoding)
          (struct-out svm-case)
          (struct-out svm-fit)
+         svr-case
+         svr-case-epsilon
+         svr-case?
          alternating-weights
          case-fit
          check-refused
@@ -33,6 +36,7 @@
          dyadic-blobs
          dyadic-regression
          encoded-labels
+         fit-tol
          fresh-rows
          kernels
          kkt-cases
@@ -43,7 +47,12 @@
          symbols-encoding
          weighted-cases)
 
-(struct svm-case (name X y w C kernel dtype gamma epsilon))
+(struct svm-case (name X y w C kernel dtype gamma))
+
+(struct svr-case svm-case (epsilon) #:name svr-case-type #:constructor-name make-svr-case)
+
+(define (svr-case name X y kernel dtype #:w [w #f] #:C [C 1] #:gamma [gamma 'scale] #:epsilon [epsilon 1/10])
+  (make-svr-case name X y w C kernel dtype gamma epsilon))
 
 (define (check-refused prefix thunk)
   (define e (raised thunk))
@@ -120,34 +129,28 @@
 (define law-penalties '(1/10 1 10))
 (define svr-epsilons '(0 1/10 1/2))
 
-(define (grid-cases data weights-of epsilons tag)
+(define ((svc-variant) name X y w C kernel dt)
+  (svm-case name X y w C kernel dt 'scale))
+
+(define ((svr-variant epsilon) name X y w C kernel dt)
+  (svr-case (format "~a epsilon ~a" name epsilon) X y kernel dt #:w w #:C C #:epsilon epsilon))
+
+(define (grid-cases data weights-of variants tag)
   (for*/list ([dt (in-list dtypes)]
               [kernel (in-list kernels)]
               [shape (in-list law-shapes)]
               [seed (in-list law-seeds)]
               [C (in-list law-penalties)]
-              [epsilon (in-list epsilons)])
+              [variant (in-list variants)])
     (match-define (list n d) shape)
     (define-values (X y) (data n d (+ seed (* 31 n))))
-    (svm-case (format "~a ~a ~a ~ax~a seed ~a C ~a~a"
-                      tag
-                      dt
-                      kernel
-                      n
-                      d
-                      seed
-                      C
-                      (if epsilon
-                          (format " epsilon ~a" epsilon)
-                          ""))
-              X
-              y
-              (weights-of seed n)
-              C
-              kernel
-              dt
-              'scale
-              epsilon)))
+    (variant (format "~a ~a ~a ~ax~a seed ~a C ~a" tag dt kernel n d seed C)
+             X
+             y
+             (weights-of seed n)
+             C
+             kernel
+             dt)))
 
 (define (unweighted _seed _n)
   #f)
@@ -164,47 +167,45 @@
     (if (even? i) 1.0 2.0)))
 
 (define (kkt-cases)
-  (grid-cases dyadic-blobs unweighted '(#f) "kkt"))
+  (grid-cases dyadic-blobs unweighted (list (svc-variant)) "kkt"))
 
 (define (weighted-cases)
-  (grid-cases dyadic-blobs drawn-weights '(#f) "weighted"))
+  (grid-cases dyadic-blobs drawn-weights (list (svc-variant)) "weighted"))
 
 (define (svr-kkt-cases)
-  (grid-cases dyadic-regression unweighted svr-epsilons "svr kkt"))
+  (grid-cases dyadic-regression unweighted (map svr-variant svr-epsilons) "svr kkt"))
 
 (define (svr-weighted-cases)
-  (grid-cases dyadic-regression drawn-weights '(1/10) "svr weighted"))
+  (grid-cases dyadic-regression drawn-weights (list (svr-variant 1/10)) "svr weighted"))
 
-(define (case-fit c #:tol [tol 1e-3] #:cache-size [cache-size 1024.0])
+(define fit-tol 1e-3)
+
+(define (case-fit c #:tol [tol fit-tol] #:cache-size [cache-size 1024.0])
   (match-define (struct* svm-case
-                         ([X rows] [y y]
-                                   [w w]
-                                   [C C]
-                                   [kernel kernel]
-                                   [dtype dt]
-                                   [gamma gamma]
-                                   [epsilon epsilon]))
+                         ([X rows] [y y] [w w] [C C] [kernel kernel] [dtype dt] [gamma gamma]))
     c)
   (define X (on-matrix rows dt))
   (define weights (on-vector (and w (map exact->inexact w)) dt))
-  (if epsilon
-      (svr-fit X
-               (on-vector (map exact->inexact y) dt)
-               #:sample-weight weights
-               #:kernel kernel
-               #:gamma gamma
-               #:C (exact->inexact C)
-               #:epsilon (exact->inexact epsilon)
-               #:tol tol
-               #:cache-size cache-size)
-      (svc-fit X
-               y
-               #:sample-weight weights
-               #:kernel kernel
-               #:gamma gamma
-               #:C (exact->inexact C)
-               #:tol tol
-               #:cache-size cache-size)))
+  (match c
+    [(? svr-case?)
+     (svr-fit X
+              (on-vector (map exact->inexact y) dt)
+              #:sample-weight weights
+              #:kernel kernel
+              #:gamma gamma
+              #:C (exact->inexact C)
+              #:epsilon (exact->inexact (svr-case-epsilon c))
+              #:tol tol
+              #:cache-size cache-size)]
+    [_
+     (svc-fit X
+              y
+              #:sample-weight weights
+              #:kernel kernel
+              #:gamma gamma
+              #:C (exact->inexact C)
+              #:tol tol
+              #:cache-size cache-size)]))
 
 (define (fitted-parts sv support dual b classes n-support n-iter kernel gamma degree coef0)
   (match-define (list coefficients) (device-matrix->list* dual))
@@ -245,9 +246,9 @@
                                     [gamma gamma]
                                     [degree degree]
                                     [coef0 coef0]))
-     (fitted-parts sv support dual b #f n-support n-iter kernel gamma degree coef0)]))
+     (fitted-parts sv support dual b #f (list n-support) n-iter kernel gamma degree coef0)]))
 
 (define (decisions r X)
-  (device-vector->list (if (svr-result? r)
-                           (svr-predict r X)
-                           (svc-decision-function r X))))
+  (device-vector->list (match r
+                         [(? svr-result?) (svr-predict r X)]
+                         [_ (svc-decision-function r X)])))

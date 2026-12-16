@@ -42,7 +42,7 @@
          [kernel (in-list kernels)]
          [cache (in-list '(1 100))])
     (test-case (format "~a ~a cache ~a" dt kernel cache)
-      (define c (svm-case (format "cache ~a" cache) rows labels #f 1 kernel dt 'scale #f))
+      (define c (svm-case (format "cache ~a" cache) rows labels #f 1 kernel dt 'scale))
       (check-kkt c
                  (result->svm-fit
                   (svc-fit (on-matrix rows dt) labels #:kernel kernel #:cache-size cache))))))

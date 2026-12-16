@@ -12,8 +12,8 @@
                   fresh-rows
                   kernels
                   result->svm-fit
-                  svm-case)
-         (only-in "private/svr-oracle.rkt" check-svr-kkt))
+                  svr-case)
+         (only-in "private/svm-oracle.rkt" check-kkt))
 
 (define-values (big-rows big-targets) (dyadic-regression 5000 10 9))
 
@@ -51,8 +51,8 @@
          [kernel (in-list kernels)]
          [cache (in-list '(1.0 100.0))])
     (test-case (format "~a ~a cache ~a" dt kernel cache)
-      (define c (svm-case (format "cache ~a" cache) rows targets #f 1 kernel dt 'scale 1/10))
-      (check-svr-kkt c (result->svm-fit (fit dt kernel #:cache-size cache))))))
+      (define c (svr-case (format "cache ~a" cache) rows targets kernel dt))
+      (check-kkt c (result->svm-fit (fit dt kernel #:cache-size cache))))))
 
 (test-gpu "predicting twice gives bit-identical results"
   (for* ([dt (in-list dtypes)]

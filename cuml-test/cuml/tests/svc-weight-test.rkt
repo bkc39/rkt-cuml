@@ -20,7 +20,7 @@
 (define probe (fresh-rows 200 4 1))
 
 (define (blob-case name dt kernel #:X [X rows] #:y [y labels] #:w [w #f] #:gamma [gamma 'scale])
-  (svm-case name X y w 1 kernel dt gamma #f))
+  (svm-case name X y w 1 kernel dt gamma))
 
 (define (base-gamma dt)
   (svc-result-gamma (case-fit (blob-case "base" dt 'rbf))))

@@ -14,8 +14,8 @@
          (only-in raft device-matrix dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" check-refused dyadic-blobs dyadic-regression)
-         (only-in "private/svm-oracle.rkt" narrow)
+         (only-in "private/svm-data.rkt" check-refused dyadic-blobs dyadic-regression fit-tol)
+         (only-in "private/svm-oracle.rkt" narrow narrowed)
          (only-in "private/svr-oracle.rkt" initial-gap span-epsilon))
 
 (define-values (rows targets) (dyadic-regression 40 3 17))
@@ -193,19 +193,17 @@
    (lambda () (svr-predict (struct-copy svr-result r64 [cache-size -1.0]) (on-matrix rows 'float64))))
   (check-equal? (dtype (svr-result-support-vectors r64)) 'float64))
 
-(define z-tol 1e-3)
-
 (define (check-z dt X ys ε #:weights [w #f] #:extremes [extremes ys])
-  (define gap (initial-gap dt (apply min extremes) (apply max extremes) ε))
+  (define gap (initial-gap dt extremes ε))
   (define fit
     (lambda ()
       (svr-fit (on-matrix X dt)
                (list->device-vector ys #:dtype dt)
                #:sample-weight (and w (list->device-vector w #:dtype dt))
                #:epsilon ε
-               #:tol z-tol
+               #:tol fit-tol
                #:gamma 1.0)))
-  (if (< gap (narrow dt z-tol))
+  (if (< gap (narrow dt fit-tol))
       (check-refused no-support fit)
       (check-true (positive? (svr-result-n-support (fit))))))
 
@@ -213,18 +211,18 @@
   (for* ([dt (in-list dtypes)]
          [seed (in-list '(1 2))])
     (define-values (X y) (dyadic-regression 60 3 seed))
-    (define ys (map (lambda (v) (narrow dt v)) y))
+    (define ys (narrowed dt y))
     (test-case (format "~a seed ~a" dt seed)
       (for ([k (in-range -4 5)])
-        (check-z dt X ys (span-epsilon dt ys z-tol k))))))
+        (check-z dt X ys (span-epsilon dt ys fit-tol k))))))
 
 (test-gpu "a span of exactly 2·epsilon + tol is fitted"
   (define tol (expt 2.0 -10))
   (for ([dt (in-list dtypes)])
     (define-values (X y) (dyadic-regression 60 3 1))
-    (define ys (map (lambda (v) (narrow dt v)) y))
+    (define ys (narrowed dt y))
     (define ε (/ (- (apply max ys) (apply min ys) tol) 2))
-    (check-equal? (initial-gap dt (apply min ys) (apply max ys) ε) tol)
+    (check-equal? (initial-gap dt ys ε) tol)
     (check-true (positive? (svr-result-n-support (svr-fit (on-matrix X dt)
                                                           (list->device-vector ys #:dtype dt)
                                                           #:epsilon ε
@@ -234,7 +232,7 @@
 (test-gpu "a zero-weight extreme row is left out of the span"
   (for ([dt (in-list dtypes)])
     (define-values (X y) (dyadic-regression 60 3 9))
-    (define ys (map (lambda (v) (narrow dt v)) y))
+    (define ys (narrowed dt y))
     (define top (argmax values ys))
     (define w
       (for/list ([v (in-list ys)])
@@ -244,12 +242,12 @@
                  [wi (in-list w)]
                  #:when (positive? wi))
         v))
-    (check-true (> (- top (apply max kept)) (* 3 z-tol)))
+    (check-true (> (- top (apply max kept)) (* 3 fit-tol)))
     (for ([k (in-list '(-1 0 1))])
-      (check-z dt X ys (span-epsilon dt kept z-tol k) #:weights w #:extremes kept))
+      (check-z dt X ys (span-epsilon dt kept fit-tol k) #:weights w #:extremes kept))
     (check-refused no-support
                    (lambda ()
                      (svr-fit (on-matrix X dt)
                               (list->device-vector ys #:dtype dt)
                               #:sample-weight (list->device-vector w #:dtype dt)
-                              #:epsilon (+ (/ (- (apply max kept) (apply min kept)) 2) z-tol))))))
+                              #:epsilon (+ (/ (- (apply max kept) (apply min kept)) 2) fit-tol))))))
