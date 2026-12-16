@@ -310,7 +310,8 @@ For SVMs (`svc.rkt`, `svr.rkt`; the full rules are `plans/layout.md`'s V0 and V1
   fl_T(C·wᵢ), a row whose fl_T(C·wᵢ) overflows, and one or three classes are refused,
   never fitted. The shared steps live in `svm_fit.hpp`.
 - *svr-targets.* y is a device-vector of X's dtype, finite, with
-  max|yᵢ| + ε ≤ `most_kernel_value<T>` (`require_targets`); ε is finite and
+  max|yᵢ| ≤ fl(`most_kernel_value<T>` − ε), the one bound the refusal and its
+  row search share (`require_targets`); ε is finite and
   at least 0 after narrowing; a fit whose first SMO gap
   (`svr_initial_gap<T>` over the rows of positive penalty) is below fl_T(tol)
   would have no support vectors and is refused before `svrFit`, exactly.

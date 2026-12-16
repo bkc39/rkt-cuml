@@ -3373,7 +3373,7 @@ Shim, before `svrFit` allocates:
    - **`sample-weight: no row has positive weight`** when Σ fl_T(C·wᵢ) = 0 (`penalty_total`);
    - V0's C·w overflow message.
 10. `require_finite("X")`, then the row-norm bound (V0).
-11. **`y: element i: |y| + epsilon can overflow T; rescale y`** when max|yᵢ| + ε > `most_kernel_value<T>` (U13, V1-f).
+11. **`y: element i: |y| + epsilon can overflow T; rescale y`** when max|yᵢ| > fl(`most_kernel_value<T>` − ε), the bound its row search uses (U13, V1-f).
 12. `'scale` zero variance and γ narrowing, the kernel bound, and `require_cache(cache, n)` (V0, unchanged).
 13. **No support vectors, decided exactly** (Q4): over the rows of positive penalty, if `svr_initial_gap<T>` < fl_T(tol), refuse with `y: the targets of positive weight span less than 2·epsilon + tol, so the fit has no support vectors; lower #:epsilon or #:tol`. This also refuses one row and a constant y (V1-c).
 
