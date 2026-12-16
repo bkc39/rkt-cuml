@@ -3,7 +3,7 @@
 (require racket/runtime-path
          (only-in rackunit check-false check-regexp-match check-true test-case)
          (only-in "../lint/private/modules.rkt" with-temporary-directory write-module)
-         (only-in "private/run-resyntax.rkt" run-resyntax))
+         (only-in "private/run-resyntax.rkt" run-resyntax with-environment))
 
 (define-runtime-path fake-resyntax "fixtures/fake-resyntax")
 
@@ -31,16 +31,12 @@
      (check-false (regexp-match? #rx"every file fully analysed" output)))))
 
 (test-case "RESYNTAX_ANALYZER_TIMEOUT sets the analyzer timeout"
-  (call-with-fixture
-   (lambda (file)
-     (define-values (ok? output)
-       (parameterize ([current-environment-variables
-                       (environment-variables-copy (current-environment-variables))])
-         (putenv "RESYNTAX_ANALYZER_TIMEOUT" "1")
-         (run-resyntax file)))
-     (check-true ok?)
-     (check-regexp-match #rx"analyzer timeout 1 ms" output)
-     (check-regexp-match #rx"warning: files not fully analysed: 1;" output))))
+  (call-with-fixture (lambda (file)
+                       (define-values (ok? output)
+                         (with-environment (["RESYNTAX_ANALYZER_TIMEOUT" "1"]) (run-resyntax file)))
+                       (check-true ok?)
+                       (check-regexp-match #rx"analyzer timeout 1 ms" output)
+                       (check-regexp-match #rx"warning: files not fully analysed: 1;" output))))
 
 (test-case "a run that analyses every file says so"
   (call-with-fixture (lambda (file)
@@ -56,13 +52,11 @@
                        (check-regexp-match #rx"whole number of milliseconds, not '30s'" output))))
 
 (define (run-faked file rc #:pad-lines [pad-lines 0])
-  (parameterize ([current-environment-variables
-                  (environment-variables-copy (current-environment-variables))])
-    (putenv "PATH" (format "~a:~a" (path->string fake-resyntax) (getenv "PATH")))
-    (putenv "FAKE_RESYNTAX_FILE" (path->string file))
-    (putenv "FAKE_RESYNTAX_RC" (number->string rc))
-    (putenv "FAKE_RESYNTAX_PAD_LINES" (number->string pad-lines))
-    (run-resyntax file)))
+  (with-environment (["PATH" (format "~a:~a" (path->string fake-resyntax) (getenv "PATH"))]
+                     ["FAKE_RESYNTAX_FILE" (path->string file)]
+                     ["FAKE_RESYNTAX_RC" (number->string rc)]
+                     ["FAKE_RESYNTAX_PAD_LINES" (number->string pad-lines)])
+                    (run-resyntax file)))
 
 (test-case "a file whose path has a space is listed whole, with every analyzer it missed"
   (with-temporary-directory

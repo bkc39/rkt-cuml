@@ -1,11 +1,21 @@
 #lang racket/base
 
-(require racket/runtime-path
-         (only-in racket/system system*))
+(require (for-syntax racket/base
+                     syntax/parse/pre)
+         racket/runtime-path
+         (only-in racket/system system*)
+         (only-in syntax/parse/define define-syntax-parse-rule))
 
-(provide run-resyntax)
+(provide run-resyntax
+         with-environment)
 
 (define-runtime-path resyntax-script "../resyntax.sh")
+
+(define-syntax-parse-rule (with-environment ([name:expr value:expr] ...) body:expr ...+)
+  (parameterize ([current-environment-variables
+                  (environment-variables-copy (current-environment-variables))])
+    (putenv name value) ...
+    body ...))
 
 (define (run-resyntax file . options)
   (define output (open-output-string))
