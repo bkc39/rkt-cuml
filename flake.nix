@@ -601,10 +601,7 @@
         export GLMNET_NATIVE_LIB_PATH=${glmnetNative}
       '';
 
-      # Resyntax expands the modules it reads, so the ci shell links raft and
-      # the cuml packages and compiles them. Expansion loads no native
-      # library: no shim is built or staged, and glmnet stages its bundled
-      # linux-cpu candidate.
+      # Expansion loads no native library, so no shim is built.
       provisionLinted = ''
         _linted_hash=$(cat ${lib.concatMapStringsSep " " (p: "${p}/info.rkt") cumlPackages} \
                        | sha256sum | cut -c1-16)
@@ -612,7 +609,7 @@
         if [ ! -f "$_linted_stamp" ]; then
           echo "Linking raft and the cuml packages into $PLTUSERHOME for Resyntax (no native libraries)"
           rm -f "$PLTUSERHOME"/.cuml-linked-* 2>/dev/null || true
-          if (
+          (
             set -e
             ${installThreading "--skip-installed"}
             ${installDocsDeps "--skip-installed"}
@@ -621,7 +618,9 @@
             ${installCuml "--skip-installed"}
             raco setup -j 4 --no-docs --pkgs raft-x86_64-linux raft datasets-core datasets-uci glmnet \
               ${cumlPackageNames}
-          ); then
+          )
+          _linted_rc=$?
+          if [ "$_linted_rc" = 0 ]; then
             touch "$_linted_stamp"
           else
             echo "cuml link FAILED; not stamped, so the next shell entry retries" >&2
