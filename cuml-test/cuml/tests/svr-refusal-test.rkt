@@ -10,13 +10,13 @@
                   svr-result-support-vectors)
          (only-in racket/list argmax first make-list)
          (only-in racket/match match match-define)
-         (only-in rackunit check-equal? check-pred check-true test-case)
+         (only-in rackunit check-equal? check-not-equal? check-pred check-true test-case)
          (only-in raft device-matrix dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
          (only-in "private/svm-data.rkt" check-refused dyadic-blobs dyadic-regression fit-tol)
          (only-in "private/svm-oracle.rkt" narrow narrowed)
-         (only-in "private/svr-oracle.rkt" initial-gap span-epsilon))
+         (only-in "private/svr-oracle.rkt" half-span initial-gap span-epsilon))
 
 (define-values (rows targets) (dyadic-regression 40 3 17))
 
@@ -25,7 +25,8 @@
     [(cons (cons _ rest) more) (cons (cons v rest) more)]))
 
 (define (with-target v)
-  (cons v (cdr targets)))
+  (match targets
+    [(cons _ more) (cons v more)]))
 
 (define no-support
   "svr-fit: y: the targets of positive weight span less than 2·epsilon + tol, so the fit has no support vectors; lower #:epsilon or #:tol")
@@ -193,8 +194,10 @@
    (lambda () (svr-predict (struct-copy svr-result r64 [cache-size -1.0]) (on-matrix rows 'float64))))
   (check-equal? (dtype (svr-result-support-vectors r64)) 'float64))
 
+(define (refused? dt extremes ε)
+  (< (initial-gap dt extremes ε) (narrow dt fit-tol)))
+
 (define (check-z dt X ys ε #:weights [w #f] #:extremes [extremes ys])
-  (define gap (initial-gap dt extremes ε))
   (define (fit)
     (svr-fit (on-matrix X dt)
              (list->device-vector ys #:dtype dt)
@@ -202,7 +205,7 @@
              #:epsilon ε
              #:tol fit-tol
              #:gamma 1.0))
-  (if (< gap (narrow dt fit-tol))
+  (if (refused? dt extremes ε)
       (check-refused no-support fit)
       (check-true (positive? (svr-result-n-support (fit))))))
 
@@ -215,12 +218,22 @@
       (for ([k (in-range -4 5)])
         (check-z dt X ys (span-epsilon dt ys fit-tol k))))))
 
+(test-gpu "the refusal is predicted from the float32 targets, not the doubles they came from"
+  (define-values (X y) (dyadic-regression 60 3 47))
+  (define doubles
+    (for/list ([v (in-list y)])
+      (+ v (/ 1.0 3))))
+  (define ys (narrowed 'float32 doubles))
+  (define ε (span-epsilon 'float32 doubles fit-tol 0))
+  (check-not-equal? (refused? 'float32 ys ε) (refused? 'float32 doubles ε))
+  (check-z 'float32 X ys ε))
+
 (test-gpu "a span of exactly 2·epsilon + tol is fitted"
   (define tol (expt 2.0 -10))
   (for ([dt (in-list dtypes)])
     (define-values (X y) (dyadic-regression 60 3 1))
     (define ys (narrowed dt y))
-    (define ε (/ (- (apply max ys) (apply min ys) tol) 2))
+    (define ε (half-span ys tol))
     (check-equal? (initial-gap dt ys ε) tol)
     (check-true (positive? (svr-result-n-support (svr-fit (on-matrix X dt)
                                                           (list->device-vector ys #:dtype dt)
@@ -249,4 +262,4 @@
                      (svr-fit (on-matrix X dt)
                               (list->device-vector ys #:dtype dt)
                               #:sample-weight (list->device-vector w #:dtype dt)
-                              #:epsilon (+ (/ (- (apply max kept) (apply min kept)) 2) fit-tol))))))
+                              #:epsilon (+ (half-span kept) fit-tol))))))
