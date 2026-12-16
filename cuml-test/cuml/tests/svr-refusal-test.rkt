@@ -195,14 +195,13 @@
 
 (define (check-z dt X ys ε #:weights [w #f] #:extremes [extremes ys])
   (define gap (initial-gap dt extremes ε))
-  (define fit
-    (lambda ()
-      (svr-fit (on-matrix X dt)
-               (list->device-vector ys #:dtype dt)
-               #:sample-weight (and w (list->device-vector w #:dtype dt))
-               #:epsilon ε
-               #:tol fit-tol
-               #:gamma 1.0)))
+  (define (fit)
+    (svr-fit (on-matrix X dt)
+             (list->device-vector ys #:dtype dt)
+             #:sample-weight (and w (list->device-vector w #:dtype dt))
+             #:epsilon ε
+             #:tol fit-tol
+             #:gamma 1.0))
   (if (< gap (narrow dt fit-tol))
       (check-refused no-support fit)
       (check-true (positive? (svr-result-n-support (fit))))))
