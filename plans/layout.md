@@ -3473,3 +3473,11 @@ ruled as recommended.
   haversine and Jensen–Shannon run S1–S3 on one 200-row case each (`rows-for`). TS runs every
   metric sklearn has, on the seed-1 referee cases with d < 64 at k = 7. Reason: the full grid
   exceeds 45 s per file.
+- **Haversine past π/2.** §0's 2⁻¹⁹ holds only where the neighbours lie within π/2, but the grid
+  covers the whole sphere and k = n. Beyond π/2 the oracle adds acos(1 − 2γ₁₆), the most an
+  absolute error of γ₁₆ in h can move 2·asin(√h) (largest at h = 1); measured errors there
+  reached 8× 2⁻¹⁹.
+- **Fixtures the metrics accept.** Cosine and correlation fixtures drop the rows those metrics
+  refuse (`usable`: zero rows; rows whose centred squared norm is below 8(d + 2)u of their squared
+  norm), and S skips correlation on the offset-1000 data, where every row is refused. S5 skips
+  inner-product, which ranks a row's duplicate behind any row with a larger inner product.
