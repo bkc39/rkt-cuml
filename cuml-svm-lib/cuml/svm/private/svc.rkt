@@ -11,15 +11,18 @@
                   label-codes/who
                   label-kind?
                   list-kind?
-                  weight-view/who
-                  y-kind/who
-                  y-rows/who)
+                  y-kind/who)
          (only-in cuml/core/private/logic-error logic-error)
          (only-in racket/match match match* match-define struct*)
-         (only-in raft current-device-resources dtype shape)
+         (only-in raft current-device-resources)
          (only-in raft/unsafe deposit->list)
-         (only-in "apply.rkt" checked-columns/who decision-values/who float-matrix/who svm-kernel-fit)
-         (only-in "kernel.rkt" svm-kernel svm-settings/who svm-solver)
+         (only-in "apply.rkt"
+                  checked-columns/who
+                  decision-values/who
+                  fit-settings/who
+                  float-matrix/who
+                  svm-kernel-fit)
+         (only-in "kernel.rkt" svm-kernel svm-solver)
          (only-in "native.rkt" cuml-svm-svc-fit-job svm-label-jobs))
 
 (provide (struct-out svc-result)
@@ -87,15 +90,10 @@
                      #:resources [resources (current-device-resources)])
   (float-matrix/who who X)
   (define kind (y-kind/who who y))
-  (define params (bound-params svc-params))
-  (define-values (kernel-settings solver-settings) (svm-settings/who who params (dtype X)))
+  (define-values (kernel-settings solver-settings w)
+    (fit-settings/who who X y (bound-params svc-params) sample-weight))
   (match-define (svm-kernel code degree₀ mode gamma₀ coef0₀ cache) kernel-settings)
   (match-define (svm-solver C₀ tol₀ _ max-iter₀ nochange) solver-settings)
-  (define w (weight-view/who who sample-weight))
-  (match-define (list rows _) (shape X))
-  (when (zero? rows)
-    (logic-error "~a: X: expected at least 1 row, got 0" who))
-  (y-rows/who who rows y)
   (define-values (classes codes)
     (class-codes/who who svm-label-jobs kind y (two-classes who) resources))
   (define out (deposit-for/who who resources))

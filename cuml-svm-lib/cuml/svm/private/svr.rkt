@@ -3,13 +3,17 @@
 (require (only-in cuml/core/private/define-who define/who)
          (only-in cuml/core/private/deposit deposit-for/who)
          (only-in cuml/core/private/hyperparameters bound-params define-hyperparameters)
-         (only-in cuml/core/private/labels weight-view/who y-rows/who)
          (only-in cuml/core/private/logic-error logic-error)
          (only-in racket/match match-define struct*)
-         (only-in raft current-device-resources device-vector? dtype shape)
+         (only-in raft current-device-resources device-vector? dtype)
          (only-in raft/unsafe deposit->list)
-         (only-in "apply.rkt" checked-columns/who decision-values/who float-matrix/who svm-kernel-fit)
-         (only-in "kernel.rkt" svm-kernel svm-settings/who svm-solver)
+         (only-in "apply.rkt"
+                  checked-columns/who
+                  decision-values/who
+                  fit-settings/who
+                  float-matrix/who
+                  svm-kernel-fit)
+         (only-in "kernel.rkt" svm-kernel svm-solver)
          (only-in "native.rkt" cuml-svm-svr-fit-job))
 
 (provide (struct-out svr-result)
@@ -43,7 +47,7 @@
   [max-iter #f]
   [nochange-steps 1000])
 
-(define (targets who X y)
+(define/who (y-targets who X y)
   (unless (device-vector? y)
     (logic-error "~a: y: expected a device-vector, got ~e" who y))
   (unless (eq? (dtype y) (dtype X))
@@ -56,16 +60,11 @@
                      #:hyperparameters svr-params
                      #:resources [resources (current-device-resources)])
   (float-matrix/who who X)
-  (targets who X y)
-  (define params (bound-params svr-params))
-  (define-values (kernel-settings solver-settings) (svm-settings/who who params (dtype X)))
+  (y-targets/who who X y)
+  (define-values (kernel-settings solver-settings w)
+    (fit-settings/who who X y (bound-params svr-params) sample-weight))
   (match-define (svm-kernel code degree₀ mode gamma₀ coef0₀ cache) kernel-settings)
   (match-define (svm-solver C₀ tol₀ epsilon₀ max-iter₀ nochange) solver-settings)
-  (define w (weight-view/who who sample-weight))
-  (match-define (list rows _) (shape X))
-  (when (zero? rows)
-    (logic-error "~a: X: expected at least 1 row, got 0" who))
-  (y-rows/who who rows y)
   (define out (deposit-for/who who resources))
   (define-values (resolved n-iter n-support)
     (cuml-svm-svr-fit-job who
