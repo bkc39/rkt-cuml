@@ -61,7 +61,7 @@
     ("p: expected a real at least 1, or +inf.0, got +nan.0" (#:p . +nan.0))
     ("p: expected a real at least 1, or +inf.0, got 0.5" (#:p . 0.5))
     ("p: expected a real at least 1, or +inf.0, got 0.5" (#:p . 0.5) (#:metric . cosine))
-    ("p: 1e39 overflows float32" (#:p . 1e39))
+    ("p: 1e+39 overflows float32" (#:p . 1e39))
     ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
      (#:n-neighbors . 0)
      (#:metric . l2))))

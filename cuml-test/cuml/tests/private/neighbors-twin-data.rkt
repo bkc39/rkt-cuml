@@ -9,7 +9,7 @@
          (only-in json json-null)
          (only-in racket/list take)
          (only-in racket/match match-define)
-         (only-in racket/runtime-path define-runtime-path)
+         racket/runtime-path
          (only-in racket/string string-replace)
          (only-in rackunit check-equal? check-true test-case)
          (only-in raft device-matrix->list* list*->device-matrix)

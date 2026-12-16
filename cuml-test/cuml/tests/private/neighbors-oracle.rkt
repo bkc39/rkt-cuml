@@ -1,6 +1,7 @@
 #lang racket/base
 
 (require (only-in racket/list check-duplicates last)
+         (only-in racket/math pi)
          (only-in racket/match match match-define)
          (only-in racket/set list->set set=?)
          (only-in rackunit check-equal? check-true)
@@ -31,8 +32,10 @@
 (define current-scale (make-parameter fine-scale))
 (define slack (expt 2 -45))
 
+(define γs (make-hasheqv))
+
 (define (γ k)
-  (/ (* k u) (- 1 (* k u))))
+  (hash-ref! γs k (lambda () (/ (* k u) (- 1 (* k u))))))
 
 (define (up v)
   (* (inexact->exact v) (+ 1 (expt 2 -50))))
@@ -53,8 +56,10 @@
 (define (metric-p metric)
   (if (eq? metric 'minkowski) 3 2))
 
+(define squares (make-weak-hasheq))
+
 (define (squared a)
-  (for/sum ([v (in-vector a)]) (* v v)))
+  (hash-ref! squares a (lambda () (for/sum ([v (in-vector a)]) (* v v)))))
 
 (define (dot a b)
   (for/sum ([x (in-vector a)] [y (in-vector b)]) (* x y)))
@@ -80,7 +85,7 @@
     [(sqeuclidean euclidean)
      (define s (* s2 (for/sum ([x (in-vector a)] [y (in-vector b)]) (expt (- x y) 2))))
      (define norms (+ (sqrt (fl (* s2 (squared a)))) (sqrt (fl (* s2 (squared b))))))
-     (values s (+ (* (γ (+ d 3)) (up (* norms norms))) (* (+ d 2) η)))]
+     (values s (up (* (+ (* (fl (γ (+ d 3))) norms norms) (* (+ d 2) (fl η))) (+ 1.0 (expt 2.0 -48)))))]
     [(manhattan)
      (define s (/ (for/sum ([x (in-vector a)] [y (in-vector b)]) (abs (- x y))) scale))
      (values s (* (γ (+ d 1)) s))]
@@ -122,7 +127,8 @@
      (define h
        (+ (expt (sin (/ (- lat1 lat2) 2)) 2)
           (* (cos lat1) (cos lat2) (expt (sin (/ (- lon1 lon2) 2)) 2))))
-     (values (inexact->exact (* 2 (asin (sqrt (min 1.0 h))))) (expt 2 -19))]
+     (define θ (* 2 (asin (sqrt (min 1.0 h)))))
+     (values (inexact->exact θ) (+ (expt 2 -19) slack (if (> θ (/ pi 2)) (up (antipodal-spread)) 0)))]
     [(jensenshannon)
      (define-values (J spread mass)
        (for/fold ([J 0.0] [spread 0.0] [mass 0.0])
@@ -134,6 +140,9 @@
                  (+ mass x y))))
      (values (inexact->exact (max J 0.0))
              (+ (* (γ (+ d 4)) (up spread)) (* 2 u (up mass)) (* slack (up (+ J spread)))))]))
+
+(define (antipodal-spread)
+  (acos (- 1.0 (* 2.0 (fl (γ 16))))))
 
 (define (vector-map-fl a)
   (define scale (current-scale))

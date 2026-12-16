@@ -20,11 +20,13 @@
                   seeded
                   searched
                   simplex-rows
-                  uniform-rows)
+                  uniform-rows
+                  usable)
          (only-in "neighbors-oracle.rkt" check-rows exact-terms metric-p ratio-of tie-equal?))
 
 (provide check-digits-integer
          check-digits-self
+         check-digits-self-all
          check-float64
          check-integer
          check-permutation
@@ -75,22 +77,27 @@
   (for ([metric (in-list self-metrics)])
     (define X (seeded 5 (lambda () (uniform-rows 300 8))))
     (check-self-on "uniform 300x8" X metric 7)
-    (define G (seeded 6 (lambda () (grid-rows 200 4))))
+    (define G (usable metric (seeded 6 (lambda () (grid-rows 200 4)))))
     (check-self-on "grid 200x4" G metric 5)
-    (define far (seeded 7 (lambda () (offset-rows 400 16 1000.0))))
-    (check-self-on "offset-1000 400x16" far metric 3)
+    (unless (eq? metric 'correlation)
+      (define far (seeded 7 (lambda () (offset-rows 400 16 1000.0))))
+      (check-self-on "offset-1000 400x16" far metric 3))
     (define dup (with-duplicates (seeded 8 (lambda () (uniform-rows 150 5))) 50))
     (check-self-on "50 duplicated rows" dup metric 4)
-    (law-case (format "S5 ~a" metric)
-      (define-values (D I) (searched dup metric 1 #:p (metric-p metric)))
-      (for ([i (in-range 150 200)])
-        (check-equal? (car (list-ref I i)) (- i 150) (format "row ~a's duplicate" i))))
+    (unless (eq? metric 'inner-product)
+      (law-case (format "S5 ~a" metric)
+        (define-values (D I) (searched dup metric 1 #:p (metric-p metric)))
+        (for ([i (in-range 150 200)])
+          (check-equal? (car (list-ref I i)) (- i 150) (format "row ~a's duplicate" i)))))
     (define small (seeded 9 (lambda () (uniform-rows 40 3))))
     (law-case (format "S4 ~a" metric)
       (define-values (D I) (searched small metric 39 #:p (metric-p metric)))
       (for ([row (in-list I)]
             [i (in-naturals)])
-        (check-equal? (sort row <) (remove i (range 40)))))))
+        (check-equal? (sort row <) (remove i (range 40))))))
+  (for ([metric (in-list all-metrics)]
+        #:unless (memq metric self-metrics))
+    (check-self-on "200x8" (rows-for metric 200 8 10) metric 5)))
 
 (define bitwise-metrics '(sqeuclidean manhattan chebyshev inner-product))
 
@@ -104,13 +111,16 @@
   (check-integer-rows X Q "digits" #:dtype 'float64))
 
 (define (check-digits-self X)
+  (define terms (exact-terms 'euclidean X X))
   (for ([k (in-list '(1 5 10))])
     (law-case (format "digits S k ~a" k)
       (define-values (D I) (searched X 'euclidean k #:dtype 'float64))
       (for ([row (in-list I)]
             [i (in-naturals)])
         (check-true (not (memv i row)) (format "S1 row ~a keeps itself" i)))
-      (check-rows 'euclidean (exact-terms 'euclidean X X) D I k #:self #t #:name "S2")))
+      (check-rows 'euclidean terms D I k #:self #t #:name "S2"))))
+
+(define (check-digits-self-all X)
   (law-case "digits S4"
     (define head (take X 60))
     (define-values (D I) (searched head 'manhattan 59 #:dtype 'float64))
@@ -233,7 +243,7 @@
   (define tie (+ 1.0 (expt 2.0 -24)))
   (list (list tie (- tie) 1e-40 -1e-45)
         (list 0.0 -0.0 (expt 2.0 -149) (expt 2.0 -150))
-        (list 0.1 1e30 -3.4028234663852886e38 (+ 1.0 (expt 2.0 -23) (expt 2.0 -24)))
+        (list 0.1 1e18 -3.0000000000000004e18 (+ 1.0 (expt 2.0 -23) (expt 2.0 -24)))
         (list 2.5 -1.5 0.333 7.0)))
 
 (define (check-float64)

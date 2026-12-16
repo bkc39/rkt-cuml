@@ -2,6 +2,7 @@
 
 (require (only-in cuml/neighbors nearest-neighbors-fit nearest-neighbors-kneighbors)
          (only-in math/flonum flsingle)
+         (only-in racket/list take)
          (only-in racket/math pi)
          (only-in raft device-matrix->list* list*->device-matrix))
 
@@ -23,7 +24,8 @@
          searched
          seeded
          simplex-rows
-         uniform-rows)
+         uniform-rows
+         usable)
 
 (struct ncase (name n m d kind seed) #:transparent)
 
@@ -141,8 +143,24 @@
               (case metric
                 [(haversine) (haversine-rows (+ n m))]
                 [(jensenshannon) (simplex-rows (+ n m) d)]
+                [(cosine correlation)
+                 (take (usable metric (kind-rows kind (* 2 (+ n m)) d)) (+ n m))]
                 [else (kind-rows kind (+ n m) d)]))
             (values (take all n) (list-tail all n)))))
+
+(define (usable metric rows)
+  (if (memq metric '(cosine correlation))
+      (filter (lambda (row) (defined-under? metric row)) rows)
+      rows))
+
+(define (defined-under? metric row)
+  (define exact (map inexact->exact row))
+  (define squared (for/sum ([v (in-list exact)]) (* v v)))
+  (define mean (/ (apply + exact) (length exact)))
+  (define centred (for/sum ([v (in-list exact)]) (expt (- v mean) 2)))
+  (if (eq? metric 'cosine)
+      (positive? squared)
+      (and (positive? centred) (>= centred (* 8 (+ (length row) 2) (expt 2 -24) squared)))))
 
 (define (search X metric k #:p [p 2] #:query [Q #f] #:dtype [dt 'float32])
   (define r (nearest-neighbors-fit (list*->device-matrix X #:dtype dt) #:metric metric #:p p))
