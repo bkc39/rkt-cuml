@@ -5,10 +5,5 @@
 
 (test-gpu-part "decisions on kernel rows lie within the exact referee's bound"
                #:part 1
-               #:of 2
-               (check-referee (append (precomputed-cases) (svr-precomputed-cases)) '(precomputed)))
-
-(test-gpu-part "decisions on kernel rows lie within the exact referee's bound"
-               #:part 2
-               #:of 2
+               #:of 4
                (check-referee (append (precomputed-cases) (svr-precomputed-cases)) '(precomputed)))
