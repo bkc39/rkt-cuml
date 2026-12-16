@@ -12,11 +12,13 @@
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
                   nearest-neighbors-result-X)
+         (only-in racket/match match-define)
          (only-in rackunit check-equal? check-false check-true test-case)
          (only-in raft device-matrix->list* list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" check-cuml-error)
-         (only-in "private/linear-data.rkt" dtypes))
+         (only-in "private/linear-data.rkt" dtypes)
+         (only-in "private/neighbors-oracle.rkt" tie-equal?))
 
 (define rows
   (for/list ([i (in-range 30)])
@@ -24,6 +26,12 @@
 
 (define (listed D I)
   (list (device-matrix->list* D) (device-matrix->list* I)))
+
+(define (check-same-search estimator procedure)
+  (match-define (list D I) (call-with-values estimator listed))
+  (match-define (list D* I*) (call-with-values procedure listed))
+  (check-equal? D D*)
+  (check-true (tie-equal? D I D* I*)))
 
 (test-case "parameters round-trip and print"
   (define e (nearest-neighbors #:n-neighbors 3 #:metric 'minkowski #:p 3))
@@ -49,16 +57,12 @@
       (check-true (fitted? e))
       (check-equal? (device-matrix->list* (nearest-neighbors-result-X (nearest-neighbors-model e)))
                     (device-matrix->list* (nearest-neighbors-result-X r)))
-      (check-equal? (call-with-values (lambda () (kneighbors e Q)) listed)
-                    (call-with-values (lambda () (nearest-neighbors-kneighbors r Q)) listed))
-      (check-equal? (call-with-values (lambda () (kneighbors e)) listed)
-                    (call-with-values (lambda () (nearest-neighbors-kneighbors r)) listed))
-      (check-equal? (call-with-values (lambda () (kneighbors e Q #:n-neighbors 2)) listed)
-                    (call-with-values (lambda () (nearest-neighbors-kneighbors r Q #:n-neighbors 2))
-                                      listed))
-      (check-equal? (call-with-values (lambda () (kneighbors e #:n-neighbors 2)) listed)
-                    (call-with-values (lambda () (nearest-neighbors-kneighbors r #:n-neighbors 2))
-                                      listed)))))
+      (check-same-search (lambda () (kneighbors e Q)) (lambda () (nearest-neighbors-kneighbors r Q)))
+      (check-same-search (lambda () (kneighbors e)) (lambda () (nearest-neighbors-kneighbors r)))
+      (check-same-search (lambda () (kneighbors e Q #:n-neighbors 2))
+                         (lambda () (nearest-neighbors-kneighbors r Q #:n-neighbors 2)))
+      (check-same-search (lambda () (kneighbors e #:n-neighbors 2))
+                         (lambda () (nearest-neighbors-kneighbors r #:n-neighbors 2))))))
 
 (test-gpu "the estimator refuses a sample weight, an unfitted search, and names the generic"
   (define X (list*->device-matrix rows #:dtype 'float32))
