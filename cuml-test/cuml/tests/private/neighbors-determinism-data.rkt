@@ -29,11 +29,10 @@
 
 (define (run-configs)
   (for/list ([c (in-list configs)])
-    (match c
-      [(list kind metric k)
-       (define-values (X Q) (rows-of kind))
-       (define-values (D I) (searched X metric k #:query Q))
-       (list D I)])))
+    (match-define (list kind metric k) c)
+    (define-values (X Q) (rows-of kind))
+    (define-values (D I) (searched X metric k #:query Q))
+    (list D I)))
 
 (define program
   '(module program racket/base

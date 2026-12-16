@@ -3,6 +3,7 @@
 (require (only-in cuml/neighbors nearest-neighbors-fit nearest-neighbors-kneighbors)
          (only-in math/flonum flsingle)
          (only-in racket/list take)
+         (only-in racket/match match-define)
          (only-in racket/math pi)
          (only-in raft device-matrix->list* list*->device-matrix))
 
@@ -135,8 +136,7 @@
     [(grid) (grid-rows n d)]))
 
 (define (case-rows c metric)
-  (define-values (n m d kind seed)
-    (values (ncase-n c) (ncase-m c) (ncase-d c) (ncase-kind c) (ncase-seed c)))
+  (match-define (ncase _ n m d kind seed) c)
   (seeded (+ (* 1000 seed) (length (memq kind kinds)) (* 7 d))
           (lambda ()
             (define all

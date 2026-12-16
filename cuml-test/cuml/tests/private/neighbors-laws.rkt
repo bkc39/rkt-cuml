@@ -176,7 +176,8 @@
   (for* ([d (in-list '(3 16 64))]
          [metric (in-list all-metrics)])
     (define rows (rows-for metric 120 (if (eq? metric 'haversine) 2 d) (+ d 31)))
-    (define-values (X Y) (values (take rows 80) (list-tail rows 80)))
+    (define X (take rows 80))
+    (define Y (list-tail rows 80))
     (law-case (format "Y ~a d ~a" metric d)
       (define forward (full-matrix X Y metric))
       (define backward (transposed (full-matrix Y X metric)))
@@ -209,8 +210,10 @@
 (define (check-translation)
   (for ([d (in-list '(3 16 64))])
     (define rows (seeded (+ 50 d) (lambda () (dyadic-rows 150 d))))
-    (define-values (X Q) (values (take rows 120) (list-tail rows 120)))
-    (define-values (X+ Q+) (values (shifted X 1024.0) (shifted Q 1024.0)))
+    (define X (take rows 120))
+    (define Q (list-tail rows 120))
+    (define X+ (shifted X 1024.0))
+    (define Q+ (shifted Q 1024.0))
     (for ([metric (in-list '(manhattan chebyshev minkowski))])
       (law-case (format "T ~a d ~a" metric d)
         (check-equal? (full-matrix X+ Q+ metric) (full-matrix X Q metric))))
@@ -236,7 +239,8 @@
   (for* ([d (in-list '(3 16 64))]
          [metric (in-list all-metrics)])
     (define rows (rows-for metric 220 (if (eq? metric 'haversine) 2 d) (+ d 77)))
-    (define-values (X Q) (values (take rows 200) (list-tail rows 200)))
+    (define X (take rows 200))
+    (define Q (list-tail rows 200))
     (define π (seeded d (lambda () (shuffle (range 200)))))
     (define X*
       (for/list ([j (in-list π)])

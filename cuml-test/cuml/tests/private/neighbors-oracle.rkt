@@ -264,12 +264,13 @@
             [I (in-list Is)]
             [D* (in-list Ds*)]
             [I* (in-list Is*)])
-    (and (equal? D D*)
-         (let ([last-d (last D)])
-           (define (below row distances)
-             (for/list ([j (in-list row)]
-                        [d (in-list distances)]
-                        #:unless (= d last-d))
-               j))
-           (and (set=? (list->set (below I D)) (list->set (below I* D*)))
-                (= (length I) (length I*)))))))
+    (cond
+      [(equal? D D*)
+       (define last-d (last D))
+       (define (below row distances)
+         (for/list ([j (in-list row)]
+                    [d (in-list distances)]
+                    #:unless (= d last-d))
+           j))
+       (and (set=? (list->set (below I D)) (list->set (below I* D*))) (= (length I) (length I*)))]
+      [else #f])))
