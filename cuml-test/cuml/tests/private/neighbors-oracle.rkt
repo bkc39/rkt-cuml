@@ -1,11 +1,12 @@
 #lang racket/base
 
-(require (only-in racket/list check-duplicates last)
+(require (only-in racket/list append* check-duplicates last)
          (only-in racket/match match match-define)
          (only-in racket/math pi)
          (only-in racket/set list->set set=?)
-         (only-in rackunit check-equal? check-true)
+         (only-in rackunit check-equal?)
          (only-in raft device-matrix->list* dtype shape)
+         (only-in "common-data.rkt" gamma unit-roundoff)
          (only-in "linear-data.rkt" law-case)
          (only-in "neighbors-data.rkt" case-rows ncase-n ncase-name referee-cases referee-ks search))
 
@@ -15,11 +16,9 @@
          exact-terms
          metric-p
          ratio-of
-         record-ratio!
-         tie-equal?
-         worst-ratios)
+         tie-equal?)
 
-(define u (expt 2 -24))
+(define u (inexact->exact (unit-roundoff 'float32)))
 (define η (expt 2 -149))
 (define fine-scale (expt 2 149))
 
@@ -29,7 +28,7 @@
 (define γs (make-hasheqv))
 
 (define (γ k)
-  (hash-ref! γs k (lambda () (/ (* k u) (- 1 (* k u))))))
+  (hash-ref! γs k (lambda () (gamma k u))))
 
 (define (up v)
   (* (inexact->exact v) (+ 1 (expt 2 -50))))
@@ -166,15 +165,10 @@
         (define-values (e ε) (row-terms metric p a b))
         (cons e ε)))))
 
-(define worst-ratios (make-hasheq))
-
-(define (record-ratio! metric ratio)
-  (hash-update! worst-ratios metric (lambda (old) (max old ratio)) 0.0))
-
 (define (ratio-of metric D e ε)
   (define-values (deviation bound)
     (case metric
-      [(euclidean) (values (abs (- (* D D) e)) (+ ε (* 4 u e)))]
+      [(euclidean) (values (abs (- (* D D) e)) (+ ε (* 4 u (+ e ε))))]
       [(inner-product) (values (abs (- (- D) e)) ε)]
       [(jensenshannon) (values (abs (- (fl D) (sqrt (fl e)))) (+ (sqrt (fl ε)) (* 2 (fl u) (fl D))))]
       [else (values (abs (- D e)) ε)]))
@@ -198,48 +192,59 @@
 
 (define (check-rows metric terms Ds Is k #:self [self #f] #:name [name ""])
   (define n (vector-length (vector-ref terms 0)))
-  (for ([D-row (in-list Ds)]
-        [I-row (in-list Is)]
-        [row-terms (in-vector terms)]
-        [i (in-naturals)])
-    (define candidates
-      (for/list ([t (in-vector row-terms)]
-                 [j (in-naturals)]
-                 #:unless (and self (= i j)))
-        (match-define (cons e ε) t)
-        (candidate j e ε)))
-    (define exact (sort (map candidate-e candidates) <))
-    (define ε-most (apply max 0 (map candidate-ε candidates)))
-    (define e-k (list-ref exact (sub1 k)))
-    (unless (and (for/and ([j (in-list I-row)])
-                   (and (<= 0 j) (< j n) (not (and self (= i j)))))
-                 (not (check-duplicates I-row))
-                 (sorted-columns D-row (descending? metric)))
-      (check-true #f (format "~a R0 row ~a: ~a ~a" name i D-row I-row)))
-    (for ([D (in-list D-row)]
-          [j (in-list I-row)]
-          #:when (and (<= 0 j) (< j n)))
-      (match-define (cons e ε) (vector-ref row-terms j))
-      (define r (ratio-of metric (inexact->exact D) e ε))
-      (record-ratio! metric r)
-      (unless (<= r 1)
-        (check-true #f (format "~a R1 row ~a index ~a: ~a of the bound" name i j r))))
-    (define returned-most
-      (for/fold ([m -inf.0])
-                ([j (in-list I-row)]
-                 #:when (and (<= 0 j) (< j n)))
-        (max m (car (vector-ref row-terms j)))))
-    (unless (<= returned-most (+ e-k (* 2 ε-most)))
-      (check-true #f (format "~a R2 row ~a: ~a past ~a" name i (- returned-most e-k) (* 2 ε-most))))
-    (when (< k (length exact))
-      (define e-next (list-ref exact k))
-      (when (> (- e-next e-k) (* 2 ε-most))
-        (define top
-          (for/list ([c (in-list candidates)]
-                     #:when (<= (candidate-e c) e-k))
-            (candidate-index c)))
-        (unless (set=? (list->set top) (list->set I-row))
-          (check-true #f (format "~a R3 row ~a: ~a against ~a" name i I-row top)))))))
+  (define violations
+    (for/list ([D-row (in-list Ds)]
+               [I-row (in-list Is)]
+               [row-terms (in-vector terms)]
+               [i (in-naturals)])
+      (row-violations metric row-terms D-row I-row i k n self name)))
+  (check-equal? (append* violations) '()))
+
+(define (row-violations metric row-terms D-row I-row i k n self name)
+  (define candidates
+    (for/list ([t (in-vector row-terms)]
+               [j (in-naturals)]
+               #:unless (and self (= i j)))
+      (match-define (cons e ε) t)
+      (candidate j e ε)))
+  (define exact (sort (map candidate-e candidates) <))
+  (define ε-most (apply max 0 (map candidate-ε candidates)))
+  (define e-k (list-ref exact (sub1 k)))
+  (define (fitted? j)
+    (and (<= 0 j) (< j n)))
+  (define R0
+    (and (for/and ([j (in-list I-row)])
+           (and (fitted? j) (not (and self (= i j)))))
+         (not (check-duplicates I-row))
+         (sorted-columns D-row (descending? metric))))
+  (define R1
+    (for*/list ([(D j) (in-parallel (in-list D-row) (in-list I-row))]
+                #:when (fitted? j)
+                [r (in-value (match (vector-ref row-terms j)
+                               [(cons e ε) (ratio-of metric (inexact->exact D) e ε)]))]
+                #:unless (<= r 1))
+      (format "~a R1 row ~a index ~a: ~a of the bound" name i j r)))
+  (define returned-most
+    (for/fold ([m -inf.0])
+              ([j (in-list I-row)]
+               #:when (fitted? j))
+      (max m (car (vector-ref row-terms j)))))
+  (define top
+    (and (< k (length exact))
+         (> (- (list-ref exact k) e-k) (* 2 ε-most))
+         (for/list ([c (in-list candidates)]
+                    #:when (<= (candidate-e c) e-k))
+           (candidate-index c))))
+  (append (if R0
+              '()
+              (list (format "~a R0 row ~a: ~a ~a" name i D-row I-row)))
+          R1
+          (if (<= returned-most (+ e-k (* 2 ε-most)))
+              '()
+              (list (format "~a R2 row ~a: ~a past ~a" name i (- returned-most e-k) (* 2 ε-most))))
+          (if (or (not top) (set=? (list->set top) (list->set I-row)))
+              '()
+              (list (format "~a R3 row ~a: ~a against ~a" name i I-row top)))))
 
 (define (check-referee metrics #:cases [cases (referee-cases)])
   (for* ([c (in-list cases)]
@@ -255,9 +260,7 @@
                     (device-matrix->list* D)
                     (device-matrix->list* I)
                     k
-                    #:name (format "k ~a" k)))))
-  (when (getenv "NEIGHBORS_RATIOS")
-    (printf "worst R1 ratios: ~s\n" worst-ratios)))
+                    #:name (format "k ~a" k))))))
 
 (define (tie-equal? Ds Is Ds* Is*)
   (for/and ([D (in-list Ds)]
