@@ -472,17 +472,23 @@ timeout is `--analyzer-timeout MS` or `RESYNTAX_ANALYZER_TIMEOUT`, 120000 by
 default; `--file F` (repeatable) analyses files instead of a diff. Every file
 an analyzer timed out or failed on is listed as a warning (an Actions
 `::warning`), and the run still passes: the rules that need that analyzer did
-not run there, so raise the timeout to cover it. A file Resyntax skips
-after an error (a `skipping <file>` line with nothing after the path, then
-` encountered an error during initial analysis` or `… macro expansion` and the
-error: no rule ran on it) fails the run, named with the error; a `skipping <file> because …`
-warning, as for a `#lang info` file, does not. `scripts/resyntax-skip-test.rkt`
-pins both, and `plans/upstream-bugs.md` (Tooling) has the known trigger.
-Resyntax expands what it reads, so CI's lane runs in the `.#ci` shell, which
+not run there, so raise the timeout to cover it.
+
+A file Resyntax skips after an error fails the run, named with the error: no
+rule ran on it. Resyntax marks such a skip as a `skipping <file>` line with
+nothing after the path, then ` encountered an error during initial analysis`
+or `… macro expansion`. A `skipping <file> because …` warning, as for a
+`#lang info` file, passes. `scripts/resyntax-skip-test.rkt` pins both;
+`plans/upstream-bugs.md` (Tooling) has the known trigger.
+
+Resyntax expands what it reads, so CI's lane runs in the `.#ci` shell. It
 links raft and the cuml packages and compiles them without docs or a cuML or
-raft shim (`provisionLinted` in `flake.nix`); the skip test
-checks that a module requiring `cuml` and `raft` is analysed there. Resyntax's
-`identifier-usage-analyzer` is quadratic (#128), so the library modules with
+raft shim (`provisionLinted` in `flake.nix`); the skip test checks that a
+module requiring `cuml` and `raft` is analysed there. Each shell's provisioning step
+stamps the home only when every command in it succeeded, and in CI a failed
+step exits the shell; `checks.provision-linted-stamp` pins both.
+
+Resyntax's `identifier-usage-analyzer` is quadratic (#128), so the library modules with
 large macro expansions, such as `estimator-support.rkt`, can take minutes.
 Its times on a loaded host (#128), the first four past the 120 s default, so skipped and listed: `pca.rkt` 522 s, `tsvd.rkt` 417 s,
 `standard-scaler.rkt` 341 s, `glmnet-data.rkt` 180 s, `resyntax-timeout-test.rkt` 62 s.
