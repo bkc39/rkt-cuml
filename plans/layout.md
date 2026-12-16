@@ -3301,7 +3301,7 @@ ruled as recommended.
 
 | metric | ε for one pair (in selection space) | worst ratio measured |
 |---|---|---|
-| sqeuclidean, euclidean (on s = ‖x−y‖²) | γ_{d+3}(‖x‖+‖y‖)² + (d+2)η; euclidean value law \|D̂² − s\| ≤ ε + 4u·s | 0.30 |
+| sqeuclidean, euclidean (on s = ‖x−y‖²) | γ_{d+3}(‖x‖+‖y‖)² + (d+2)η; euclidean value law \|D̂² − s\| ≤ ε + 4u(s + ε) | 0.30 |
 | manhattan | γ_{d+1}·s₁ | 0.35 |
 | chebyshev | u·s∞ | 0.50 |
 | minkowski, p ≥ 1 | γ_{d+4}·s_p + (dη)^{1/p} | 0.74 (p ∈ {1.5, 3, 8}); p = 100 needs the η term (error 0.353 against a bound of 0.362) |
@@ -3456,7 +3456,13 @@ ruled as recommended.
 
 - The shim runs steps 7–9 on X's own dtype (`require_bounded`, `require_searchable` in
   `knn_checks.hpp`), then narrows; a strided or column-major view is first gathered in its own
-  dtype (`strided_rows`).
+  dtype (`strided_rows`), after `require_bound<2>` checks the view.
+- A float32 row-major query is searched in place (§2 step 2); other queries are narrowed into
+  scratch. The shim gtest `Query` checks the query is unchanged under every metric.
+- kneighbors re-checks the result, since `struct-copy` can forge one: Racket re-runs the p check
+  under `'minkowski`; the shim refuses a Minkowski p below 1 or not finite at both entries,
+  haversine without 2 columns and correlation with 1, and runs step 9 on the fitted rows in both
+  modes (one extra scan for cosine, correlation, Jensen–Shannon and p > 2 Minkowski).
 
 ### Deviations from the spec
 

@@ -10,7 +10,7 @@
 @(define metrics
    @racket[(or/c 'euclidean 'sqeuclidean 'manhattan 'chebyshev 'minkowski 'canberra
                  'cosine 'correlation 'inner-product 'haversine 'jensenshannon)])
-@(define p-range @racket[(or/c +inf.0 (and/c rational? (>=/c 1)))])
+@(define p-range @racket[(or/c +inf.0 (and/c rational? (>=/c 1) (<=/c 3.4028234663852886e+38)))])
 
 @title[#:tag "neighbors"]{Nearest neighbours}
 
@@ -49,8 +49,10 @@ the nearest float32, and distances are float32. @racket['euclidean] and @racket[
 centre X first. @racket['inner-product] ranks by largest inner product. @racket['haversine] takes
 two columns, latitude and longitude in radians. @racket['jensenshannon] takes nonnegative rows and
 does not normalise them. @racket[p] is used by @racket['minkowski] only. Rows are refused when not
-finite, when a squared norm exceeds 2¹²⁵, and when the metric is undefined on them (a zero row
-under cosine, a constant row under correlation, a negative entry under Jensen–Shannon).
+finite, when a squared norm exceeds 2¹²⁵, when the metric is undefined on them (a zero row under
+cosine, a negative entry under Jensen–Shannon, and under correlation a row whose centred squared
+norm is below 4γ@subscript{d+2} times its squared norm, γ@subscript{k} = ku/(1 − ku), u = 2⁻²⁴), and
+under @racket['minkowski] at p above 2 when the sum of |x − y|^p can overflow float32.
 scikit-learn's default metric is @racket['minkowski] (the same distances at p 2), it accepts p
 above 0, and it computes in float64.
 @examples[#:eval ev #:label #f
@@ -68,7 +70,8 @@ The k nearest fitted rows to each row of X: an m×k float32 matrix of distances,
 and an m×k int64 matrix of their row indices. Without X it searches the fitted rows, leaving out
 each row itself (a duplicate of it is still a neighbour), so k is at most n − 1. Rows at equal
 distance come in no fixed order, and which of them take the last places can differ between runs;
-the distances repeat exactly. A distance is never NaN.
+the distances repeat exactly. A distance is never NaN. A result changed after fit is refused as
+fit would refuse it.
 @examples[#:eval ev #:label #f
 (define-values (D I) (nearest-neighbors-kneighbors nn Q))
 (device-matrix->list* I)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cfloat>
+#include <cmath>
 #include <cstdint>
 #include <format>
 #include <rmm/cuda_stream_view.hpp>
@@ -70,6 +71,30 @@ void require_nonnegative(const char* name, const matrix<T, int64_t>& x,
                     "jensenshannon, got {}",
                     name, i / x.d, i % x.d,
                     printed(static_cast<double>(read_one(x.data, i, stream)))));
+  }
+}
+
+inline void require_minkowski_p(int32_t metric, double p) {
+  if (metric != CUML_NEIGHBORS_METRIC_MINKOWSKI ||
+      (std::isfinite(p) && p >= 1.0)) {
+    return;
+  }
+  throw logic_error(std::format(
+      "p: expected a finite real at least 1 under minkowski, got {}",
+      printed(p)));
+}
+
+inline void require_shaped(const char* name, int32_t metric, int64_t d) {
+  if (metric == CUML_NEIGHBORS_METRIC_HAVERSINE && d != 2) {
+    throw logic_error(std::format(
+        "metric 'haversine: {}: expected 2 columns (latitude and longitude in "
+        "radians), got {}",
+        name, d));
+  }
+  if (metric == CUML_NEIGHBORS_METRIC_CORRELATION && d < 2) {
+    throw logic_error(std::format(
+        "metric 'correlation: {}: expected at least 2 columns, got {}", name,
+        d));
   }
 }
 

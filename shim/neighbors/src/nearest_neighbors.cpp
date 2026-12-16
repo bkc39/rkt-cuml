@@ -5,6 +5,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <raft/core/handle.hpp>
 #include <rmm/cuda_stream_view.hpp>
 #include <utility>
@@ -46,6 +47,7 @@ staged<T> staged_rows(const rr_view* view, const char* name,
   if (raftrkt::has_layout(v, raftrkt::layout::row_major)) {
     return {std::nullopt, rows_of<T, int64_t>(view, name, n, d)};
   }
+  raftrkt::detail::require_bound<2>(view, name, raftrkt::dtype_code<T>);
   buffer<T> owned = scratch<T>(n * d, stream);
   strided_rows<T, T>(static_cast<const T*>(v.data), n, d, v.strides[0],
                      v.strides[1], owned.data(), stream);
@@ -59,6 +61,16 @@ buffer<float> narrowed(const matrix<T, int64_t>& x,
   buffer<float> out = scratch<float>(x.n * x.d, stream);
   narrowed_rows(x.data, x.n, x.d, x.d, 1, out.data(), stream);
   return out;
+}
+
+template <typename T>
+float* searchable(const staged<T>& q, std::optional<buffer<float>>& copy,
+                  rmm::cuda_stream_view stream) {
+  if constexpr (std::is_same_v<T, float>) {
+    return q.rows.data;
+  } else {
+    return copy.emplace(narrowed(q.rows, stream)).data();
+  }
 }
 
 void require_metric(int32_t metric) {
@@ -162,14 +174,16 @@ void kneighbors_into(const raft::handle_t& handle,
   require_index("result", q.rows.n, s.k);
   require_bounded("X", q.rows, stream);
   require_searchable("X", q.rows, s.metric, stream);
+  require_searchable("result", x, s.metric, stream);
   if (s.metric == CUML_NEIGHBORS_METRIC_MINKOWSKI) {
     const double largest =
         std::max(largest_magnitude(x.data, x.n * x.d, stream),
                  largest_magnitude(q.rows.data, q.rows.n * q.rows.d, stream));
     require_minkowski_sums("X", largest, s.p, x.d);
   }
-  buffer<float> query = narrowed(q.rows, stream);
-  search_parts found = searched(handle, x, query.data(), q.rows.n, s, false);
+  std::optional<buffer<float>> copy;
+  float* const query = searchable(q, copy, stream);
+  search_parts found = searched(handle, x, query, q.rows.n, s, false);
   require_in_range(found.indices.data(), q.rows.n * s.k, x.n, stream);
   deposit_found(handle, std::move(found), q.rows.n, s.k, out);
 }
@@ -179,6 +193,11 @@ void self_kneighbors_into(const raft::handle_t& handle,
                           const search& s) {
   const rmm::cuda_stream_view stream = stream_of(handle);
   require_at_most("n-neighbors", s.k, x.n - 1);
+  require_searchable("result", x, s.metric, stream);
+  if (s.metric == CUML_NEIGHBORS_METRIC_MINKOWSKI) {
+    require_minkowski_sums("result", largest_magnitude(x.data, x.n * x.d, stream),
+                           s.p, x.d);
+  }
   search_parts found = searched(handle, x, x.data, x.n, s, true);
   require_in_range(found.indices.data(), x.n * s.k, x.n, stream);
   deposit_found(handle, std::move(found), x.n, s.k, out);
@@ -195,6 +214,7 @@ int cuml_neighbors_fit(void* handle, const rr_view* x, rr_deposit* out,
   return cumlrkt::guarded(handle, {{"X", x}}, [&](const raft::handle_t& h) {
     rr_deposit* const into = raftrkt::require(out, "out");
     cumlrkt::neighbors::require_metric(metric);
+    cumlrkt::neighbors::require_minkowski_p(metric, p);
     cumlrkt::on_floats(x, "X", [&](auto tag) {
       cumlrkt::neighbors::fit_into<decltype(tag)>(h, x, into, {metric, p});
     });
@@ -210,6 +230,7 @@ int cuml_neighbors_kneighbors(void* handle, const rr_view* fitted,
       handle, {{"result", fitted}, {"X", query}}, [&](const raft::handle_t& h) {
         rr_deposit* const into = raftrkt::require(out, "out");
         cumlrkt::neighbors::require_metric(metric);
+        cumlrkt::neighbors::require_minkowski_p(metric, p);
         cumlrkt::require_some("n-neighbors", "neighbour", k);
         const cumlrkt::matrix<float, int64_t> x =
             cumlrkt::rows_of<float, int64_t>(
@@ -217,6 +238,7 @@ int cuml_neighbors_kneighbors(void* handle, const rr_view* fitted,
         cumlrkt::require_index("result", x.n, x.d);
         cumlrkt::require_some("result", "row", x.n);
         cumlrkt::require_some("result", "column", x.d);
+        cumlrkt::neighbors::require_shaped("result", metric, x.d);
         const cumlrkt::neighbors::search s{k, metric, p};
         if (query == nullptr) {
           cumlrkt::neighbors::self_kneighbors_into(h, x, into, s);

@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -205,6 +206,110 @@ TEST(Refusal, AnAcceptedSearchDepositsDistancesAndIndices) {
     EXPECT_NE(indices[static_cast<std::size_t>(i * 2)], i);
     EXPECT_NE(indices[static_cast<std::size_t>((i * 2) + 1)], i);
   }
+}
+
+std::string forged(const resources& res, const std::vector<double>& fitted_rows,
+                   int64_t d, const std::vector<double>& query, int32_t metric,
+                   double p) {
+  const auto n = static_cast<int64_t>(fitted_rows.size()) / d;
+  const filled<float> x(res, as<float>(fitted_rows), {n, d});
+  const auto m = static_cast<int64_t>(query.size()) / d;
+  const filled<float> q(res, as<float>(query), {std::max<int64_t>(m, 1), d});
+  record out(res);
+  const int status = cuml_neighbors_kneighbors(
+      res.handle, x.view(), query.empty() ? nullptr : q.view(), &out.r, 2,
+      metric, p);
+  if (status != RR_OK) {
+    expect_untouched(out);
+  }
+  return outcome(status);
+}
+
+TEST(Refusal, AMinkowskiPBelowOneOrNotFiniteIsRefusedAtBothEntries) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const std::string prefix =
+      "p: expected a finite real at least 1 under minkowski, got ";
+  const double half = 0.5;
+  for (const double p : {0.0, half, -1.0, nan, inf, -inf}) {
+    const std::string fit =
+        fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_MINKOWSKI, p).message;
+    EXPECT_EQ(fit.substr(0, prefix.size()), prefix) << fit;
+    const std::string search =
+        searched<float>(res, grid(), 2, CUML_NEIGHBORS_METRIC_MINKOWSKI, p)
+            .message;
+    EXPECT_EQ(search.substr(0, prefix.size()), prefix) << search;
+    EXPECT_EQ(forged(res, grid(), cols, {}, CUML_NEIGHBORS_METRIC_MINKOWSKI, p)
+                  .substr(0, prefix.size()),
+              prefix);
+  }
+  EXPECT_EQ(fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_MINKOWSKI, nan)
+                .message,
+            prefix + "nan");
+  EXPECT_EQ(fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_EUCLIDEAN, nan)
+                .message,
+            "accepted");
+}
+
+TEST(Refusal, AResultTooNarrowForHaversineOrCorrelationIsRefused) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  EXPECT_EQ(forged(res, grid(), cols, {}, CUML_NEIGHBORS_METRIC_HAVERSINE, 0.0),
+            "metric 'haversine: result: expected 2 columns (latitude and "
+            "longitude in radians), got 3");
+  EXPECT_EQ(
+      forged(res, grid(), cols, grid(), CUML_NEIGHBORS_METRIC_HAVERSINE, 0.0),
+      "metric 'haversine: result: expected 2 columns (latitude and longitude "
+      "in radians), got 3");
+  EXPECT_EQ(forged(res, grid(), 1, {}, CUML_NEIGHBORS_METRIC_CORRELATION, 0.0),
+            "metric 'correlation: result: expected at least 2 columns, got 1");
+}
+
+TEST(Refusal, TheFittedRowsAreScannedForTheMetricInBothModes) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const std::vector<double> constant{1.5, 1.5, 1.5};
+  const std::vector<double> negative{0.5, -0.25, 0.75};
+  const double tenfold = 10;
+  const double steep = 60.0;
+  const std::vector<refusal> fitted_refusals{
+      {row_set(3, {0.0, 0.0, 0.0}), CUML_NEIGHBORS_METRIC_COSINE, 0.0,
+       "result: row 3: expected a squared norm of at least"},
+      {row_set(2, constant), CUML_NEIGHBORS_METRIC_CORRELATION, 0.0,
+       "result: row 2: expected a row that is not constant under correlation"},
+      {row_set(1, negative), CUML_NEIGHBORS_METRIC_JENSENSHANNON, 0.0,
+       "result: row 1, column 1: expected a nonnegative value under "
+       "jensenshannon"},
+      {scaled(tenfold), CUML_NEIGHBORS_METRIC_MINKOWSKI, steep,
+       "result: the sum of |x − y|^p can overflow float32"},
+  };
+  for (const refusal& r : fitted_refusals) {
+    const std::string self = forged(res, r.x, cols, {}, r.metric, r.p);
+    EXPECT_EQ(self.substr(0, r.prefix.size()), r.prefix) << self;
+    if (r.metric != CUML_NEIGHBORS_METRIC_MINKOWSKI) {
+      const std::string query = forged(res, r.x, cols, grid(), r.metric, r.p);
+      EXPECT_EQ(query.substr(0, r.prefix.size()), r.prefix) << query;
+    }
+  }
+}
+
+TEST(Refusal, AStridedViewInHostMemoryIsRefused) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const filled<float> x(res, as<float>(grid()), {rows, cols});
+  rr_view host = shaped(*x.view(), {rows, cols}, true);
+  host.memory = RR_MEMORY_HOST;
+  record out(res);
+  EXPECT_EQ(outcome(cuml_neighbors_fit(res.handle, &host, &out.r,
+                                       CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0)),
+            "X: not a view bound to device memory");
+  expect_untouched(out);
+  EXPECT_EQ(outcome(cuml_neighbors_kneighbors(res.handle, x.view(), &host,
+                                              &out.r, 2,
+                                              CUML_NEIGHBORS_METRIC_EUCLIDEAN,
+                                              0.0)),
+            "X: not a view bound to device memory");
+  expect_untouched(out);
 }
 
 }  // namespace

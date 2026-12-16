@@ -7,6 +7,7 @@
          (only-in rackunit test-case)
          (only-in raft device-matrix list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in "private/common-data.rkt" scaled-rows)
          (only-in "private/cuml-error.rkt" check-cuml-error prefixed)
          (only-in "private/linear-data.rkt" dtypes))
 
@@ -17,10 +18,6 @@
 
 (define (on xs dt)
   (list*->device-matrix xs #:dtype dt))
-
-(define (scaled by)
-  (for/list ([row (in-list rows)])
-    (map (lambda (v) (* by v)) row)))
 
 (define (with-row i row)
   (for/list ([r (in-list rows)]
@@ -100,7 +97,7 @@
     (#rx"^X: row 0, column 0: expected a finite value, got inf$" () ,(with-cell +inf.0))
     (#rx"^X: row 0, column 0: expected a finite value, got -inf$" () ,(with-cell -inf.0))
     (#rx"^X: row 0: expected a squared norm of at most 4.253529586511731e\\+37, got " ()
-                                                                                      ,(scaled 1e19))
+                                                                                      ,(scaled-rows rows 1e19))
     ,@(if (eq? dt 'float64)
           `((#rx"^X: row 0: expected a squared norm of at most 4.253529586511731e\\+37, got "
              ()
@@ -111,7 +108,7 @@
      ,(with-row 3 '(0.0 0.0 0.0)))
     (#rx"^X: row 0: expected a squared norm of at least [^ ]+ under cosine, got " ((#:metric .
                                                                                              cosine))
-                                                                                  ,(scaled 1e-25))
+                                                                                  ,(scaled-rows rows 1e-25))
     (#rx"^X: row 2: expected a row that is not constant under correlation \\(centred squared norm at least [^ ]+ times its squared norm\\), got 0$"
      ((#:metric . correlation))
      ,(with-row 2 '(1.5 1.5 1.5)))
@@ -120,7 +117,7 @@
      ,(with-row 0 '(0.5 -0.25 0.75)))
     (#rx"^X: the sum of \\|x − y\\|\\^p can overflow float32 \\(bound [^ ]+\\); rescale X or lower #:p$"
      ((#:metric . minkowski) (#:p . 30))
-     ,(scaled 10))))
+     ,(scaled-rows rows 10))))
 
 (test-gpu "the shim's scans refuse what cuVS would search silently, at fit and at kneighbors"
   (for* ([dt (in-list dtypes)]
@@ -128,9 +125,7 @@
     (define-values (pattern kws bad) (apply values row))
     (test-case (format "~a ~a" dt pattern)
       (refused (prefixed "nearest-neighbors-fit: " pattern) (fit-with dt kws bad))
-      (define sorted (sort kws keyword<? #:key car))
-      (define good
-        (keyword-apply nearest-neighbors-fit (map car sorted) (map cdr sorted) (list (on rows dt))))
+      (define good ((fit-with dt kws)))
       (refused (prefixed "nearest-neighbors-kneighbors: " pattern)
                (lambda () (nearest-neighbors-kneighbors good (on bad dt)))))))
 
@@ -138,7 +133,7 @@
   (for ([dt (in-list dtypes)])
     (refused (prefixed "nearest-neighbors-fit: "
                        #rx"^X: the sum of \\|x − y\\|\\^p can overflow float32 \\(bound ")
-             (fit-with dt '((#:metric . minkowski) (#:p . 60)) (scaled 10)))))
+             (fit-with dt '((#:metric . minkowski) (#:p . 60)) (scaled-rows rows 10)))))
 
 (test-gpu "kneighbors refuses its result, X and k in order"
   (for ([dt (in-list dtypes)])
@@ -183,3 +178,24 @@
   (define forged (struct-copy nearest-neighbors-result r [effective-metric 'braycurtis]))
   (refused (prefixed "nearest-neighbors-kneighbors: " #rx"metric")
            (lambda () (nearest-neighbors-kneighbors forged (on rows 'float32)))))
+
+(test-gpu "a forged result is re-validated before the search"
+  (define r (nearest-neighbors-fit (on rows 'float32)))
+  (for ([p (in-list '(0.0 +nan.0))])
+    (define forged (struct-copy nearest-neighbors-result r [effective-metric 'minkowski] [effective-p p]))
+    (refused (format "nearest-neighbors-kneighbors: p: expected a real at least 1, or +inf.0, got ~a" p)
+             (lambda () (nearest-neighbors-kneighbors forged (on rows 'float32))))
+    (refused (format "nearest-neighbors-kneighbors: p: expected a real at least 1, or +inf.0, got ~a" p)
+             (lambda () (nearest-neighbors-kneighbors forged))))
+  (refused (string-append "nearest-neighbors-kneighbors: metric 'haversine: result: expected 2 "
+                          "columns (latitude and longitude in radians), got 3")
+           (lambda ()
+             (nearest-neighbors-kneighbors
+              (struct-copy nearest-neighbors-result r [effective-metric 'haversine])
+              (on rows 'float32))))
+  (define zero-row (nearest-neighbors-fit (on (with-row 3 '(0.0 0.0 0.0)) 'float32)))
+  (refused (prefixed "nearest-neighbors-kneighbors: "
+                     #rx"^result: row 3: expected a squared norm of at least [^ ]+ under cosine, got 0$")
+           (lambda ()
+             (nearest-neighbors-kneighbors
+              (struct-copy nearest-neighbors-result zero-row [effective-metric 'cosine])))))

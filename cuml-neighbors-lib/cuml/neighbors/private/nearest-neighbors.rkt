@@ -5,7 +5,7 @@
          (only-in cuml/core/private/hyperparameters bound-params define-codes define-hyperparameters)
          (only-in cuml/core/private/logic-error logic-error)
          (only-in cuml/core/private/scalars bounded-count/who flonum-of narrowed/who)
-         (only-in racket/match match match* match-define struct*)
+         (only-in racket/match match* match-define struct*)
          (only-in raft current-device-resources device-matrix? dtype shape)
          (only-in raft/unsafe deposit->list)
          (only-in "native.rkt" cuml-neighbors-fit-job cuml-neighbors-kneighbors-job))
@@ -150,6 +150,8 @@
                                      [effective-metric metric]
                                      [effective-p p]))
     result)
+  (when (eq? metric 'minkowski)
+    (p-value/who who p))
   (when X
     (match-define (list _ given) (shape X))
     (unless (= given columns)
@@ -159,5 +161,4 @@
     (neighbour-count who (bounded-count/who who 'n-neighbors (or n-neighbors default-k)) rows X))
   (define out (deposit-for/who who resources))
   (cuml-neighbors-kneighbors-job who resources fitted X out k (metric-code metric) (or p 0.0))
-  (match (deposit->list out)
-    [(list D I) (values D I)]))
+  (apply values (deposit->list out)))
