@@ -5,5 +5,5 @@
 
 (test-gpu-part "the epsilon-SVR KKT law on the float32 grid at epsilon 0"
                #:part 1
-               #:of 2
+               #:of 3
                (check-svr-law 'float32 0))
