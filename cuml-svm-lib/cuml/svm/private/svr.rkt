@@ -6,11 +6,11 @@
          (only-in cuml/core/private/logic-error logic-error)
          (only-in racket/match match-define struct*)
          (only-in raft current-device-resources device-vector? dtype)
-         (only-in raft/unsafe deposit->list)
          (only-in "apply.rkt"
                   checked-columns/who
                   columns-of
                   decision-values/who
+                  fit-regions
                   fit-settings/who
                   float-matrix/who
                   svm-kernel-fit)
@@ -86,7 +86,7 @@
                           cache
                           max-iter₀
                           nochange))
-  (match-define (list support-vectors support dual intercept) (deposit->list out))
+  (match-define (list support-vectors support dual intercept) (fit-regions out code))
   (svr-result support-vectors
               support
               dual
@@ -95,7 +95,7 @@
               n-iter
               kernel
               degree₀
-              resolved
+              (and support-vectors resolved)
               coef0₀
               cache
               (columns-of X)))
@@ -104,16 +104,16 @@
   (unless (svr-result? result)
     (logic-error "~a: result: expected an svr-result, got ~e" who result))
   (match-define (struct* svr-result
-                         ([support-vectors sv] [dual-coef dual]
+                         ([support-vectors sv] [support support]
+                                               [dual-coef dual]
                                                [intercept intercept]
                                                [kernel kernel]
                                                [degree degree]
                                                [gamma gamma]
                                                [coef0 coef0]
-                                               [cache-size cache]))
+                                               [cache-size cache]
+                                               [n-features-in d]))
     result)
-  (checked-columns/who who sv X)
-  (decision-values/who who
-                       (svm-kernel-fit sv dual intercept kernel degree gamma coef0 cache)
-                       X
-                       resources))
+  (define fit (svm-kernel-fit sv support dual intercept d kernel degree gamma coef0 cache))
+  (checked-columns/who who fit X)
+  (decision-values/who who fit X resources))
