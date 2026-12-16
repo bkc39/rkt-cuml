@@ -19,6 +19,9 @@
 (define/who (skipping who X #:hyperparameters widget-params #:ignoring (shade label))
   (list who X size scale))
 
+(define/who (optional who X [Y #f] #:extra [extra 0])
+  (list who X Y extra))
+
 (define literal (hasheq 'size 3 'scale 6 'shade 'plain 'label "w"))
 
 (define changed (hasheq 'size 5 'scale 7 'shade 'bold 'label "x"))
@@ -253,6 +256,12 @@
                       #rx"#:fixed default refers to the key size"))
 
 (define-codes shade-code [plain 0] [bold 1])
+
+(test-case "an optional positional formal defaults in both the entry point and its /who form"
+  (check-equal? (optional 1) '(optional 1 #f 0))
+  (check-equal? (optional 1 2 #:extra 3) '(optional 1 2 3))
+  (check-equal? (optional/who 'caller 1) '(caller 1 #f 0))
+  (check-equal? (optional/who 'caller 1 2) '(caller 1 2 0)))
 
 (test-case "define-codes maps each name to its code and anything else to -1"
   (check-equal? (map shade-code '(plain bold italic "plain" 0)) '(0 1 -1 -1 -1)))

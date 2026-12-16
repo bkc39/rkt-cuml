@@ -5,7 +5,7 @@
          (only-in cuml/core/private/hyperparameters bound-params define-codes define-hyperparameters)
          (only-in cuml/core/private/logic-error logic-error)
          (only-in cuml/core/private/scalars bounded-count/who flonum-of narrowed/who)
-         (only-in racket/match match match-define struct*)
+         (only-in racket/match match match* match-define struct*)
          (only-in raft current-device-resources device-matrix? dtype shape)
          (only-in raft/unsafe deposit->list)
          (only-in "native.rkt" cuml-neighbors-fit-job cuml-neighbors-kneighbors-job))
