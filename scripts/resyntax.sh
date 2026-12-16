@@ -82,27 +82,25 @@ report_unanalysed() {
   fi
 }
 
-skipped() {
-  awk -v pwd="$PWD/" '/^resyntax: skipping .*[.](rkt|scrbl)$/ {
-         file = substr($0, length("resyntax: skipping ") + 1)
-         if (index(file, pwd) == 1) file = substr(file, length(pwd) + 1)
-         on = !seen[file]++
-         if (on) print "  " file
-         next }
-       on && /^[[:space:]]/ { print "    " $0; next }
-       { on = 0 }'
-}
-
 report_skipped() {
-  local listed=$1 file
-  [ -n "$listed" ] || return 0
-  echo "resyntax: files skipped, not analysed: $(grep -c '^  [^ ]' <<<"$listed")"
-  echo "$listed"
-  if [ -n "${GITHUB_ACTIONS:-}" ]; then
-    grep '^  [^ ]' <<<"$listed" | while read -r file; do
-      echo "::error file=$file::Resyntax skipped this file after an error in its analysis; no rule ran on it"
-    done
-  fi
+  awk -v pwd="$PWD/" -v actions="${GITHUB_ACTIONS:-}" '
+    pending != "" && /^ encountered an error during (initial analysis|macro expansion)$/ {
+      file = pending
+      if (index(file, pwd) == 1) file = substr(file, length(pwd) + 1)
+      on = !seen[file]++
+      if (on) { files[++n] = file; listing = listing "  " file "\n" }
+    }
+    { pending = "" }
+    on && /^[[:space:]]/ { listing = listing "    " $0 "\n"; next }
+    { on = 0 }
+    /^resyntax: skipping / { pending = substr($0, length("resyntax: skipping ") + 1) }
+    END {
+      if (n == 0) exit 0
+      printf "resyntax: files skipped, not analysed: %d\n%s", n, listing
+      for (i = 1; actions != "" && i <= n; i++)
+        print "::error file=" files[i] "::Resyntax skipped this file after an error in its analysis; no rule ran on it"
+      exit 1
+    }'
 }
 
 key=""
@@ -137,9 +135,7 @@ resyntax analyze "${suite[@]}" "${targets[@]}" --analyzer-timeout "$timeout_ms" 
 cat "$log"
 listed=$(unanalysed <"$log")
 report_unanalysed "$listed"
-skips=$(skipped <"$log")
-report_skipped "$skips"
-if [ -n "$skips" ]; then
+if ! report_skipped <"$log"; then
   echo "resyntax: a skipped file is a failure: rewrite what Resyntax cannot read (plans/upstream-bugs.md, Tooling)" >&2
   exit 1
 fi
