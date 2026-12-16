@@ -6,4 +6,4 @@
 
 (test-twin "digits against sklearn within ε"
   (check-sklearn-twins (for/list ([metric (in-list '(euclidean manhattan chebyshev cosine))])
-                         (twin (format "digits ~a" metric) digits queries metric 2 10 'float64))))
+                         (twin (format "digits ~a" metric) (digits) (queries) metric 2 10 'float64))))
