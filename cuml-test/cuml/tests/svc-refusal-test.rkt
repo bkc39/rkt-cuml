@@ -9,12 +9,12 @@
                   svc-result-support-vectors)
          (only-in math/flonum flprev)
          (only-in racket/list make-list)
-         (only-in racket/match match match-define match-lambda)
+         (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-pred check-true test-case)
          (only-in raft device-matrix device-vector->list dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" check-refused dyadic-blobs result->svm-fit)
+         (only-in "private/svm-data.rkt" check-refused dyadic-blobs refusal-rows result->svm-fit)
          (only-in "private/svm-oracle.rkt" decision-bound))
 
 (define-values (rows labels) (dyadic-blobs 40 3 17))
@@ -44,11 +44,6 @@
 (define heavy-weights (make-list 40 1e10))
 
 (define float32-overflow-boundary (- (expt 2.0 128) (expt 2.0 103)))
-
-(define (refusal-rows table)
-  (map (match-lambda
-         [(cons message options) (make-immutable-hasheq (cons (cons 'message message) options))])
-       table))
 
 (define fit-rows
   (refusal-rows

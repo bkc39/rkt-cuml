@@ -14,7 +14,12 @@
          (only-in raft device-matrix dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" check-refused dyadic-blobs dyadic-regression fit-tol)
+         (only-in "private/svm-data.rkt"
+                  check-refused
+                  dyadic-blobs
+                  dyadic-regression
+                  fit-tol
+                  refusal-rows)
          (only-in "private/svm-oracle.rkt" narrow narrowed)
          (only-in "private/svr-oracle.rkt" half-span initial-gap span-epsilon))
 
@@ -32,93 +37,71 @@
   "svr-fit: y: the targets of positive weight span less than 2·epsilon + tol, so the fit has no support vectors; lower #:epsilon or #:tol")
 
 (define fit-rows
-  `(#hasheq((message . "svr-fit: X: expected a device-matrix of float32 or float64, got 'x")
-            (raw-X . x))
-    #hasheq((message . "svr-fit: y: expected a device-vector, got '(1 2)") (raw-y . (1 2)))
-    #hasheq((message . "svr-fit: kernel: expected 'linear, 'poly, 'rbf or 'sigmoid, got 'cubic")
-            (#:kernel . cubic))
-    #hasheq((message . "svr-fit: degree: expected an exact integer from 0 to 2147483647, got -1")
-            (#:degree . -1))
-    #hasheq((message . "svr-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0")
-            (#:gamma . -1.0))
-    #hasheq((message . "svr-fit: coef0: expected a finite real, got +nan.0") (#:coef0 . +nan.0))
-    #hasheq((message . "svr-fit: C: expected a positive finite real, got 0") (#:C . 0))
-    #hasheq((message . "svr-fit: C: expected a positive finite real, got -1.0") (#:C . -1.0))
-    #hasheq((message . "svr-fit: C: expected a positive finite real, got +nan.0") (#:C . +nan.0))
-    #hasheq((message . "svr-fit: C: expected a positive finite real, got +inf.0") (#:C . +inf.0))
-    #hasheq((message . "svr-fit: tol: expected a positive finite real, got 0") (#:tol . 0))
-    #hasheq((message . "svr-fit: epsilon: expected a nonnegative finite real, got -0.1")
-            (#:epsilon . -0.1))
-    #hasheq((message . "svr-fit: epsilon: expected a nonnegative finite real, got +nan.0")
-            (#:epsilon . +nan.0))
-    #hasheq((message . "svr-fit: epsilon: expected a nonnegative finite real, got +inf.0")
-            (#:epsilon . +inf.0))
-    #hasheq((message . "svr-fit: tol: expected a positive finite real, got 0")
-            (#:epsilon . -1)
-            (#:tol . 0))
-    #hasheq((message . "svr-fit: epsilon: expected a nonnegative finite real, got -1")
-            (#:cache-size . -1)
-            (#:epsilon . -1))
-    #hasheq((message . "svr-fit: cache-size: expected a positive finite real, got -1")
-            (#:cache-size . -1))
-    #hasheq((message . "svr-fit: max-iter: expected an exact integer from 1 to 2147483647, got 0")
-            (#:max-iter . 0))
-    #hasheq((message
-             . "svr-fit: nochange-steps: expected an exact integer from 0 to 2147483647, got -1")
-            (#:nochange-steps . -1))
-    #hasheq((message . "svr-fit: sample-weight: expected a device-vector or #f, got 'w")
-            (#:sample-weight . w))
-    #hasheq((message . "svr-fit: y: expected 40 elements, got 2") (y . (0.0 1.0)))
-    #hasheq((message . "svr-fit: y: element 0: expected a finite value, got nan")
-            (y . ,(with-target +nan.0)))
-    #hasheq((message . "svr-fit: y: element 0: expected a finite value, got inf")
-            (y . ,(with-target +inf.0)))
-    #hasheq((message . "svr-fit: sample-weight: row 0: expected a finite value, got nan")
-            (host-weights . ,(cons +nan.0 (make-list 39 1.0))))
-    #hasheq((message . "svr-fit: sample-weight: negative weight -1 at row 0")
-            (host-weights . ,(cons -1.0 (make-list 39 1.0))))
-    #hasheq((message . "svr-fit: sample-weight: no row has positive weight")
-            (host-weights . ,(make-list 40 0.0)))
-    #hasheq((message . "svr-fit: X: row 0, column 0: expected a finite value, got nan")
-            (X . ,(with-cell +nan.0)))
-    #hasheq((message . "svr-fit: gamma 'scale: X has zero variance; pass a numeric #:gamma")
-            (X . ,(make-list 40 '(1.5 1.5 1.5))))
-    #hasheq((message . "svr-fit: the kernel can overflow (bound ") (#:gamma . 1e30))
-    #hasheq((message . "svr-fit: the kernel can overflow (bound ")
-            (#:kernel . poly)
-            (#:degree . 40)
-            (#:coef0 . 1)
-            (#:gamma . 1e10))
-    #hasheq((message
-             .
-             "svr-fit: cache-size: 1e+06 MiB overflows the kernel cache's index for 40 rows; pass at most ")
-            (#:cache-size . 1e6))
-    #hasheq((message . ,no-support) (y . ,(make-list 40 2.0)))
-    #hasheq((message . ,no-support) (#:epsilon . 100))))
+  (refusal-rows
+   `(["svr-fit: X: expected a device-matrix of float32 or float64, got 'x" (raw-X . x)]
+     ["svr-fit: y: expected a device-vector, got '(1 2)" (raw-y . (1 2))]
+     ["svr-fit: kernel: expected 'linear, 'poly, 'rbf or 'sigmoid, got 'cubic" (#:kernel . cubic)]
+     ["svr-fit: degree: expected an exact integer from 0 to 2147483647, got -1" (#:degree . -1)]
+     ["svr-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0" (#:gamma . -1.0)]
+     ["svr-fit: coef0: expected a finite real, got +nan.0" (#:coef0 . +nan.0)]
+     ["svr-fit: C: expected a positive finite real, got 0" (#:C . 0)]
+     ["svr-fit: C: expected a positive finite real, got -1.0" (#:C . -1.0)]
+     ["svr-fit: C: expected a positive finite real, got +nan.0" (#:C . +nan.0)]
+     ["svr-fit: C: expected a positive finite real, got +inf.0" (#:C . +inf.0)]
+     ["svr-fit: tol: expected a positive finite real, got 0" (#:tol . 0)]
+     ["svr-fit: epsilon: expected a nonnegative finite real, got -0.1" (#:epsilon . -0.1)]
+     ["svr-fit: epsilon: expected a nonnegative finite real, got +nan.0" (#:epsilon . +nan.0)]
+     ["svr-fit: epsilon: expected a nonnegative finite real, got +inf.0" (#:epsilon . +inf.0)]
+     ["svr-fit: tol: expected a positive finite real, got 0" (#:epsilon . -1) (#:tol . 0)]
+     ["svr-fit: epsilon: expected a nonnegative finite real, got -1"
+      (#:cache-size . -1)
+      (#:epsilon . -1)]
+     ["svr-fit: cache-size: expected a positive finite real, got -1" (#:cache-size . -1)]
+     ["svr-fit: max-iter: expected an exact integer from 1 to 2147483647, got 0" (#:max-iter . 0)]
+     ["svr-fit: nochange-steps: expected an exact integer from 0 to 2147483647, got -1"
+      (#:nochange-steps . -1)]
+     ["svr-fit: sample-weight: expected a device-vector or #f, got 'w" (#:sample-weight . w)]
+     ["svr-fit: y: expected 40 elements, got 2" (y . (0.0 1.0))]
+     ["svr-fit: y: element 0: expected a finite value, got nan" (y . ,(with-target +nan.0))]
+     ["svr-fit: y: element 0: expected a finite value, got inf" (y . ,(with-target +inf.0))]
+     ["svr-fit: sample-weight: row 0: expected a finite value, got nan"
+      (host-weights . ,(cons +nan.0 (make-list 39 1.0)))]
+     ["svr-fit: sample-weight: negative weight -1 at row 0"
+      (host-weights . ,(cons -1.0 (make-list 39 1.0)))]
+     ["svr-fit: sample-weight: no row has positive weight" (host-weights . ,(make-list 40 0.0))]
+     ["svr-fit: X: row 0, column 0: expected a finite value, got nan" (X . ,(with-cell +nan.0))]
+     ["svr-fit: gamma 'scale: X has zero variance; pass a numeric #:gamma"
+      (X . ,(make-list 40 '(1.5 1.5 1.5)))]
+     ["svr-fit: the kernel can overflow (bound " (#:gamma . 1e30)]
+     ["svr-fit: the kernel can overflow (bound "
+      (#:kernel . poly)
+      (#:degree . 40)
+      (#:coef0 . 1)
+      (#:gamma . 1e10)]
+     ["svr-fit: cache-size: 1e+06 MiB overflows the kernel cache's index for 40 rows; pass at most "
+      (#:cache-size . 1e6)]
+     [,no-support (y . ,(make-list 40 2.0))]
+     [,no-support (#:epsilon . 100)])))
 
 (define float32-rows
-  `(#hasheq((message . "svr-fit: epsilon: 1e+39 overflows float32") (#:epsilon . 1e39))
-    #hasheq((message
-             .
-             "svr-fit: sample-weight: row 0: C*w overflows float32; lower #:C or rescale the weights")
-            (host-weights . ,(cons 1e38 (make-list 39 1.0)))
-            (#:C . 10))
-    #hasheq((message . "svr-fit: y: element 0: |y| + epsilon can overflow float32; rescale y")
-            (y . ,(with-target 3e38))
-            (#:epsilon . 1e38))
-    #hasheq((message
-             .
-             "svr-fit: cache-size: 16384 MiB overflows the kernel cache's index for 40 rows; pass at most ")
-            (#:cache-size . 16384))))
+  (refusal-rows
+   `(["svr-fit: epsilon: 1e+39 overflows float32" (#:epsilon . 1e39)]
+     ["svr-fit: sample-weight: row 0: C*w overflows float32; lower #:C or rescale the weights"
+      (host-weights . ,(cons 1e38 (make-list 39 1.0)))
+      (#:C . 10)]
+     ["svr-fit: y: element 0: |y| + epsilon can overflow float32; rescale y"
+      (y . ,(with-target 3e38))
+      (#:epsilon . 1e38)]
+     ["svr-fit: cache-size: 16384 MiB overflows the kernel cache's index for 40 rows; pass at most "
+      (#:cache-size . 16384)])))
 
 (define float64-rows
-  `(#hasheq((message . "svr-fit: y: element 0: |y| + epsilon can overflow float64; rescale y")
-            (y . ,(with-target 1e308)))
-    #hasheq((message
-             .
-             "svr-fit: sample-weight: row 0: C*w overflows float64; lower #:C or rescale the weights")
-            (host-weights . ,(cons 1e300 (make-list 39 1.0)))
-            (#:C . 1e10))))
+  (refusal-rows
+   `(["svr-fit: y: element 0: |y| + epsilon can overflow float64; rescale y"
+      (y . ,(with-target 1e308))]
+     ["svr-fit: sample-weight: row 0: C*w overflows float64; lower #:C or rescale the weights"
+      (host-weights . ,(cons 1e300 (make-list 39 1.0)))
+      (#:C . 1e10)])))
 
 (define (fit-call dt row)
   (define X (hash-ref row 'raw-X (lambda () (on-matrix (hash-ref row 'X rows) dt))))

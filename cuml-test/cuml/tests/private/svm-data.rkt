@@ -29,7 +29,7 @@
                   svr-result-support-vectors
                   svr-result?)
          (only-in racket/list first)
-         (only-in racket/match match match-define struct*)
+         (only-in racket/match match match-define match-lambda struct*)
          (only-in racket/math exact-floor)
          (only-in racket/string string-prefix?)
          (only-in rackunit check-pred check-true)
@@ -59,6 +59,7 @@
          kernels
          kkt-cases
          label-encodings
+         refusal-rows
          result->svm-fit
          svr-kkt-cases
          svr-weighted-cases
@@ -79,6 +80,11 @@
                   #:gamma [gamma 'scale]
                   #:epsilon [epsilon 1/10])
   (make-svr-case name X y w C kernel dtype gamma epsilon))
+
+(define (refusal-rows table)
+  (map (match-lambda
+         [(cons message options) (make-immutable-hasheq (cons (cons 'message message) options))])
+       table))
 
 (define (check-refused prefix thunk)
   (define e (raised thunk))
