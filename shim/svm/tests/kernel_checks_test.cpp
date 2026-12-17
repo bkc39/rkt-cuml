@@ -139,6 +139,10 @@ void expect_intercept_bound() {
   EXPECT_TRUE(intercept_accepted<T>(-most, 0.0));
   EXPECT_FALSE(intercept_accepted<T>((most / 2) + (most * 0x1p-40), most / 2));
   EXPECT_FALSE(intercept_accepted<T>(-most, most * 0x1p-40));
+}
+
+template <typename T>
+void expect_non_finite_refused() {
   EXPECT_FALSE(intercept_accepted<T>(std::nan(""), 0.0));
   EXPECT_FALSE(intercept_accepted<T>(inf, 0.0));
   EXPECT_FALSE(intercept_accepted<T>(-inf, 0.0));
@@ -149,15 +153,17 @@ TEST(kernel_checks,
      the_intercept_and_the_decision_bound_stay_within_the_kernel_value) {
   expect_intercept_bound<float>();
   expect_intercept_bound<double>();
+  expect_non_finite_refused<float>();
+  expect_non_finite_refused<double>();
 }
 
 TEST(kernel_checks, the_intercept_refusal_names_its_bound) {
   try {
-    require_intercept<float>(std::nan(""), 2.0);
+    require_intercept<float>(std::nan(""), 1.0);
     FAIL() << "accepted";
   } catch (const logic_error& e) {
     EXPECT_EQ(std::string(e.what()),
-              "intercept: expected a finite value with |b| + 2 at most "
+              "intercept: expected a finite value with |b| + 1 at most "
               "8.5070586659632215e+37, got nan");
   }
 }
