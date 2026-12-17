@@ -68,8 +68,8 @@ struct metered {
 
 template <typename T>
 metered fitted(const resources& res, const std::vector<double>& x,
-               int32_t metric, double p) {
-  const filled<T> view(res, as<T>(x), {rows, cols});
+               int32_t metric, double p, int64_t d = cols) {
+  const filled<T> view(res, as<T>(x), {static_cast<int64_t>(x.size()) / d, d});
   record out(res);
   const allocation_meter meter;
   const int status =
@@ -292,6 +292,24 @@ TEST(Refusal, AResultTooNarrowForHaversineOrCorrelationIsRefused) {
             "metric 'correlation: result: expected at least 2 columns, got 1");
 }
 
+template <typename T>
+void expect_narrow_x_refused_at_fit(const resources& res) {
+  EXPECT_EQ(
+      fitted<T>(res, grid(), CUML_NEIGHBORS_METRIC_HAVERSINE, 0.0).message,
+      "metric 'haversine: X: expected 2 columns (latitude and longitude in "
+      "radians), got 3");
+  EXPECT_EQ(
+      fitted<T>(res, grid(), CUML_NEIGHBORS_METRIC_CORRELATION, 0.0, 1).message,
+      "metric 'correlation: X: expected at least 2 columns, got 1");
+}
+
+TEST(Refusal, AnXTooNarrowForHaversineOrCorrelationIsRefusedAtFit) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  expect_narrow_x_refused_at_fit<float>(res);
+  expect_narrow_x_refused_at_fit<double>(res);
+}
+
 TEST(Refusal, TheFittedRowsAreScannedForTheMetricInBothModes) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
@@ -354,7 +372,8 @@ TEST(Refusal, OnlyAMinkowskiPAboveTwoScansForTheLargestMagnitude) {
   const int64_t one = scans(site::fit);
   EXPECT_GT(one, 0);
   EXPECT_EQ(scans(site::self), one);
-  EXPECT_EQ(scans(site::query), 2 * one);
+  const int64_t fitted_and_query = 2 * one;
+  EXPECT_EQ(scans(site::query), fitted_and_query);
 }
 
 TEST(Refusal, AStridedViewInHostMemoryIsRefused) {

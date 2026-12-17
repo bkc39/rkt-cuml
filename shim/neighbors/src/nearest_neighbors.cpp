@@ -86,22 +86,28 @@ struct measure {
 };
 
 template <typename T>
+std::unique_ptr<buffer<float>> narrowed_checked(const matrix<T, int64_t>& x,
+                                                const measure& m,
+                                                rmm::cuda_stream_view stream) {
+  if constexpr (std::is_same_v<T, float>) {
+    require_rows("X", x, m.metric, m.p, stream);
+    return std::make_unique<buffer<float>>(narrowed(x, stream));
+  } else {
+    require_bounded("X", x, stream);
+    auto copy = std::make_unique<buffer<float>>(narrowed(x, stream));
+    require_rows("X", matrix<float, int64_t>{copy->data(), x.n, x.d}, m.metric,
+                 m.p, stream);
+    return copy;
+  }
+}
+
+template <typename T>
 void fit_into(const raft::handle_t& handle, const rr_view* view,
               rr_deposit* out, const measure& m) {
-  const int32_t metric = m.metric;
-  const double p = m.p;
   const rmm::cuda_stream_view stream = stream_of(handle);
   const staged<T> x = staged_rows<T>(view, "X", stream);
-  if constexpr (std::is_same_v<T, float>) {
-    require_rows("X", x.rows, metric, p, stream);
-  } else {
-    require_bounded("X", x.rows, stream);
-  }
-  auto copy = std::make_unique<buffer<float>>(narrowed(x.rows, stream));
-  if constexpr (!std::is_same_v<T, float>) {
-    require_rows("X", matrix<float, int64_t>{copy->data(), x.rows.n, x.rows.d},
-                 metric, p, stream);
-  }
+  require_shaped("X", m.metric, x.rows.d);
+  std::unique_ptr<buffer<float>> copy = narrowed_checked(x.rows, m, stream);
   const rr_view region = raftrkt::region(copy->data(), x.rows.n, x.rows.d,
                                          raftrkt::layout::row_major);
   settle(handle);
