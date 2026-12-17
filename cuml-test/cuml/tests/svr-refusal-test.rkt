@@ -36,12 +36,12 @@
   (struct-copy svr-result result [intercept (list->device-vector (list b) #:dtype dt)]))
 
 (define (with-cell v)
-  (match rows
-    [(cons (cons _ rest) more) (cons (cons v rest) more)]))
+  (match-define (cons (cons _ rest) more) rows)
+  (cons (cons v rest) more))
 
 (define (with-target v)
-  (match targets
-    [(cons _ more) (cons v more)]))
+  (match-define (cons _ more) targets)
+  (cons v more))
 
 (define no-support
   "svr-fit: y: the targets of positive weight span less than 2·epsilon + tol, so the fit has no support vectors; lower #:epsilon or #:tol")
