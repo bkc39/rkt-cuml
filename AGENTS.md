@@ -484,7 +484,7 @@ installs it from there first. rkt-polars' `threading-doc` builds against
 that pin, so the `layout` check fails unless both `threading-lib` trees
 have the same version and the same sources.
 
-`resyntax` (`scripts/resyntax.sh`) runs `scripts/resyntax-rules-test.rkt`,
+`resyntax` (`scripts/resyntax.sh`) runs its tests (`scripts/resyntax-*-test.rkt`),
 then Resyntax with the `cuml-recommendations` suite (the default
 recommendations and `cuml-rules`) against the merge base with the PR's base
 branch, which it asks `gh` for. `RESYNTAX_BASE=<ref>` names the base
@@ -494,11 +494,34 @@ timeout is `--analyzer-timeout MS` or `RESYNTAX_ANALYZER_TIMEOUT`, 120000 by
 default; `--file F` (repeatable) analyses files instead of a diff. Every file
 an analyzer timed out or failed on is listed as a warning (an Actions
 `::warning`), and the run still passes: the rules that need that analyzer did
-not run there, so raise the timeout to cover it. Resyntax's
-`identifier-usage-analyzer` is quadratic (#128), so the library modules with
-large macro expansions, such as `estimator-support.rkt`, can take minutes.
-Its times on a loaded host (#128), the first four past the 120 s default, so skipped and listed: `pca.rkt` 522 s, `tsvd.rkt` 417 s,
-`standard-scaler.rkt` 341 s, `glmnet-data.rkt` 180 s, `resyntax-timeout-test.rkt` 62 s.
+not run there, so raise the timeout to cover it.
+
+A file Resyntax skips after an error fails the run, named with the error: no
+rule ran on it. Resyntax marks such a skip as a `skipping <file>` line with
+nothing after the path, then ` encountered an error during initial analysis`
+or `… macro expansion`. A `skipping <file> because …` warning, as for a
+`#lang info` file, passes. `scripts/resyntax-skip-test.rkt` pins both;
+`plans/upstream-bugs.md` (Tooling) has the known trigger.
+
+Resyntax expands what it reads, so CI's lane runs in the `.#ci` shell. It links
+raft and the cuml packages and compiles them without docs or a cuML or raft shim
+(`provisionLinted` in `flake.nix`); the skip test checks that a module requiring
+`cuml` and `raft` is analysed there. Each shell's provisioning step stamps the
+home only when every command in it succeeded. In CI a failed required step exits
+the shell: every step of `.#ci`, and the Racket install of the default shell;
+the default shell's lint-tool and Resyntax installs are not required there, as
+the GPU lane uses neither. rkt-raft is copied to a unique `.partial.*` directory
+and moved into place whole; a `.partial.*` copy is deleted only once it is an
+hour old, as a younger one may be another shell's.
+`checks.provision-linted-stamp` runs the provisioning text both shells ship and
+pins the stamps, which steps exit each shell in CI, and the copy.
+
+Resyntax's `identifier-usage-analyzer` is quadratic (#128), so the library
+modules with large macro expansions, such as `estimator-support.rkt`, can take
+minutes. Its times on a loaded host (#128), the first four past the 120 s
+default, so skipped and listed: `pca.rkt` 522 s, `tsvd.rkt` 417 s,
+`standard-scaler.rkt` 341 s, `glmnet-data.rkt` 180 s,
+`resyntax-timeout-test.rkt` 62 s.
 `no-positional-access` (`lint/positional.rkt`) refuses `cadr`, `caddr`, `cadddr`,
 `second` through `tenth` and `list-ref` with a literal index under `cuml-test` and
 `cuml-glmnet-test`, except a name the file binds itself: read a test table's rows with

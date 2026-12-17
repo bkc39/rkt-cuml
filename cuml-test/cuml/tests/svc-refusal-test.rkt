@@ -20,7 +20,7 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
          (only-in "private/linear-refusal-rows.rkt" [with-cell gram-with])
-         (only-in "private/svm-data.rkt" check-refused dyadic-blobs result->svm-fit)
+         (only-in "private/svm-data.rkt" check-refused dyadic-blobs refusal-rows result->svm-fit)
          (only-in "private/svm-oracle.rkt" decision-bound)
          (only-in "private/svm-precomputed.rkt" gram-asymmetric gram-noisy gram-scaled linear-gram))
 
@@ -33,8 +33,8 @@
     (map (lambda (v) (* by v)) row)))
 
 (define (with-cell v)
-  (match rows
-    [(cons (cons _ rest) more) (cons (cons v rest) more)]))
+  (match-define (cons (cons _ rest) more) rows)
+  (cons (cons v rest) more))
 
 (define huge (hasheq 'float32 3e38 'float64 1e308))
 
@@ -63,156 +63,121 @@
 (define float32-overflow-boundary (- (expt 2.0 128) (expt 2.0 103)))
 
 (define fit-rows
-  `(#hasheq((message
-             . "svc-fit: kernel: expected 'linear, 'poly, 'rbf, 'sigmoid or 'precomputed, got 'cubic")
-            (#:kernel . cubic))
-    #hasheq((message . "svc-fit: X: expected a square kernel matrix, got 40x3")
-            (#:kernel . precomputed))
-    #hasheq((message . "svc-fit: X: expected a square kernel matrix, got 40x3")
-            (#:kernel . precomputed)
-            (y . ,(make-list 40 0)))
-    #hasheq((message . "svc-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0")
-            (#:kernel . precomputed)
-            (#:gamma . -1.0)
-            (X . ,gram))
-    #hasheq((message . "svc-fit: degree: expected an exact integer from 0 to 2147483647, got 2.5")
-            (#:kernel . precomputed)
-            (#:degree . 2.5)
-            (X . ,gram))
-    #hasheq((message . "svc-fit: coef0: expected a finite real, got +nan.0")
-            (#:kernel . precomputed)
-            (#:coef0 . +nan.0)
-            (X . ,gram))
-    #hasheq((message . "svc-fit: X: row 0, column 1: expected a finite value, got nan")
-            (#:kernel . precomputed)
-            (X . ,(gram-with gram 0 1 +nan.0)))
-    #hasheq((message . "svc-fit: X: element (0, 1) is ")
-            (#:kernel . precomputed)
-            (X . ,(gram-asymmetric gram)))
-    #hasheq((message . "svc-fit: X: element (0, 1) is ")
-            (#:kernel . precomputed)
-            (X . ,(gram-noisy gram 23)))
-    #hasheq((message
-             .
-             "svc-fit: cache-size: 1e+06 MiB overflows the kernel cache's index for 40 rows; pass at most ")
-            (#:kernel . precomputed)
-            (#:cache-size . 1e6)
-            (X . ,gram))
-    #hasheq((message . "svc-fit: degree: expected an exact integer from 0 to 2147483647, got -1")
-            (#:degree . -1))
-    #hasheq((message . "svc-fit: degree: expected an exact integer from 0 to 2147483647, got 2.5")
-            (#:degree . 2.5))
-    #hasheq((message . "svc-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0")
-            (#:gamma . -1.0))
-    #hasheq((message . "svc-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got 1000")
-            (#:gamma . ,(expt 10 400)))
-    #hasheq((message . "svc-fit: coef0: expected a finite real, got +nan.0") (#:coef0 . +nan.0))
-    #hasheq((message . "svc-fit: coef0: expected a finite real, got 1000") (#:coef0 . ,(expt 10 400)))
-    #hasheq((message . "svc-fit: C: expected a positive finite real, got 0") (#:C . 0))
-    #hasheq((message . "svc-fit: C: expected a positive finite real, got -1.0") (#:C . -1.0))
-    #hasheq((message . "svc-fit: C: expected a positive finite real, got +nan.0") (#:C . +nan.0))
-    #hasheq((message . "svc-fit: C: expected a positive finite real, got 1000")
-            (#:C . ,(expt 10 400)))
-    #hasheq((message
-             . "svc-fit: C: expected a positive real representable as a nonzero flonum, got 1/1000")
-            (#:C . ,(expt 10 -400)))
-    #hasheq((message . "svc-fit: tol: expected a positive finite real, got 0") (#:tol . 0))
-    #hasheq((message . "svc-fit: tol: expected a positive finite real, got -1") (#:tol . -1))
-    #hasheq((message
-             . "svc-fit: tol: expected a positive real representable as a nonzero flonum, got 1/1000")
-            (#:tol . ,(expt 10 -400)))
-    #hasheq((message . "svc-fit: cache-size: expected a positive finite real, got -1")
-            (#:cache-size . -1))
-    #hasheq((message . "svc-fit: C: expected a positive finite real, got 0")
-            (#:cache-size . -1)
-            (#:tol . 0)
-            (#:C . 0))
-    #hasheq((message . "svc-fit: tol: expected a positive finite real, got 0")
-            (#:cache-size . -1)
-            (#:tol . 0))
-    #hasheq((message . "svc-fit: max-iter: expected an exact integer from 1 to 2147483647, got 0")
-            (#:max-iter . 0))
-    #hasheq((message
-             . "svc-fit: nochange-steps: expected an exact integer from 0 to 2147483647, got -1")
-            (#:nochange-steps . -1))
-    #hasheq((message . "svc-fit: sample-weight: expected a device-vector or #f, got 'w")
-            (#:sample-weight . w))
-    #hasheq((message . "svc-fit: y: expected 40 elements, got 2") (y . (0 1)))
-    #hasheq((message . "svc-fit: y: expected two classes, got one (0)") (y . ,(make-list 40 0)))
-    #hasheq((message
-             . "svc-fit: y: expected two classes, got 3 (0 1 ...); multiclass svc is not supported")
-            (y . ,(for/list ([i (in-range 40)])
-                    (modulo i 3))))
-    #hasheq((message . "svc-fit: y: expected integral class labels, got 1.5")
-            (y . ,(cons 1.5 (cdr labels))))
-    #hasheq((message . "svc-fit: X: row 0, column 0: expected a finite value, got nan")
-            (X . ,(with-cell +nan.0)))
-    #hasheq((message . "svc-fit: X: row 0, column 0: expected a finite value, got inf")
-            (X . ,(with-cell +inf.0)))
-    #hasheq((message . "svc-fit: gamma 'scale: X has zero variance; pass a numeric #:gamma")
-            (X . ,(make-list 40 '(1.5 1.5 1.5))))
-    #hasheq((message . "svc-fit: sample-weight: class 0 has no row of positive weight")
-            (host-weights . ,(make-list 40 0.0)))
-    #hasheq((message . "svc-fit: sample-weight: negative weight -1 at row 0")
-            (host-weights . ,negative-weights))
-    #hasheq((message . "svc-fit: sample-weight: class 1 has no row of positive weight")
-            (host-weights . ,(weights 1)))
-    #hasheq((message . "svc-fit: sample-weight: class \"yes\" has no row of positive weight")
-            (y . ,word-labels)
-            (host-weights . ,(weights 1)))
-    #hasheq((message . "svc-fit: sample-weight: class \"no\" has no row of positive weight")
-            (y . ,word-labels)
-            (host-weights . ,(weights 0)))
-    #hasheq((message . "svc-fit: sample-weight: row 0: expected a finite value, got nan")
-            (host-weights . ,(cons +nan.0 (make-list 39 1.0))))
-    #hasheq((message . "svc-fit: the kernel can overflow (bound ") (#:gamma . 1e30))
-    #hasheq((message
-             .
-             "svc-fit: cache-size: 1e+06 MiB overflows the kernel cache's index for 40 rows; pass at most ")
-            (#:cache-size . 1e6))
-    #hasheq((message . "svc-fit: the fit has no support vectors; lower #:tol or raise #:max-iter")
-            (#:tol . 3))))
+  (refusal-rows
+   `(["svc-fit: kernel: expected 'linear, 'poly, 'rbf, 'sigmoid or 'precomputed, got 'cubic"
+      (#:kernel . cubic)]
+     ["svc-fit: X: expected a square kernel matrix, got 40x3" (#:kernel . precomputed)]
+     ["svc-fit: X: expected a square kernel matrix, got 40x3"
+      (#:kernel . precomputed)
+      (y . ,(make-list 40 0))]
+     ["svc-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0"
+      (#:kernel . precomputed)
+      (#:gamma . -1.0)
+      (X . ,gram)]
+     ["svc-fit: degree: expected an exact integer from 0 to 2147483647, got 2.5"
+      (#:kernel . precomputed)
+      (#:degree . 2.5)
+      (X . ,gram)]
+     ["svc-fit: coef0: expected a finite real, got +nan.0"
+      (#:kernel . precomputed)
+      (#:coef0 . +nan.0)
+      (X . ,gram)]
+     ["svc-fit: X: row 0, column 1: expected a finite value, got nan"
+      (#:kernel . precomputed)
+      (X . ,(gram-with gram 0 1 +nan.0))]
+     ["svc-fit: X: element (0, 1) is " (#:kernel . precomputed) (X . ,(gram-asymmetric gram))]
+     ["svc-fit: X: element (0, 1) is " (#:kernel . precomputed) (X . ,(gram-noisy gram 23))]
+     ["svc-fit: cache-size: 1e+06 MiB overflows the kernel cache's index for 40 rows; pass at most "
+      (#:kernel . precomputed)
+      (#:cache-size . 1e6)
+      (X . ,gram)]
+     ["svc-fit: degree: expected an exact integer from 0 to 2147483647, got -1" (#:degree . -1)]
+     ["svc-fit: degree: expected an exact integer from 0 to 2147483647, got 2.5" (#:degree . 2.5)]
+     ["svc-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0" (#:gamma . -1.0)]
+     ["svc-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got 1000"
+      (#:gamma . ,(expt 10 400))]
+     ["svc-fit: coef0: expected a finite real, got +nan.0" (#:coef0 . +nan.0)]
+     ["svc-fit: coef0: expected a finite real, got 1000" (#:coef0 . ,(expt 10 400))]
+     ["svc-fit: C: expected a positive finite real, got 0" (#:C . 0)]
+     ["svc-fit: C: expected a positive finite real, got -1.0" (#:C . -1.0)]
+     ["svc-fit: C: expected a positive finite real, got +nan.0" (#:C . +nan.0)]
+     ["svc-fit: C: expected a positive finite real, got 1000" (#:C . ,(expt 10 400))]
+     ["svc-fit: C: expected a positive real representable as a nonzero flonum, got 1/1000"
+      (#:C . ,(expt 10 -400))]
+     ["svc-fit: tol: expected a positive finite real, got 0" (#:tol . 0)]
+     ["svc-fit: tol: expected a positive finite real, got -1" (#:tol . -1)]
+     ["svc-fit: tol: expected a positive real representable as a nonzero flonum, got 1/1000"
+      (#:tol . ,(expt 10 -400))]
+     ["svc-fit: cache-size: expected a positive finite real, got -1" (#:cache-size . -1)]
+     ["svc-fit: C: expected a positive finite real, got 0" (#:cache-size . -1) (#:tol . 0) (#:C . 0)]
+     ["svc-fit: tol: expected a positive finite real, got 0" (#:cache-size . -1) (#:tol . 0)]
+     ["svc-fit: max-iter: expected an exact integer from 1 to 2147483647, got 0" (#:max-iter . 0)]
+     ["svc-fit: nochange-steps: expected an exact integer from 0 to 2147483647, got -1"
+      (#:nochange-steps . -1)]
+     ["svc-fit: sample-weight: expected a device-vector or #f, got 'w" (#:sample-weight . w)]
+     ["svc-fit: y: expected 40 elements, got 2" (y . (0 1))]
+     ["svc-fit: y: expected two classes, got one (0)" (y . ,(make-list 40 0))]
+     ["svc-fit: y: expected two classes, got 3 (0 1 ...); multiclass svc is not supported"
+      (y . ,(for/list ([i (in-range 40)])
+              (modulo i 3)))]
+     ["svc-fit: y: expected integral class labels, got 1.5" (y . ,(cons 1.5 (cdr labels)))]
+     ["svc-fit: X: row 0, column 0: expected a finite value, got nan" (X . ,(with-cell +nan.0))]
+     ["svc-fit: X: row 0, column 0: expected a finite value, got inf" (X . ,(with-cell +inf.0))]
+     ["svc-fit: gamma 'scale: X has zero variance; pass a numeric #:gamma"
+      (X . ,(make-list 40 '(1.5 1.5 1.5)))]
+     ["svc-fit: sample-weight: class 0 has no row of positive weight"
+      (host-weights . ,(make-list 40 0.0))]
+     ["svc-fit: sample-weight: negative weight -1 at row 0" (host-weights . ,negative-weights)]
+     ["svc-fit: sample-weight: class 1 has no row of positive weight" (host-weights . ,(weights 1))]
+     ["svc-fit: sample-weight: class \"yes\" has no row of positive weight"
+      (y . ,word-labels)
+      (host-weights . ,(weights 1))]
+     ["svc-fit: sample-weight: class \"no\" has no row of positive weight"
+      (y . ,word-labels)
+      (host-weights . ,(weights 0))]
+     ["svc-fit: sample-weight: row 0: expected a finite value, got nan"
+      (host-weights . ,(cons +nan.0 (make-list 39 1.0)))]
+     ["svc-fit: the kernel can overflow (bound " (#:gamma . 1e30)]
+     ["svc-fit: cache-size: 1e+06 MiB overflows the kernel cache's index for 40 rows; pass at most "
+      (#:cache-size . 1e6)]
+     ["svc-fit: the fit has no support vectors; lower #:tol or raise #:max-iter" (#:tol . 3)])))
 
 (define float32-rows
-  `(#hasheq((message . "svc-fit: C: 1e+39 overflows float32") (#:C . 1e39))
-    #hasheq((message . "svc-fit: C: 1e-50 rounds to 0 in float32") (#:C . 1e-50))
-    #hasheq((message . "svc-fit: tol: 1e-50 rounds to 0 in float32") (#:tol . 1e-50))
-    #hasheq((message . "svc-fit: gamma: 1e+39 overflows float32") (#:gamma . 1e39))
-    #hasheq((message . "svc-fit: coef0: -1e+39 overflows float32") (#:coef0 . -1e39))
-    #hasheq((message . "svc-fit: gamma: expected a value finite in float32, got ")
-            (X . ,(scaled 1e-20)))
-    #hasheq((message . "svc-fit: sample-weight: class 1 has no row of positive weight")
-            (#:C . 0.1)
-            (host-weights . ,(faint 1)))
-    #hasheq((message . "svc-fit: X: row 0: expected a squared norm of at most") (X . ,(scaled 1e19)))
-    #hasheq((message
-             .
-             "svc-fit: sample-weight: row 0: C*w overflows float32; lower #:C or rescale the weights")
-            (#:C . 1e30)
-            (host-weights . ,heavy-weights))
-    #hasheq((message . "svc-fit: C: 3.4028235677973366e+38 overflows float32")
-            (#:C . ,float32-overflow-boundary))
-    #hasheq((message . "svc-fit: the kernel can overflow (bound ")
-            (#:kernel . poly)
-            (#:degree . 40)
-            (#:coef0 . 1)
-            (#:gamma . 1))
-    #hasheq((message . "svc-fit: X: the kernel matrix can overflow float32 (bound ")
-            (#:kernel . precomputed)
-            (X . ,(gram-scaled gram 1e36)))
-    #hasheq((message . "svc-fit: X: element (0, 1) is ")
-            (#:kernel . precomputed)
-            (X . ,(gram-with (gram-scaled gram 1e36) 0 1 0.5)))))
+  (refusal-rows
+   `(["svc-fit: C: 1e+39 overflows float32" (#:C . 1e39)]
+     ["svc-fit: C: 1e-50 rounds to 0 in float32" (#:C . 1e-50)]
+     ["svc-fit: tol: 1e-50 rounds to 0 in float32" (#:tol . 1e-50)]
+     ["svc-fit: gamma: 1e+39 overflows float32" (#:gamma . 1e39)]
+     ["svc-fit: coef0: -1e+39 overflows float32" (#:coef0 . -1e39)]
+     ["svc-fit: gamma: expected a value finite in float32, got " (X . ,(scaled 1e-20))]
+     ["svc-fit: sample-weight: class 1 has no row of positive weight"
+      (#:C . 0.1)
+      (host-weights . ,(faint 1))]
+     ["svc-fit: X: row 0: expected a squared norm of at most" (X . ,(scaled 1e19))]
+     ["svc-fit: sample-weight: row 0: C*w overflows float32; lower #:C or rescale the weights"
+      (#:C . 1e30)
+      (host-weights . ,heavy-weights)]
+     ["svc-fit: C: 3.4028235677973366e+38 overflows float32" (#:C . ,float32-overflow-boundary)]
+     ["svc-fit: the kernel can overflow (bound "
+      (#:kernel . poly)
+      (#:degree . 40)
+      (#:coef0 . 1)
+      (#:gamma . 1)]
+     ["svc-fit: X: the kernel matrix can overflow float32 (bound "
+      (#:kernel . precomputed)
+      (X . ,(gram-scaled gram 1e36))]
+     ["svc-fit: X: element (0, 1) is "
+      (#:kernel . precomputed)
+      (X . ,(gram-with (gram-scaled gram 1e36) 0 1 0.5))])))
 
 (define float64-rows
-  `(#hasheq((message
-             .
-             "svc-fit: sample-weight: row 0: C*w overflows float64; lower #:C or rescale the weights")
-            (#:C . 1e300)
-            (host-weights . ,heavy-weights))
-    #hasheq((message . "svc-fit: X: the kernel matrix can overflow float64 (bound ")
-            (#:kernel . precomputed)
-            (X . ,(gram-scaled gram 1e306)))))
+  (refusal-rows
+   `(["svc-fit: sample-weight: row 0: C*w overflows float64; lower #:C or rescale the weights"
+      (#:C . 1e300)
+      (host-weights . ,heavy-weights)]
+     ["svc-fit: X: the kernel matrix can overflow float64 (bound "
+      (#:kernel . precomputed)
+      (X . ,(gram-scaled gram 1e306))])))
 
 (define (fit-call dt row)
   (define X (on-matrix (hash-ref row 'X rows) dt))

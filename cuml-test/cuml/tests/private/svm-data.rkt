@@ -31,7 +31,7 @@
          (only-in math/flonum fltanh)
          (only-in racket/flonum ->fl fl* fl+ fl- flexp flexpt flvector in-flvector)
          (only-in racket/list first)
-         (only-in racket/match match match-define struct*)
+         (only-in racket/match match match-define match-lambda struct*)
          (only-in racket/math exact-floor)
          (only-in racket/string string-prefix?)
          (only-in rackunit check-pred check-true)
@@ -68,6 +68,7 @@
          native-case
          precomputed-cases
          precomputed-weighted-cases
+         refusal-rows
          result->svm-fit
          svr-kkt-cases
          svr-precomputed-cases
@@ -91,6 +92,11 @@
                   #:epsilon [epsilon 1/10]
                   #:source [source #f])
   (make-svr-case name X y w C kernel dtype gamma source epsilon))
+
+(define (refusal-rows table)
+  (map (match-lambda
+         [(cons message options) (make-immutable-hasheq (cons (cons 'message message) options))])
+       table))
 
 (define (check-refused prefix thunk)
   (define e (raised thunk))

@@ -217,6 +217,10 @@
       # stages libglmnetcompat from GLMNET_NATIVE_LIB_PATH into native-libs.
       installGlmnet = skip: ''
         export GLMNET_NATIVE_LIB_PATH=${glmnetNative}
+        ${copyGlmnet skip}
+      '';
+
+      copyGlmnet = skip: ''
         _glmnet_src="$(mktemp -d)/glmnet"
         cp -r ${glmnet}/glmnet "$_glmnet_src"
         chmod -R u+w "$_glmnet_src"
@@ -231,11 +235,20 @@
       # libraries: RAFT_NATIVE_LIB_PATH supplies the nix-built shim.
       installRaft = dest: skip: ''
         export RAFT_NATIVE_LIB_PATH=${raft.shim}
+        ${linkRaft dest skip}
+      '';
+
+      linkRaft = dest: skip: ''
         _raft_root="${dest}"
         if [ ! -d "$_raft_root/raft" ]; then
+          rm -rf "$_raft_root"
           mkdir -p "$(dirname "$_raft_root")"
-          cp -r ${rkt-raft} "$_raft_root"
-          chmod -R u+w "$_raft_root"
+          find "$(dirname "$_raft_root")" -maxdepth 1 -name "$(basename "$_raft_root").partial.*" \
+            -mmin +60 -exec rm -rf -- {} +
+          _raft_partial=$(mktemp -d "$_raft_root.partial.XXXXXX")
+          cp -r ${rkt-raft}/. "$_raft_partial" || { rm -rf "$_raft_partial"; false; }
+          chmod -R u+w "$_raft_partial"
+          mv -T "$_raft_partial" "$_raft_root" || { rm -rf "$_raft_partial"; [ -d "$_raft_root/raft" ]; }
         fi
         raco pkg install --batch --deps fail --no-setup --link --scope user ${skip} \
           --name raft-x86_64-linux "$_raft_root/raft-x86_64-linux"
@@ -557,21 +570,149 @@
         touch $out
       '';
 
+      provisionLintedStamp =
+        let
+          fakeRaco = pkgs.writeShellScriptBin "raco" ''
+            [ -z "''${FAKE_RACO_FAIL_ALL:-}" ] || exit 1
+            if [ -n "''${FAKE_RACO_FAIL:-}" ]; then
+              case " $* " in
+                *" --name $FAKE_RACO_FAIL "*) exit 1 ;;
+              esac
+            fi
+          '';
+          fakeRacket = pkgs.writeShellScriptBin "racket" ''
+            printf '%s' "$PLTUSERHOME/bin"
+          '';
+          fakeCp = pkgs.writeShellScriptBin "cp" ''
+            case "$2" in
+              ${rkt-raft} | ${rkt-raft}/.)
+                if [ -n "''${FAKE_CP_INTERRUPT:-}" ]; then
+                  mkdir -p "$3/raft"
+                  exit 1
+                fi
+                if [ -n "''${FAKE_CP_RACE:-}" ]; then
+                  mkdir -p "$FAKE_CP_RACE/raft-x86_64-linux"
+                fi
+                ;;
+            esac
+            exec ${pkgs.coreutils}/bin/cp "$@"
+          '';
+          infoFilesOnly = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions (map (p: ./. + "/${p}") infoFilePaths);
+          };
+          linted = pkgs.writeText "provision-linted" provisionLinted;
+          defaultShell = pkgs.writeText "provision-default-shell" (defaultTools + defaultResyntax);
+          ciTools' = pkgs.writeText "provision-ci-tools" ciTools;
+          ciResyntax' = pkgs.writeText "provision-ci-resyntax" ciResyntax;
+        in
+        pkgs.runCommand "rkt-cuml-provision-linted-stamp" { } ''
+          unset GITHUB_ACTIONS
+          export PLTUSERHOME=$TMPDIR/home
+          export PATH=${fakeRaco}/bin:${fakeRacket}/bin:${fakeCp}/bin:$PATH
+          raft_root=$PLTUSERHOME/${baseNameOf (toString rkt-raft)}
+          mkdir -p "$PLTUSERHOME"
+          ${pkgs.coreutils}/bin/cp -r ${infoFilesOnly} checkout
+          cd checkout
+          fail() { echo "$1" >&2; exit 1; }
+          partials() { find "$PLTUSERHOME" -maxdepth 1 -name "$(basename "$raft_root").partial.*" | wc -l; }
+          provision() {
+            rc=0
+            env "$@" ${pkgs.runtimeShell} "$hook" || rc=$?
+            stamps=$(find "$PLTUSERHOME" -maxdepth 1 -name "$stamp_glob" | wc -l)
+          }
+
+          hook=${linted}
+          stamp_glob='.cuml-linked-*'
+
+          provision FAKE_RACO_FAIL=glmnet
+          [ "$rc" = 0 ] || fail "a failed step outside CI exits the shell hook ($rc)"
+          [ "$stamps" = 0 ] || fail "a failed glmnet install left $stamps stamps"
+          provision FAKE_RACO_FAIL=glmnet GITHUB_ACTIONS=true
+          [ "$rc" != 0 ] || fail "a failed step in CI does not exit the shell hook"
+          [ "$stamps" = 0 ] || fail "a failed glmnet install in CI left $stamps stamps"
+          provision FAKE_CP_INTERRUPT=1
+          [ "$stamps" = 0 ] || fail "an interrupted rkt-raft copy left $stamps stamps"
+          [ ! -e "$raft_root" ] || fail "an interrupted rkt-raft copy is in place at $raft_root"
+          [ "$(partials)" = 0 ] || fail "an interrupted rkt-raft copy left $(partials) $raft_root.partial.* copies"
+          mkdir -p "$raft_root.partial.stale1/raft" "$raft_root.partial.fresh1/raft"
+          touch -d '2 hours ago' "$raft_root.partial.stale1"
+          provision FAKE_CP_RACE="$raft_root.partial"
+          [ "$rc" = 0 ] || fail "a provisioning run racing another shell's copy exited $rc"
+          [ "$stamps" = 1 ] || fail "a provisioning run racing another shell's copy left $stamps stamps, not 1"
+          [ -f "$raft_root/raft/info.rkt" ] || fail "a copy racing another shell's left a partial rkt-raft at $raft_root"
+          [ ! -e "$raft_root.partial.stale1" ] || fail "a stale $raft_root.partial.stale1 survives"
+          [ -d "$raft_root.partial.fresh1" ] || fail "another shell's in-flight $raft_root.partial.fresh1 was deleted"
+          [ "$(partials)" = 1 ] || fail "$(partials) $raft_root.partial.* copies, not just the in-flight one"
+          rm -rf "$raft_root" "$raft_root.partial" "$raft_root.partial.fresh1" "$PLTUSERHOME"/$stamp_glob
+          mkdir -p "$raft_root/raft-x86_64-linux"
+          provision
+          [ "$rc" = 0 ] || fail "a run over a root without raft exited $rc"
+          [ "$stamps" = 1 ] || fail "a run over a root without raft left $stamps stamps, not 1"
+          [ -f "$raft_root/raft/info.rkt" ] || fail "a run over a root without raft left no $raft_root/raft/info.rkt"
+          provision
+          [ "$stamps" = 1 ] || fail "a stamped run left $stamps stamps, not 1"
+
+          hook=${defaultShell}
+          stamp_glob='.*-installed-*'
+          provision FAKE_RACO_FAIL_ALL=1 GITHUB_ACTIONS=true
+          [ "$rc" = 0 ] || fail "a failed lint-tool or Resyntax install in CI exits the default shell ($rc)"
+          [ "$stamps" = 0 ] || fail "a failed lint-tool or Resyntax install left $stamps stamps"
+          hook=${ciTools'}
+          provision FAKE_RACO_FAIL_ALL=1 GITHUB_ACTIONS=true
+          [ "$rc" != 0 ] || fail "a failed lint-tool install in CI does not exit the .#ci shell"
+          [ "$stamps" = 0 ] || fail "a failed lint-tool install in CI left $stamps stamps"
+          hook=${ciResyntax'}
+          provision FAKE_RACO_FAIL_ALL=1 GITHUB_ACTIONS=true
+          [ "$rc" != 0 ] || fail "a failed Resyntax install in CI does not exit the .#ci shell"
+          [ "$stamps" = 0 ] || fail "a failed Resyntax install in CI left $stamps stamps"
+          echo "stamped writes a stamp only for a whole run and exits in CI only for a required step; rkt-raft is copied whole"
+          touch $out
+        '';
+
+      # The body runs as a `set -e` subshell, never as a condition, so its
+      # first failing step stops it; the stamp is written only if it exits 0.
+      stamped =
+        {
+          name,
+          id,
+          message,
+          body,
+          required ? true,
+        }:
+        ''
+          _stamp="$PLTUSERHOME/.${name}-$(${id})"
+          if [ ! -f "$_stamp" ]; then
+            echo "${message} into $PLTUSERHOME"
+            rm -f "$PLTUSERHOME"/.${name}-* 2>/dev/null || true
+            (
+              set -e
+              ${body}
+            )
+            if [ "$?" = 0 ]; then
+              touch "$_stamp"
+            else
+              echo "FAILED: ${message}; not stamped, so the next shell entry retries" >&2
+              ${lib.optionalString required ''[ -z "''${GITHUB_ACTIONS:-}" ] || exit 1''}
+            fi
+          fi
+        '';
+
+      infoFilePaths = map (p: "${p}/info.rkt") cumlPackages;
+
+      infoFiles = lib.concatStringsSep " " infoFilePaths;
+
       provisionRacket = ''
         export CUML_NATIVE_LIB_PATH=${shim}
         ${stageNativeLibs shim}
         if [ "$_stage_failed" != 0 ]; then
           echo "  *** a cuML shim was NOT staged; cuml will load a stale shim or none." >&2
         fi
-        _info_hash=$(printf '%s\n' ${shim} \
-                     | cat - ${lib.concatMapStringsSep " " (p: "${p}/info.rkt") cumlPackages} \
-                     | sha256sum | cut -c1-16)
-        _pkg_stamp="$PLTUSERHOME/.cuml-installed-$_info_hash"
-        if [ ! -f "$_pkg_stamp" ]; then
-          echo "Installing raft and the cuml packages into $PLTUSERHOME (link mode)"
-          rm -f "$PLTUSERHOME"/.cuml-installed-* 2>/dev/null || true
-          (
-            set -e
+        ${stamped {
+          name = "cuml-installed";
+          id = "printf '%s\\n' ${shim} | cat - ${infoFiles} | sha256sum | cut -c1-16";
+          message = "Installing raft and the cuml packages (link mode)";
+          body = ''
             ${installThreading "--skip-installed"}
             ${installDocsDeps "--skip-installed"}
             ${installGlmnet "--skip-installed"}
@@ -581,52 +722,67 @@
               raco setup -j 4 --pkgs raft-x86_64-linux raft datasets-core datasets-uci threading-doc
             raco setup -j 4 --no-docs --pkgs glmnet
             raco setup -j 4 --no-docs --pkgs ${cumlPackageNames}
-          )
-          _setup_rc=$?
-          if [ "$_setup_rc" = 0 ]; then
-            touch "$_pkg_stamp"
-          else
-            echo "cuml setup FAILED; not stamped, so the next shell entry retries" >&2
-          fi
-        fi
+          '';
+        }}
         export RAFT_NATIVE_LIB_PATH=${raft.shim}
         export GLMNET_NATIVE_LIB_PATH=${glmnetNative}
       '';
 
-      provisionTools = ''
-        _tools_id=$(printf '%s' "${racketTools.sources}" | sha256sum | cut -c1-16)
-        _tools_stamp="$PLTUSERHOME/.tools-installed-$_tools_id"
-        if [ ! -f "$_tools_stamp" ]; then
-          echo "Installing raco fmt, raco review and cuml-lint into $PLTUSERHOME"
-          rm -f "$PLTUSERHOME"/.tools-installed-* 2>/dev/null || true
-          if raco pkg install --batch -j 4 --copy --no-docs --scope user --skip-installed \
-               ${racketTools.sources}/*/ \
-             && raco pkg install --batch -j 4 --no-docs --scope user --skip-installed \
-                  --link --name cuml-lint "$PWD/lint"; then
-            touch "$_tools_stamp"
-          else
-            echo "tool setup FAILED; not stamped, so the next shell entry retries" >&2
-          fi
-        fi
-      '';
+      provisionLinted = stamped {
+        name = "cuml-linked";
+        id = "cat ${infoFiles} | sha256sum | cut -c1-16";
+        message = "Linking raft and the cuml packages for Resyntax (no native libraries)";
+        body = ''
+          ${installThreading "--skip-installed"}
+          ${installDocsDeps "--skip-installed"}
+          ${copyGlmnet "--skip-installed"}
+          ${linkRaft "$PLTUSERHOME/${baseNameOf (toString rkt-raft)}" "--skip-installed"}
+          ${installCuml "--skip-installed"}
+          raco setup -j 4 --no-docs --pkgs raft-x86_64-linux raft datasets-core datasets-uci glmnet \
+            ${cumlPackageNames}
+        '';
+      };
 
-      provisionResyntax = ''
-        _lint_id=$(printf '%s' "${resyntaxSource}" | sha256sum | cut -c1-16)
-        _lint_stamp="$PLTUSERHOME/.resyntax-installed-$_lint_id"
-        if [ ! -f "$_lint_stamp" ]; then
-          echo "Installing Resyntax into $PLTUSERHOME"
-          rm -f "$PLTUSERHOME"/.resyntax-installed-* 2>/dev/null || true
-          if raco pkg install --batch -j 4 --auto --no-docs --scope user \
-               --skip-installed "${resyntaxSource}" \
-             && raco pkg update --batch --auto --update-deps --no-docs \
-                  --scope user "${resyntaxSource}"; then
-            touch "$_lint_stamp"
-          else
-            echo "Resyntax setup FAILED; not stamped, so the next shell entry retries" >&2
-          fi
-        fi
-        export PATH="$(racket -e '(require setup/dirs)(display (path->string (find-user-console-bin-dir)))'):$PATH"
-      '';
+      provisionTools =
+        { required }:
+        stamped {
+          inherit required;
+          name = "tools-installed";
+          id = "printf '%s' '${racketTools.sources}' | sha256sum | cut -c1-16";
+          message = "Installing raco fmt, raco review and cuml-lint";
+          body = ''
+            raco pkg install --batch -j 4 --copy --no-docs --scope user --skip-installed \
+              ${racketTools.sources}/*/
+            raco pkg install --batch -j 4 --no-docs --scope user --skip-installed \
+              --link --name cuml-lint "$PWD/lint"
+          '';
+        };
+
+      defaultTools = provisionTools { required = false; };
+
+      ciTools = provisionTools { required = true; };
+
+      defaultResyntax = provisionResyntax { required = false; };
+
+      ciResyntax = provisionResyntax { required = true; };
+
+      provisionResyntax =
+        { required }:
+        stamped {
+          inherit required;
+          name = "resyntax-installed";
+          id = "printf '%s' '${resyntaxSource}' | sha256sum | cut -c1-16";
+          message = "Installing Resyntax";
+          body = ''
+            raco pkg install --batch -j 4 --auto --no-docs --scope user \
+              --skip-installed "${resyntaxSource}"
+            raco pkg update --batch --auto --update-deps --no-docs \
+              --scope user "${resyntaxSource}"
+          '';
+        }
+        + ''
+          export PATH="$(racket -e '(require setup/dirs)(display (path->string (find-user-console-bin-dir)))'):$PATH"
+        '';
 
       # The host's ~/.bashrc puts CUDA 11.7 on LD_LIBRARY_PATH, where it would
       # shadow the CUDA 13 libraries. The host has no /run/opengl-driver, so
@@ -710,6 +866,7 @@
         inherit shim layout;
         shim-sanitizers = shimSanitizers;
         racket-home-keys = racketHomeKeys;
+        provision-linted-stamp = provisionLintedStamp;
         racket = racketPackage;
         racket-review = racketReview;
         formatting = treefmtEval.config.build.check self;
@@ -744,14 +901,12 @@
           ]
           ++ cudaDevLibs;
           CUML_SOURCE_DIR = "${cumlSrc}/cpp/src";
-          shellHook = inCheckout (
-            gpuHook + racketHome + provisionRacket + provisionTools + provisionResyntax
-          );
+          shellHook = inCheckout (gpuHook + racketHome + provisionRacket + defaultTools + defaultResyntax);
         };
 
         ci = pkgs.mkShell {
           packages = [ racket ];
-          shellHook = inCheckout (racketHome + provisionTools + provisionResyntax);
+          shellHook = inCheckout (racketHome + provisionLinted + ciTools + ciResyntax);
         };
       };
 

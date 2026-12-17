@@ -223,3 +223,11 @@ packet (§4) has the detail.
 | V2 #170 | NaN or ±inf in the kernel matrix fits silently, with non-finite predictions; Python and sklearn refuse | `svcFit`, `svrFit` | refused (U16) |
 | V2 #170 | no symmetry check: one asymmetric entry fits silently; a strongly asymmetric matrix (K + ½N(0,1)) gives no return in 240 s (float32 svc and svr), a silent fit (float64 svc) or U1's abort (float64 svr). Python and sklearn accept it | `SmoSolver` | refused, naming the first asymmetric pair (U17) |
 | V2 #170 | Python cuML computes `'scale'` γ on the kernel matrix (ZeroDivisionError on a constant one; sklearn accepts it) and accepts γ −1, degree −2 or 2.5 and coef0 NaN with precomputed (sklearn refuses) | `SVMBase._get_gamma`, `SVC`, `SVR` | validated as sklearn does, never resolved (U18) |
+
+## Tooling
+
+Resyntax at `resyntaxRev` 40f3497 (`nix/racket-tools.nix`), the devshell's and CI's.
+
+| found | behaviour | repro | rkt-cuml |
+|---|---|---|---|
+| V0 #175 | a file that unquotes inside a quasiquoted hash literal is skipped whole ("source-analyze: visit is missing original path"), and `resyntax analyze` still exits 0; the same file with `(hasheq 'a x)` is analysed | ``#lang racket/base`` ``(define x 1)`` ``(list `#hasheq((a . ,x)))`` | `scripts/resyntax.sh` fails on a `skipping` line with nothing after the path, followed by ` encountered an error during …`, naming the file and the error (`resyntax-skip-test.rkt`); tables build hashes from quasiquoted association lists (`svc-refusal-test.rkt`) |
