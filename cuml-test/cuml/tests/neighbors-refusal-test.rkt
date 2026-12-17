@@ -6,11 +6,12 @@
                   nearest-neighbors-result)
          (only-in racket/match match-define)
          (only-in rackunit check-equal? test-case)
-         (only-in raft device-matrix device-matrix->list* list*->device-matrix)
+         (only-in raft device-matrix list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" scaled-rows)
          (only-in "private/cuml-error.rkt" check-cuml-error prefixed)
-         (only-in "private/linear-data.rkt" dtypes))
+         (only-in "private/linear-data.rkt" dtypes)
+         (only-in "private/neighbors-data.rkt" listed))
 
 (define rows
   (for/list ([i (in-range 12)])
@@ -187,18 +188,14 @@
 (define (searching forged query)
   (lambda () (apply nearest-neighbors-kneighbors forged query)))
 
-(define (listed D I)
-  (list (device-matrix->list* D) (device-matrix->list* I)))
-
 (test-gpu "a forged result is re-validated before the search"
   (define r (nearest-neighbors-fit (on rows 'float32)))
   (for* ([p (in-list '(0.0 +nan.0))]
          [query (in-list (queries rows))])
-    (refused (format "nearest-neighbors-kneighbors: p: expected a real at least 1, or +inf.0, got ~a"
-                     p)
-             (searching
-              (struct-copy nearest-neighbors-result r [effective-metric 'minkowski] [effective-p p])
-              query)))
+    (refused
+     (format "nearest-neighbors-kneighbors: p: expected a real at least 1, or +inf.0, got ~a" p)
+     (searching (struct-copy nearest-neighbors-result r [effective-metric 'minkowski] [effective-p p])
+                query)))
   (refused (string-append "nearest-neighbors-kneighbors: metric 'haversine: result: expected 2 "
                           "columns (latitude and longitude in radians), got 3")
            (lambda ()
@@ -218,9 +215,8 @@
     (#rx"^result: row 0: expected a squared norm of at most 4.253529586511731e\\+37, got "
      euclidean
      ,(with-cell 1e19))
-    (#rx"^result: row 0, column 0: expected a finite value, got nan$"
-     jensenshannon
-     ,(with-cell +nan.0))))
+    (#rx"^result: row 0, column 0: expected a finite value, got nan$" jensenshannon
+                                                                      ,(with-cell +nan.0))))
 
 (test-gpu "a forged result's rows are scanned as fit scans X, before the query"
   (define r (nearest-neighbors-fit (on rows 'float32)))
@@ -228,11 +224,9 @@
          [query (in-list (queries (with-cell -inf.0)))])
     (match-define (list pattern metric bad) row)
     (refused (prefixed "nearest-neighbors-kneighbors: " pattern)
-             (searching (struct-copy nearest-neighbors-result
-                                     r
-                                     [X (on bad 'float32)]
-                                     [effective-metric metric])
-                        query))))
+             (searching
+              (struct-copy nearest-neighbors-result r [X (on bad 'float32)] [effective-metric metric])
+              query))))
 
 (test-gpu "a forged exact p is searched as its flonum twin"
   (define r (nearest-neighbors-fit (on rows 'float32)))

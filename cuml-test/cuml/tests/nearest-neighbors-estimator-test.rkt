@@ -18,14 +18,12 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" check-cuml-error)
          (only-in "private/linear-data.rkt" dtypes)
+         (only-in "private/neighbors-data.rkt" listed)
          (only-in "private/neighbors-oracle.rkt" tie-equal?))
 
 (define rows
   (for/list ([i (in-range 30)])
     (list (* 0.5 (modulo (* 7 i) 13)) (* 0.25 (modulo (* 5 i) 11)) (* 0.125 (modulo (* 3 i) 17)))))
-
-(define (listed D I)
-  (list (device-matrix->list* D) (device-matrix->list* I)))
 
 (define (check-same-search estimator procedure)
   (match-define (list D I) (call-with-values estimator listed))

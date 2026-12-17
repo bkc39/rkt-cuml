@@ -150,7 +150,10 @@
                                      [effective-metric metric]
                                      [effective-p p]))
     result)
-  (define searched-p (if (eq? metric 'minkowski) (p-value/who who p) 0.0))
+  (define searched-p
+    (if (eq? metric 'minkowski)
+        (p-value/who who p)
+        0.0))
   (when X
     (match-define (list _ given) (shape X))
     (unless (= given columns)

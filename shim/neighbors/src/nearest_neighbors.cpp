@@ -119,8 +119,8 @@ struct search {
   double largest;
 };
 
-double checked_result(const matrix<float, int64_t>& x, int32_t metric,
-                      double p, rmm::cuda_stream_view stream) {
+double checked_result(const matrix<float, int64_t>& x, int32_t metric, double p,
+                      rmm::cuda_stream_view stream) {
   require_bounded("result", x, stream);
   require_searchable("result", x, metric, stream);
   if (!overflow_checked(metric, p)) {
@@ -188,9 +188,8 @@ void kneighbors_into(const raft::handle_t& handle,
   require_bounded("X", q.rows, stream);
   require_searchable("X", q.rows, s.metric, stream);
   if (overflow_checked(s.metric, s.p)) {
-    const double largest =
-        std::max(s.largest,
-                 largest_magnitude(q.rows.data, q.rows.n * q.rows.d, stream));
+    const double largest = std::max(
+        s.largest, largest_magnitude(q.rows.data, q.rows.n * q.rows.d, stream));
     require_minkowski_sums("X", largest, s.p, x.d);
   }
   std::optional<buffer<float>> copy;

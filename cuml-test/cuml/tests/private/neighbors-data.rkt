@@ -16,6 +16,7 @@
          haversine-rows
          integer-rows
          kinds
+         listed
          normal-rows
          offset-rows
          referee-cases
@@ -153,6 +154,9 @@
 (define (search X metric k #:p [p 2] #:query [Q #f] #:dtype [dt 'float32])
   (define r (nearest-neighbors-fit (list*->device-matrix X #:dtype dt) #:metric metric #:p p))
   (nearest-neighbors-kneighbors r (and Q (list*->device-matrix Q #:dtype dt)) #:n-neighbors k))
+
+(define (listed D I)
+  (list (device-matrix->list* D) (device-matrix->list* I)))
 
 (define (searched X metric k #:p [p 2] #:query [Q #f] #:dtype [dt 'float32])
   (define-values (D I) (search X metric k #:p p #:query Q #:dtype dt))
