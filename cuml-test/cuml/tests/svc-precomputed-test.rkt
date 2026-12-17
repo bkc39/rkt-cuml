@@ -2,7 +2,7 @@
 
 (require (only-in cuml/svm svc-fit svc-result-n-features-in)
          (only-in racket/list first)
-         (only-in rackunit check-equal? test-case)
+         (only-in rackunit check-equal? check-false check-true test-case)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes law-case on-matrix)
          (only-in "private/svm-data.rkt" dyadic-blobs gram-case kernels precomputed-cases)
@@ -11,7 +11,8 @@
                   check-determinism
                   check-gram-exact
                   check-linear-identity
-                  check-shape-laws))
+                  check-shape-laws
+                  exact-dot?))
 
 (define (linear-cases)
   (cases-of (precomputed-cases) #:sources '(linear)))
@@ -23,6 +24,12 @@
 
 (define (first-of dt source)
   (first (cases-of (precomputed-cases) #:dtypes (list dt) #:sources (list source))))
+
+(test-case "G0 bounds every partial sum, not only the cancelled total"
+  (check-true (exact-dot? '(1.0 1.0) '(1.0 -1.0)))
+  (check-equal? (+ (* 64.0 64.0) (* 64.0 -64.0)) 0.0)
+  (check-false (exact-dot? '(64.0 64.0) '(64.0 -64.0)))
+  (check-false (exact-dot? '(0.5 1e-3) '(1.0 1.0))))
 
 (test-gpu "the linear Grams of the grid's dyadic rows are exact in both dtypes"
   (check-cases (cons (big 'float32) (cases-of (linear-cases) #:dtypes '(float32))) check-gram-exact))

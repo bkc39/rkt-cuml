@@ -10,7 +10,7 @@
                   svr-result-n-features-in
                   svr-result-support-vectors
                   svr-result?)
-         (only-in racket/list first)
+         (only-in racket/list first take)
          (only-in racket/match match match-define struct*)
          (only-in rackunit check-equal? check-false check-pred check-true test-case)
          (only-in raft device-matrix->list*)
@@ -39,6 +39,7 @@
          check-gram-exact
          check-linear-identity
          check-shape-laws
+         exact-dot?
          gram-asymmetric
          gram-noisy
          gram-scaled
@@ -52,27 +53,40 @@
   (with-cell G 0 1 (+ 1.0 g₀₁)))
 
 (define (gram-scaled G by)
-  (for/list ([row (in-list G)])
-    (map (lambda (g) (* by g)) row)))
+  (map (lambda (row) (map (lambda (g) (* by g)) row)) G))
 
 (define (gram-noisy G seed)
   (define next (normal-source seed))
-  (for/list ([row (in-list G)])
-    (map (lambda (g) (+ g (/ (next) 2))) row)))
+  (map (lambda (row) (map (lambda (g) (+ g (/ (next) 2))) row)) G))
 
-(define (exact-in-both? g)
-  (define scaled (* 4096 (inexact->exact g)))
-  (and (integer? scaled) (< (abs scaled) (expt 2 24))))
+(struct dyadic (numerators exponent))
+
+(define (->dyadic row)
+  (define xs (map inexact->exact row))
+  (define e (for/fold ([e 0]) ([x (in-list xs)]) (max e (sub1 (integer-length (denominator x))))))
+  (dyadic (map (lambda (x) (* x (expt 2 e))) xs) e))
+
+(define (dyadic-exact-dot? a b)
+  (match-define (dyadic ns ea) a)
+  (match-define (dyadic ms eb) b)
+  (define scale (expt 2 (- 12 ea eb)))
+  (define products (map * ns ms))
+  (and (andmap (lambda (p) (integer? (* p scale))) products)
+       (< (* scale (apply + (map abs products))) (expt 2 24))))
+
+(define (exact-dot? a b)
+  (dyadic-exact-dot? (->dyadic a) (->dyadic b)))
 
 (define (check-gram-exact c)
   (define source (svm-case-source c))
   (define points (gram-source-points source))
   (define fresh (fresh-rows 200 (length (first points)) (length points)))
   (law-case "G0"
+    (define dyadic-points (map ->dyadic points))
     (for ([rows (in-list (list points fresh))])
-      (check-true (for*/and ([row (in-list (gram-rows source rows))]
-                             [g (in-list row)])
-                    (exact-in-both? g))))))
+      (check-true (for*/and ([row (in-list (map ->dyadic rows))]
+                             [point (in-list dyadic-points)])
+                    (dyadic-exact-dot? row point))))))
 
 (define (fit-parts r)
   (match-define (struct* svm-fit ([support s] [dual d] [b b] [n-support n] [n-iter it]))
@@ -117,10 +131,9 @@
     (for ([columns (in-list (list (- n 1) (+ n 1)))])
       (define rows
         (for/list ([row (in-list (gram-rows source points))])
-          (for/list ([j (in-range columns)])
-            (if (< j n)
-                (list-ref row j)
-                0.0))))
+          (if (< columns n)
+              (take row columns)
+              (append row '(0.0)))))
       (check-refused (format "~a: X: expected ~a columns, got ~a" refusal-prefix n columns)
                      (lambda () (decisions r (on-matrix rows dt)))))))
 
