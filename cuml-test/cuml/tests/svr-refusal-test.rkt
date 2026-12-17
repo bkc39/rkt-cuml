@@ -328,15 +328,15 @@
                      (lambda () (svr-predict p (on-matrix (map (lambda (r) (cons 0.0 r)) gram) dt))))
       (check-refused "svr-predict: X: row 0, column 1: expected a finite value, got nan"
                      (lambda () (svr-predict p (on-matrix (gram-with gram 0 1 +nan.0) dt))))
+      (for ([f (in-list forged)])
+        (match-define (list result message) f)
+        (test-case message
+          (check-refused (format "svr-predict: ~a" message) (lambda () (svr-predict result G)))))
       (for ([index (in-list '(40 -1))])
         (check-refused (format "svr-predict: support: element ~a: expected an index below 40, got ~a"
                                (- (length support) 1)
                                index)
                        (lambda () (svr-predict (outside index) G))))
-      (for ([f (in-list forged)])
-        (match-define (list result message) f)
-        (test-case message
-          (check-refused (format "svr-predict: ~a" message) (lambda () (svr-predict result G)))))
       (check-refused
        "svr-predict: support-vectors: expected none for kernel 4"
        (lambda () (svr-predict (struct-copy svr-result p [support-vectors (on-matrix rows dt)]) G)))
