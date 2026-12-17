@@ -2,10 +2,17 @@
 
 (require (only-in cuml/svm svc-fit svc-result-n-features-in)
          (only-in racket/list first)
-         (only-in rackunit check-equal? check-false check-true test-case)
+         (only-in racket/match exn:misc:match?)
+         (only-in rackunit check-equal? check-exn check-false check-pred check-true test-case)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes law-case on-matrix)
-         (only-in "private/svm-data.rkt" dyadic-blobs gram-case kernels precomputed-cases)
+         (only-in "private/svm-data.rkt"
+                  dyadic-blobs
+                  gram-case
+                  kernels
+                  native-case
+                  precomputed-cases
+                  svm-case?)
          (only-in "private/svm-oracle.rkt" cases-of check-cases)
          (only-in "private/svm-precomputed.rkt"
                   check-determinism
@@ -30,6 +37,13 @@
   (check-equal? (+ (* 64.0 64.0) (* 64.0 -64.0)) 0.0)
   (check-false (exact-dot? '(64.0 64.0) '(64.0 -64.0)))
   (check-false (exact-dot? '(0.5 1e-3) '(1.0 1.0))))
+
+(test-case "native-case refits only a linear source, whose kernel needs no degree or coef0"
+  (define (sourced kernel)
+    (gram-case "two points" '((1.0 2.0) (3.0 4.0)) '(0 1) 'float64 #:kernel kernel))
+  (check-pred svm-case? (native-case (sourced 'linear)))
+  (for ([kernel (in-list '(poly rbf sigmoid))])
+    (check-exn exn:misc:match? (lambda () (native-case (sourced kernel))))))
 
 (test-gpu "the linear Grams of the grid's dyadic rows are exact in both dtypes"
   (check-cases (cons (big 'float32) (cases-of (linear-cases) #:dtypes '(float32))) check-gram-exact))

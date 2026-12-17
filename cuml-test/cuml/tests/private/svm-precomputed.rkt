@@ -68,14 +68,18 @@
       (max e (sub1 (integer-length (denominator x))))))
   (dyadic (map (lambda (x) (* x (expt 2 e))) xs) e))
 
+(define grid-bits 12)
+
+(define float32-bits 24)
+
 (define (dyadic-exact-dot? a b)
   (match-define (dyadic ns ea) a)
   (match-define (dyadic ms eb) b)
-  (define shift (- 12 ea eb))
+  (define shift (- grid-bits ea eb))
   (define grain (arithmetic-shift 1 (max 0 (- shift))))
   (define products (map * ns ms))
   (and (andmap (lambda (p) (zero? (remainder p grain))) products)
-       (< (apply + (map abs products)) (arithmetic-shift 1 (- 24 shift)))))
+       (< (apply + (map abs products)) (arithmetic-shift 1 (- float32-bits shift)))))
 
 (define (exact-dot? a b)
   (dyadic-exact-dot? (->dyadic a) (->dyadic b)))
