@@ -245,8 +245,7 @@
 (define (by-2^ k)
   (exact->inexact (expt 2 k)))
 
-(define large-row
-  (list (+ (by-2^ 62) (by-2^ 38) (by-2^ 32)) (- (by-2^ 62) (by-2^ 38) (by-2^ 33))))
+(define large-row (list (+ (by-2^ 62) (by-2^ 38) (by-2^ 32)) (- (by-2^ 62) (by-2^ 38) (by-2^ 33))))
 
 (define small-row
   (list (- (by-2^ -63) (by-2^ -88) (by-2^ -93)) (+ (by-2^ -63) (by-2^ -88) (by-2^ -93))))
