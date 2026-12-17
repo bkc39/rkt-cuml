@@ -266,13 +266,15 @@
 (test-gpu "a float64 X at a threshold is checked once narrowed: refused by fit or searched"
   (for ([edge (in-list narrowed-edges)])
     (match-define (list kws X) edge)
-    (match (or-refused (fit-with 'float64 kws X))
-      [(? string? message) (check-regexp-match #rx"^nearest-neighbors-fit: X: " message)]
-      [r
-       (for ([query (in-list (list (list (on X 'float64)) '()))])
-         (check-pred list?
-                     (searched-or-refused
-                      (lambda () (apply nearest-neighbors-kneighbors r #:n-neighbors 1 query)))))])))
+    (test-case (format "~a" kws)
+      (match (or-refused (fit-with 'float64 kws X))
+        [(? string? message) (check-regexp-match #rx"^nearest-neighbors-fit: X: " message)]
+        [r
+         (for ([query (in-list (list (list (on X 'float64)) '()))])
+           (check-pred list?
+                       (searched-or-refused
+                        (lambda ()
+                          (apply nearest-neighbors-kneighbors r #:n-neighbors 1 query)))))]))))
 
 (test-gpu "a float64 query is bounded once narrowed: refused, or finite distances"
   (define r
