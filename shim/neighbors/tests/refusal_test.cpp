@@ -306,6 +306,34 @@ TEST(Refusal, TheFittedRowsAreScannedForTheMetricInBothModes) {
   }
 }
 
+enum class site : std::uint8_t { fit, self, query };
+
+int64_t allocations_at(const resources& res, site at, double p) {
+  const filled<float> x(res, as<float>(grid()), {rows, cols});
+  record out(res);
+  const allocation_meter meter;
+  const int32_t metric = CUML_NEIGHBORS_METRIC_MINKOWSKI;
+  const int status =
+      at == site::fit
+          ? cuml_neighbors_fit(res.handle, x.view(), &out.r, metric, p)
+          : cuml_neighbors_kneighbors(res.handle, x.view(),
+                                      at == site::self ? nullptr : x.view(),
+                                      &out.r, 2, metric, p);
+  EXPECT_EQ(outcome(status), "accepted");
+  return meter.allocations();
+}
+
+TEST(Refusal, OnlyAMinkowskiPAboveTwoScansForTheLargestMagnitude) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const double gentle = 1.5;
+  const double cubic = 3.0;
+  for (const site at : {site::fit, site::self, site::query}) {
+    EXPECT_LT(allocations_at(res, at, gentle), allocations_at(res, at, cubic))
+        << static_cast<int>(at);
+  }
+}
+
 TEST(Refusal, AStridedViewInHostMemoryIsRefused) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;

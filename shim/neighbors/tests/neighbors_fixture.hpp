@@ -215,6 +215,10 @@ class allocation_meter {
     return stats_.get_bytes_counter().value;
   }
 
+  [[nodiscard]] int64_t allocations() const {
+    return stats_.get_allocations_counter().total;
+  }
+
  private:
   cuda::mr::any_resource<cuda::mr::device_accessible> previous_;
   rmm::mr::statistics_resource_adaptor stats_;
