@@ -1,7 +1,6 @@
 #lang racket/base
 
-(require (only-in cuml/svm/private/kernel precomputed?)
-         (only-in cuml/svm
+(require (only-in cuml/svm
                   svc-decision-function
                   svc-fit
                   svc-predict
@@ -12,6 +11,7 @@
                   svc-result-kernel
                   svc-result-support
                   svc-result-support-vectors)
+         (only-in cuml/svm/private/kernel precomputed?)
          (only-in math/flonum flprev)
          (only-in racket/list make-list)
          (only-in racket/match match match-define)
