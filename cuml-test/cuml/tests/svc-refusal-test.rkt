@@ -287,7 +287,9 @@
                    (lambda () (apply-svc r32 (on-matrix (scaled 1e19) 'float32))))
     (for ([f (in-list forged)])
       (match-define (list result message) f)
-      (define X (on-matrix (if (svc-result-support-vectors result) rows gram) (dtype (svc-result-dual-coef result))))
+      (define X
+        (on-matrix (if (svc-result-support-vectors result) rows gram)
+                   (dtype (svc-result-dual-coef result))))
       (check-refused (format "~a: ~a" who message) (lambda () (apply-svc result X))))))
 
 (test-gpu "cache-size only batches predict: the same labels, decisions within twice R1's bound"
@@ -319,7 +321,8 @@
     (define (outside index)
       (struct-copy svc-result
                    p
-                   [support (list->device-vector (append (cdr support) (list index)) #:dtype 'int32)]))
+                   [support
+                    (list->device-vector (append (cdr support) (list index)) #:dtype 'int32)]))
     (for ([apply-svc (in-list (list svc-predict svc-decision-function))]
           [who (in-list '(svc-predict svc-decision-function))])
       (test-case (format "~a ~a" dt who)

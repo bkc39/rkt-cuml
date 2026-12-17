@@ -63,7 +63,9 @@
 
 (define (->dyadic row)
   (define xs (map inexact->exact row))
-  (define e (for/fold ([e 0]) ([x (in-list xs)]) (max e (sub1 (integer-length (denominator x))))))
+  (define e
+    (for/fold ([e 0]) ([x (in-list xs)])
+      (max e (sub1 (integer-length (denominator x))))))
   (dyadic (map (lambda (x) (* x (expt 2 e))) xs) e))
 
 (define (dyadic-exact-dot? a b)

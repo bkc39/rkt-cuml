@@ -227,9 +227,10 @@
   (check-refused
    "svr-predict: cache-size: expected a positive value, got -1"
    (lambda () (svr-predict (struct-copy svr-result r64 [cache-size -1.0]) (on-matrix rows 'float64))))
-  (check-refused
-   "svr-predict: n-features-in: expected an exact positive integer, got #f"
-   (lambda () (svr-predict (struct-copy svr-result r64 [n-features-in #f]) (on-matrix rows 'float64))))
+  (check-refused "svr-predict: n-features-in: expected an exact positive integer, got #f"
+                 (lambda ()
+                   (svr-predict (struct-copy svr-result r64 [n-features-in #f])
+                                (on-matrix rows 'float64))))
   (check-equal? (dtype (svr-result-support-vectors r64)) 'float64))
 
 (define (refused? dt extremes ε)
@@ -310,9 +311,11 @@
     (define (outside index)
       (struct-copy svr-result
                    p
-                   [support (list->device-vector (append (cdr support) (list index)) #:dtype 'int32)]))
+                   [support
+                    (list->device-vector (append (cdr support) (list index)) #:dtype 'int32)]))
     (define forged
-      `((,(struct-copy svr-result p [cache-size -1.0]) "cache-size: expected a positive value, got -1")
+      `((,(struct-copy svr-result p [cache-size -1.0])
+         "cache-size: expected a positive value, got -1")
         (,(struct-copy svr-result p [n-features-in #f])
          "n-features-in: expected an exact positive integer, got #f")
         ,@(if (eq? dt 'float32)
