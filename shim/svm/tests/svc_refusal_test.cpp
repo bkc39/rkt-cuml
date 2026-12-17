@@ -435,11 +435,9 @@ TEST(svc_refusal, F_apply_takes_support_vectors_or_support_by_kernel) {
             "kernel: expected a code from 0 to 4");
 }
 
-TEST(svc_refusal, F_apply_refuses_a_support_index_outside_the_kernel_rows) {
-  CUMLRKT_REQUIRE_GPU();
-  const resources res;
+std::string applied_with_support(const resources& res, int32_t outside) {
   const filled<float> x(res, narrowed<float>(grid()), {rows, cols});
-  const filled<int32_t> support(res, std::vector<int32_t>{0, cols}, {2});
+  const filled<int32_t> support(res, std::vector<int32_t>{0, outside}, {2});
   const filled<float> dual(res, std::vector<float>{1.0F, -1.0F}, {1, 2});
   const filled<float> intercept(res, std::vector<float>{0.0F}, {1});
   record out(res);
@@ -448,8 +446,40 @@ TEST(svc_refusal, F_apply_refuses_a_support_index_outside_the_kernel_rows) {
       intercept.view(), nullptr, &out.r, CUML_SVM_KERNEL_PRECOMPUTED, 3, 0.0,
       0.0, 1024.0, CUML_SVM_APPLY_DECISION);
   expect_untouched(out);
-  EXPECT_EQ(outcome(status),
+  return outcome(status);
+}
+
+TEST(svc_refusal, F_apply_refuses_a_support_index_outside_the_kernel_rows) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  EXPECT_EQ(applied_with_support(res, cols),
             "support: element 1: expected an index below 2, got 2");
+  EXPECT_EQ(applied_with_support(res, -1),
+            "support: element 1: expected an index below 2, got -1");
+}
+
+TEST(svc_refusal, F_apply_refuses_an_index_overflow_for_every_kernel) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const filled<float> x(res, narrowed<float>(grid()), {rows, cols});
+  const filled<float> sv(res, std::vector<float>{1.0F, 2.0F}, {1, cols});
+  const filled<int32_t> support(res, std::vector<int32_t>{0}, {1});
+  const filled<float> dual(res, std::vector<float>{1.0F}, {1, 1});
+  const filled<float> intercept(res, std::vector<float>{0.0F}, {1});
+  const rr_view forged = shaped(*x.view(), {forged_side, forged_side});
+  for (const int32_t kernel :
+       {CUML_SVM_KERNEL_RBF, CUML_SVM_KERNEL_PRECOMPUTED}) {
+    const bool precomputed = kernel == CUML_SVM_KERNEL_PRECOMPUTED;
+    record out(res);
+    const int status = cuml_svm_apply(
+        res.handle, &forged, precomputed ? nullptr : sv.view(),
+        precomputed ? support.view() : nullptr, dual.view(), intercept.view(),
+        nullptr, &out.r, kernel, 3, 1.0, 0.0, 1024.0, CUML_SVM_APPLY_DECISION);
+    expect_untouched(out);
+    EXPECT_EQ(outcome(status),
+              "X: 46341x46341 elements do not fit the index type")
+        << kernel;
+  }
 }
 
 }  // namespace
