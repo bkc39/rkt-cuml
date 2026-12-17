@@ -223,3 +223,11 @@ packet (§4) has the detail.
 | N0 #118 | empty X gives cudaErrorInvalidValue from `coalesced_reduction`, not a check (U-N8) | `brute_force_knn` | refused |
 | N0 #118 | `brute_force_knn` leaks its `new`-ed `id_ranges` when the search throws (read from `knn.cu`) (U-N9) | `brute_force_knn` | the checks keep it from throwing, a forged result included (kneighbors re-checks the result); out of memory still reaches it |
 | N0 #118 | Jensen–Shannon computes J slightly below 0 for near-identical rows and returns √J = NaN, ranked first: referee "offset 400x3/40 seed 1", query row 18 (0.60595363 0 0.39404637) against fitted row 116 (0.60593241 0 0.39406759); also "clustered 400x3/40 seed 1", query row 8 against row 139 (U-N10) | `brute_force_knn` | clamped to 0 |
+
+## Tooling
+
+Resyntax at `resyntaxRev` 40f3497 (`nix/racket-tools.nix`), the devshell's and CI's.
+
+| found | behaviour | repro | rkt-cuml |
+|---|---|---|---|
+| V0 #175 | a file that unquotes inside a quasiquoted hash literal is skipped whole ("source-analyze: visit is missing original path"), and `resyntax analyze` still exits 0; the same file with `(hasheq 'a x)` is analysed | ``#lang racket/base`` ``(define x 1)`` ``(list `#hasheq((a . ,x)))`` | `scripts/resyntax.sh` fails on a `skipping` line with nothing after the path, followed by ` encountered an error during …`, naming the file and the error (`resyntax-skip-test.rkt`); tables build hashes from quasiquoted association lists (`svc-refusal-test.rkt`) |
