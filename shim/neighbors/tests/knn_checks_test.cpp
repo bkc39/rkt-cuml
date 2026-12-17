@@ -88,13 +88,32 @@ TEST(KnnChecks, MinkowskiSumsAtAndPastTheBound) {
   const double under = edge * 0.999;
   const double over = edge * 1.001;
   const double large = 30.0;
-  EXPECT_NO_THROW(neighbors::require_minkowski_sums("X", huge, euclidean, 1));
+  EXPECT_FALSE(
+      neighbors::overflow_checked(CUML_NEIGHBORS_METRIC_MINKOWSKI, euclidean));
+  EXPECT_FALSE(
+      neighbors::overflow_checked(CUML_NEIGHBORS_METRIC_EUCLIDEAN, cubic));
+  EXPECT_TRUE(
+      neighbors::overflow_checked(CUML_NEIGHBORS_METRIC_MINKOWSKI, cubic));
+  EXPECT_THROW(neighbors::require_minkowski_sums("X", huge, euclidean, 1),
+               cumlrkt::logic_error);
   EXPECT_NO_THROW(neighbors::require_minkowski_sums("X", half, steep, 64));
   EXPECT_NO_THROW(neighbors::require_minkowski_sums("X", under, cubic, 4));
   EXPECT_THROW(neighbors::require_minkowski_sums("X", over, cubic, 4),
                cumlrkt::logic_error);
   EXPECT_THROW(neighbors::require_minkowski_sums("X", large, steep, 3),
                cumlrkt::logic_error);
+}
+
+TEST(KnnChecks, OnlyMinkowskiPassesItsPToCuvs) {
+  const double beyond_float = 1e300;
+  const double cubic = 3.0;
+  EXPECT_EQ(
+      neighbors::searched_p(CUML_NEIGHBORS_METRIC_EUCLIDEAN, beyond_float),
+      0.0F);
+  EXPECT_EQ(neighbors::searched_p(CUML_NEIGHBORS_METRIC_CHEBYSHEV, cubic),
+            0.0F);
+  EXPECT_EQ(neighbors::searched_p(CUML_NEIGHBORS_METRIC_MINKOWSKI, cubic),
+            static_cast<float>(cubic));
 }
 
 TEST(KnnChecks, OnlyTheElevenDenseCodesAreAccepted) {

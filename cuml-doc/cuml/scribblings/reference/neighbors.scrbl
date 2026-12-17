@@ -52,7 +52,9 @@ does not normalise them. @racket[p] is used by @racket['minkowski] only. Rows ar
 finite, when a squared norm exceeds 2¹²⁵, when the metric is undefined on them (a zero row under
 cosine, a negative entry under Jensen–Shannon, and under correlation a row whose centred squared
 norm is below 4γ@subscript{d+2} times its squared norm, γ@subscript{k} = ku/(1 − ku), u = 2⁻²⁴), and
-under @racket['minkowski] at p above 2 when the sum of |x − y|^p can overflow float32.
+under @racket['minkowski] at p above 2 when the sum of |x − y|^p can overflow float32. A float64 X
+is checked again once rounded to float32, and a float64 query's Minkowski bound uses its rounded
+values.
 scikit-learn's default metric is @racket['minkowski] (the same distances at p 2), it accepts p
 above 0, and it computes in float64.
 @examples[#:eval ev #:label #f

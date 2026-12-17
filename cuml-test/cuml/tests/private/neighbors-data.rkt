@@ -160,4 +160,4 @@
 
 (define (searched X metric k #:p [p 2] #:query [Q #f] #:dtype [dt 'float32])
   (define-values (D I) (search X metric k #:p p #:query Q #:dtype dt))
-  (values (device-matrix->list* D) (device-matrix->list* I)))
+  (apply values (listed D I)))

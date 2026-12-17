@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <cstdint>
 #include <cuml/common/distance_type.hpp>
 #include <cuml/neighbors/knn.hpp>
@@ -93,14 +92,16 @@ void fit_into(const raft::handle_t& handle, const rr_view* view,
   const double p = m.p;
   const rmm::cuda_stream_view stream = stream_of(handle);
   const staged<T> x = staged_rows<T>(view, "X", stream);
-  require_bounded("X", x.rows, stream);
-  require_searchable("X", x.rows, metric, stream);
-  if (overflow_checked(metric, p)) {
-    require_minkowski_sums(
-        "X", largest_magnitude(x.rows.data, x.rows.n * x.rows.d, stream), p,
-        x.rows.d);
+  if constexpr (std::is_same_v<T, float>) {
+    require_rows("X", x.rows, metric, p, stream);
+  } else {
+    require_bounded("X", x.rows, stream);
   }
   auto copy = std::make_unique<buffer<float>>(narrowed(x.rows, stream));
+  if constexpr (!std::is_same_v<T, float>) {
+    require_rows("X", matrix<float, int64_t>{copy->data(), x.rows.n, x.rows.d},
+                 metric, p, stream);
+  }
   const rr_view region = raftrkt::region(copy->data(), x.rows.n, x.rows.d,
                                          raftrkt::layout::row_major);
   settle(handle);
@@ -116,20 +117,7 @@ struct search {
   int32_t k;
   int32_t metric;
   double p;
-  double largest;
 };
-
-double checked_result(const matrix<float, int64_t>& x, int32_t metric, double p,
-                      rmm::cuda_stream_view stream) {
-  require_bounded("result", x, stream);
-  require_searchable("result", x, metric, stream);
-  if (!overflow_checked(metric, p)) {
-    return 0.0;
-  }
-  const double largest = largest_magnitude(x.data, x.n * x.d, stream);
-  require_minkowski_sums("result", largest, p, x.d);
-  return largest;
-}
 
 search_parts searched(const raft::handle_t& handle,
                       const matrix<float, int64_t>& x, float* query, int64_t m,
@@ -145,7 +133,7 @@ search_parts searched(const raft::handle_t& handle,
                       static_cast<int>(m), found.indices.data(),
                       found.distances.data(), static_cast<int>(width), true,
                       true, static_cast<ML::distance::DistanceType>(s.metric),
-                      static_cast<float>(s.p));
+                      searched_p(s.metric, s.p));
   // Inputs that could give a NaN are refused, so a NaN here is cuVS rounding
   // J below 0 for near-identical rows (plans/upstream-bugs.md U-N10).
   if (s.metric == CUML_NEIGHBORS_METRIC_JENSENSHANNON) {
@@ -187,13 +175,12 @@ void kneighbors_into(const raft::handle_t& handle,
   require_index("result", q.rows.n, s.k);
   require_bounded("X", q.rows, stream);
   require_searchable("X", q.rows, s.metric, stream);
-  if (overflow_checked(s.metric, s.p)) {
-    const double largest = std::max(
-        s.largest, largest_magnitude(q.rows.data, q.rows.n * q.rows.d, stream));
-    require_minkowski_sums("X", largest, s.p, x.d);
-  }
   std::optional<buffer<float>> copy;
   float* const query = searchable(q, copy, stream);
+  if (overflow_checked(s.metric, s.p)) {
+    require_minkowski_sums(
+        "X", largest_magnitude(query, q.rows.n * q.rows.d, stream), s.p, x.d);
+  }
   search_parts found = searched(handle, x, query, q.rows.n, s, false);
   require_in_range(found.indices.data(), q.rows.n * s.k, x.n, stream);
   deposit_found(handle, std::move(found), q.rows.n, s.k, out);
@@ -245,9 +232,9 @@ int cuml_neighbors_kneighbors(void* handle, const rr_view* fitted,
         cumlrkt::require_some("result", "row", x.n);
         cumlrkt::require_some("result", "column", x.d);
         cumlrkt::neighbors::require_shaped("result", metric, x.d);
-        const double largest = cumlrkt::neighbors::checked_result(
-            x, metric, p, cumlrkt::stream_of(h));
-        const cumlrkt::neighbors::search s{k, metric, p, largest};
+        cumlrkt::neighbors::require_rows("result", x, metric, p,
+                                         cumlrkt::stream_of(h));
+        const cumlrkt::neighbors::search s{k, metric, p};
         if (query == nullptr) {
           cumlrkt::neighbors::self_kneighbors_into(h, x, into, s);
           return;

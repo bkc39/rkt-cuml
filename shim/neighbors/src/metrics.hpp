@@ -39,6 +39,11 @@ inline constexpr double most_minkowski_sum = most_float / overflow_margin;
 
 inline constexpr double minkowski_checked_above = 2.0;
 
+constexpr float searched_p(int32_t metric, double p) {
+  return metric == CUML_NEIGHBORS_METRIC_MINKOWSKI ? static_cast<float>(p)
+                                                   : 0.0F;
+}
+
 inline double minkowski_bound(double largest, double p, int64_t d) {
   return std::pow(largest + largest, p) * static_cast<double>(d);
 }

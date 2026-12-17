@@ -3405,7 +3405,8 @@ ruled as recommended.
 4. `metric 'haversine: X: expected 2 columns (latitude and longitude in radians), got ~a`.
 5. `metric 'correlation: X: expected at least 2 columns, got 1`.
 
-**Shim, at fit** (scans run on X's own dtype, in double):
+**Shim, at fit** (scans run on X's own dtype, in double; a float64 X is narrowed after step 8 and
+steps 8 and 9 run again on the copy, so kneighbors never refuses a result fit accepted):
 
 6. `require_index("X", n, d)`, so n·d ≤ 2³¹ − 1 (N0-i).
 7. `require_finite("X")`.
@@ -3427,7 +3428,8 @@ ruled as recommended.
 5. Shim:
    - steps 7 to 9 on the fitted rows, named `result`, in both modes;
    - `require_index("X", m, d)` and `require_index("result", m, k + self)`;
-   - steps 7 to 9 on the query, with the Minkowski M taken over both X and the query.
+   - steps 7 to 9 on the query, the Minkowski M taken over the query once narrowed (the fitted
+     rows passed their own bound above, and (2M)^p·d grows with M).
 6. After the search: `the search returned index ~a outside 0 to ~a` (N0-h).
 
 ### 7. Decisions (taken as ruled unless the owner overturns one)
@@ -3455,18 +3457,19 @@ ruled as recommended.
 
 ### Implementation notes
 
-- The shim runs steps 7–9 on X's own dtype (`require_bounded`, `require_searchable` in
-  `knn_checks.hpp`), then narrows; a strided or column-major view is first gathered in its own
-  dtype (`strided_rows`), after `require_bound<2>` checks the view.
+- The shim runs steps 7–9 on X's own dtype (`require_rows` in `knn_checks.hpp`), then narrows; a
+  float64 X runs step 8 in float64 and `require_rows` on the narrowed copy, named `X`. A strided or
+  column-major view is first gathered in its own dtype (`strided_rows`), after `require_bound<2>`
+  checks the view.
 - A float32 row-major query is searched in place (§2 step 2); other queries are narrowed into
   scratch. The shim gtest `Query` checks the query is unchanged under every metric.
 - kneighbors re-checks the result, since `struct-copy` can forge one: Racket re-runs the p check
-  under `'minkowski` and passes the flonum it returns (0.0 under any other metric); the shim refuses a Minkowski p below 1 or not finite at both entries,
-  haversine without 2 columns and correlation with 1, and runs steps 7–9 on the fitted rows,
-  named `result`, before any check on the query, in both modes. Every search pays the two
-  passes of steps 7–8, plus one for cosine, correlation, Jensen–Shannon and p > 2 Minkowski;
-  the query-mode Minkowski bound reuses the fitted rows' M. Every site scans for M only when
-  p > 2.
+  under `'minkowski` and passes the flonum it returns (0.0 under any other metric). The shim
+  refuses a Minkowski p outside [1, FLT_MAX] at both entries (`searched_p` hands cuVS 0 under any
+  other metric), haversine without 2 columns and correlation with 1, and runs `require_rows` on
+  the fitted rows, named `result`, before any check on the query, in both modes. Every search
+  pays the two passes of steps 7–8, plus one for cosine, correlation, Jensen–Shannon and p > 2
+  Minkowski. Every site scans for M only when p > 2.
 
 ### Deviations from the spec
 

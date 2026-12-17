@@ -227,7 +227,8 @@ std::string forged(const resources& res, const std::vector<double>& fitted_rows,
 }
 
 constexpr std::string_view minkowski_p_refused =
-    "p: expected a finite real at least 1 under minkowski, got ";
+    "p: expected a real from 1 to 3.4028234663852886e+38 under minkowski, "
+    "got ";
 
 void expect_p_refused(const resources& res, double p) {
   const std::string prefix(minkowski_p_refused);
@@ -243,19 +244,32 @@ void expect_p_refused(const resources& res, double p) {
   EXPECT_EQ(self.substr(0, prefix.size()), prefix) << self;
 }
 
-TEST(Refusal, AMinkowskiPBelowOneOrNotFiniteIsRefusedAtBothEntries) {
+TEST(Refusal, AMinkowskiPOutsideOneToFltMaxIsRefusedAtBothEntries) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   const double half = 0.5;
-  for (const double p : {0.0, half, -1.0, nan, inf, -inf}) {
+  const double beyond_float = 1e300;
+  for (const double p : {0.0, half, -1.0, nan, inf, -inf, beyond_float}) {
     expect_p_refused(res, p);
   }
   EXPECT_EQ(
       fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_MINKOWSKI, nan).message,
       std::string(minkowski_p_refused) + "nan");
   EXPECT_EQ(
-      fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_EUCLIDEAN, nan).message,
-      "accepted");
+      fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_MINKOWSKI, beyond_float)
+          .message,
+      std::string(minkowski_p_refused) + "1e+300");
+  for (const double p : {nan, beyond_float}) {
+    EXPECT_EQ(
+        fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_EUCLIDEAN, p).message,
+        "accepted");
+    EXPECT_EQ(
+        searched<float>(res, grid(), 2, CUML_NEIGHBORS_METRIC_EUCLIDEAN, p)
+            .message,
+        "accepted");
+    EXPECT_EQ(forged(res, grid(), cols, {}, CUML_NEIGHBORS_METRIC_EUCLIDEAN, p),
+              "accepted");
+  }
 }
 
 TEST(Refusal, AResultTooNarrowForHaversineOrCorrelationIsRefused) {
@@ -328,10 +342,13 @@ TEST(Refusal, OnlyAMinkowskiPAboveTwoScansForTheLargestMagnitude) {
   const resources res;
   const double gentle = 1.5;
   const double cubic = 3.0;
-  for (const site at : {site::fit, site::self, site::query}) {
-    EXPECT_LT(allocations_at(res, at, gentle), allocations_at(res, at, cubic))
-        << static_cast<int>(at);
-  }
+  const auto scans = [&](site at) {
+    return allocations_at(res, at, cubic) - allocations_at(res, at, gentle);
+  };
+  const int64_t one = scans(site::fit);
+  EXPECT_GT(one, 0);
+  EXPECT_EQ(scans(site::self), one);
+  EXPECT_EQ(scans(site::query), 2 * one);
 }
 
 TEST(Refusal, AStridedViewInHostMemoryIsRefused) {

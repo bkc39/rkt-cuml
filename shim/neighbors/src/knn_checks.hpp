@@ -76,12 +76,12 @@ void require_nonnegative(const char* name, const matrix<T, int64_t>& x,
 
 inline void require_minkowski_p(int32_t metric, double p) {
   if (metric != CUML_NEIGHBORS_METRIC_MINKOWSKI ||
-      (std::isfinite(p) && p >= 1.0)) {
+      (p >= 1.0 && p <= most_float)) {
     return;
   }
-  throw logic_error(std::format(
-      "p: expected a finite real at least 1 under minkowski, got {}",
-      printed(p)));
+  throw logic_error(
+      std::format("p: expected a real from 1 to {} under minkowski, got {}",
+                  printed(most_float), printed(p)));
 }
 
 inline void require_shaped(const char* name, int32_t metric, int64_t d) {
@@ -105,9 +105,6 @@ inline bool overflow_checked(int32_t metric, double p) {
 
 inline void require_minkowski_sums(const char* name, double largest, double p,
                                    int64_t d) {
-  if (p <= minkowski_checked_above) {
-    return;
-  }
   const double bound = minkowski_bound(largest, p, d);
   if (bound > most_minkowski_sum) {
     throw logic_error(std::format(
@@ -132,6 +129,17 @@ void require_searchable(const char* name, const matrix<T, int64_t>& x,
       break;
     default:
       break;
+  }
+}
+
+template <typename T>
+void require_rows(const char* name, const matrix<T, int64_t>& x, int32_t metric,
+                  double p, rmm::cuda_stream_view stream) {
+  require_bounded(name, x, stream);
+  require_searchable(name, x, metric, stream);
+  if (overflow_checked(metric, p)) {
+    require_minkowski_sums(name, largest_magnitude(x.data, x.n * x.d, stream),
+                           p, x.d);
   }
 }
 

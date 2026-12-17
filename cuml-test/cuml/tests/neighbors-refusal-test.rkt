@@ -1,11 +1,12 @@
 #lang racket/base
 
-(require (only-in cuml/neighbors
+(require (only-in cuml exn:fail:cuml?)
+         (only-in cuml/neighbors
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
                   nearest-neighbors-result)
-         (only-in racket/match match-define)
-         (only-in rackunit check-equal? test-case)
+         (only-in racket/match match match-define)
+         (only-in rackunit check-equal? check-pred check-regexp-match check-true test-case)
          (only-in raft device-matrix list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" scaled-rows)
@@ -210,13 +211,14 @@
      (nearest-neighbors-kneighbors
       (struct-copy nearest-neighbors-result zero-row [effective-metric 'cosine])))))
 
+(define non-finite #rx"^result: row 0, column 0: expected a finite value, got nan$")
+
 (define forged-rows
-  `((#rx"^result: row 0, column 0: expected a finite value, got nan$" euclidean ,(with-cell +nan.0))
+  `((,non-finite euclidean ,(with-cell +nan.0))
     (#rx"^result: row 0: expected a squared norm of at most 4.253529586511731e\\+37, got "
      euclidean
      ,(with-cell 1e19))
-    (#rx"^result: row 0, column 0: expected a finite value, got nan$" jensenshannon
-                                                                      ,(with-cell +nan.0))))
+    (,non-finite jensenshannon ,(with-cell +nan.0))))
 
 (test-gpu "a forged result's rows are scanned as fit scans X, before the query"
   (define r (nearest-neighbors-fit (on rows 'float32)))
@@ -239,3 +241,50 @@
                   query)
        listed))
     (check-equal? (searched exact) (searched twin))))
+
+(define (by-2^ k)
+  (exact->inexact (expt 2 k)))
+
+(define large-row
+  (list (+ (by-2^ 62) (by-2^ 38) (by-2^ 32)) (- (by-2^ 62) (by-2^ 38) (by-2^ 33))))
+
+(define small-row
+  (list (- (by-2^ -63) (by-2^ -88) (by-2^ -93)) (+ (by-2^ -63) (by-2^ -88) (by-2^ -93))))
+
+(define narrowed-edges
+  `((((#:metric . euclidean)) (,large-row (0.0 0.0) (1.0 1.0)))
+    (((#:metric . cosine)) (,small-row (1.0 2.0) (2.0 1.0)))
+    (((#:metric . correlation)) ((1.0 1.0 1.0023179126) (1.0 2.0 3.0) (3.0 1.0 2.0)))
+    (((#:metric . minkowski) (#:p . 30)) ((8.85914771400786 0.0 0.0) (0.0 0.0 0.0) (1.0 0.0 0.0)))))
+
+(define (or-refused thunk)
+  (with-handlers ([exn:fail:cuml? exn-message])
+    (thunk)))
+
+(define (searched-or-refused thunk)
+  (or-refused (lambda () (call-with-values thunk listed))))
+
+(test-gpu "a float64 X at a threshold is checked once narrowed: refused by fit or searched"
+  (for ([edge (in-list narrowed-edges)])
+    (match-define (list kws X) edge)
+    (match (or-refused (fit-with 'float64 kws X))
+      [(? string? message) (check-regexp-match #rx"^nearest-neighbors-fit: X: " message)]
+      [r
+       (for ([query (in-list (list (list (on X 'float64)) '()))])
+         (check-pred list?
+                     (searched-or-refused
+                      (lambda () (apply nearest-neighbors-kneighbors r #:n-neighbors 1 query)))))])))
+
+(test-gpu "a float64 query is bounded once narrowed: refused, or finite distances"
+  (define r
+    (nearest-neighbors-fit (on '((-0.5000000596046448)) 'float32)
+                           #:metric 'minkowski
+                           #:p 488415936
+                           #:n-neighbors 1))
+  (match (searched-or-refused
+          (lambda () (nearest-neighbors-kneighbors r (on '((0.5000000894079671)) 'float64))))
+    [(? string? message)
+     (check-regexp-match
+      #rx"^nearest-neighbors-kneighbors: X: the sum of \\|x − y\\|\\^p can overflow"
+      message)]
+    [(list D _) (check-true (andmap (lambda (row) (andmap rational? row)) D) (format "~a" D))]))
