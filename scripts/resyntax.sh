@@ -82,6 +82,27 @@ report_unanalysed() {
   fi
 }
 
+report_skipped() {
+  awk -v pwd="$PWD/" -v actions="${GITHUB_ACTIONS:-}" '
+    pending != "" && /^ encountered an error during (initial analysis|macro expansion)$/ {
+      file = pending
+      if (index(file, pwd) == 1) file = substr(file, length(pwd) + 1)
+      on = !seen[file]++
+      if (on) { files[++n] = file; listing = listing "  " file "\n" }
+    }
+    { pending = "" }
+    on && /^[[:space:]]/ { listing = listing "    " $0 "\n"; next }
+    { on = 0 }
+    /^resyntax: skipping / { pending = substr($0, length("resyntax: skipping ") + 1) }
+    END {
+      if (n == 0) exit 0
+      printf "resyntax: files skipped, not analysed: %d\n%s", n, listing
+      for (i = 1; actions != "" && i <= n; i++)
+        print "::error file=" files[i] "::Resyntax skipped this file after an error in its analysis; no rule ran on it"
+      exit 1
+    }'
+}
+
 key=""
 if [ ${#files[@]} -gt 0 ]; then
   targets=()
@@ -90,7 +111,7 @@ if [ ${#files[@]} -gt 0 ]; then
   done
   what="the given files"
 else
-  raco test scripts/resyntax-rules-test.rkt scripts/resyntax-timeout-test.rkt
+  raco test scripts/resyntax-rules-test.rkt scripts/resyntax-timeout-test.rkt scripts/resyntax-skip-test.rkt
   if [ -z "$base_ref" ]; then
     base_ref=$(pr_base)
     key=$(cache_key "$base_ref")
@@ -114,6 +135,10 @@ resyntax analyze "${suite[@]}" "${targets[@]}" --analyzer-timeout "$timeout_ms" 
 cat "$log"
 listed=$(unanalysed <"$log")
 report_unanalysed "$listed"
+if ! report_skipped <"$log"; then
+  echo "resyntax: a skipped file is a failure: rewrite what Resyntax cannot read (plans/upstream-bugs.md, Tooling)" >&2
+  exit 1
+fi
 if [ "$rc" -ne 0 ]; then
   echo "resyntax exited $rc without completing the analysis" >&2
   exit 1

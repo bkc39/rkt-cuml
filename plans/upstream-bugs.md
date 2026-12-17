@@ -213,3 +213,11 @@ packet (§4) has the detail.
 | V0 #168 | Python 26.08 accepts degree 2.5 (`KernelParams.degree` is an int) | `SVC` | refused (U7) |
 | V0 #168 | the cache size changes the SMO path: on dyadic blobs (120×3, 300×4, 1000×8, 4 seeds, 4 kernels, 2 dtypes) a 1 MiB cache gave another fit than 1024 MiB in 96/96 cases, and 100 MiB in 32/96 (every 1000×8 case; 1024 and 4096 agree in all); n-iter differs (438 against 651, float32 linear 300×4), max \|Δdecision\| 0.020 for linear, poly and rbf, 6.6 for sigmoid; each fit still passes K (gap ≤ 0.9995 tol), so it is another tol-solution, not rounding (U8) | `svcFit` (`KernelCache`) | documented; D2 is bitwise for caches that hold the kernel, K for small ones |
 | V0 #168 | `raft::cache::Cache` sizes its store as int(MiB·2²⁰/(sizeof(T)·n))·n in int: 16384 MiB (float32, 300 rows) and 1e6 MiB (float64, 300 rows) wrap to bad_alloc of 2⁶⁴ − 16384 and 2⁶⁴ − 16575915008 bytes; a wrap to a small positive size would give a store too small for its writes. The cache is allocated in full: the default 1024 MiB takes 1 GiB of device memory per fit (U9) | `svcFit` (`raft/util/cache.cuh`) | a cache-size whose index overflows int32 is refused (`require_cache`) |
+
+## Tooling
+
+Resyntax at `resyntaxRev` 40f3497 (`nix/racket-tools.nix`), the devshell's and CI's.
+
+| found | behaviour | repro | rkt-cuml |
+|---|---|---|---|
+| V0 #175 | a file that unquotes inside a quasiquoted hash literal is skipped whole ("source-analyze: visit is missing original path"), and `resyntax analyze` still exits 0; the same file with `(hasheq 'a x)` is analysed | ``#lang racket/base`` ``(define x 1)`` ``(list `#hasheq((a . ,x)))`` | `scripts/resyntax.sh` fails on a `skipping` line with nothing after the path, followed by ` encountered an error during …`, naming the file and the error (`resyntax-skip-test.rkt`); tables build hashes from quasiquoted association lists (`svc-refusal-test.rkt`) |
