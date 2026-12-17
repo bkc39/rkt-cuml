@@ -15,6 +15,7 @@
          (struct-out svm-solver)
          gamma-mode
          kernel-code
+         precomputed?
          svm-settings/who)
 
 (struct svm-kernel (code degree gamma-mode gamma coef0 cache-size))
@@ -22,6 +23,9 @@
 (struct svm-solver (C tol epsilon max-iter nochange-steps))
 
 (define-codes kernel-code [linear 0] [poly 1] [rbf 2] [sigmoid 3] [precomputed 4])
+
+(define (precomputed? kernel)
+  (eq? kernel 'precomputed))
 
 (define-codes gamma-mode [number 0] [scale 1] [auto 2])
 

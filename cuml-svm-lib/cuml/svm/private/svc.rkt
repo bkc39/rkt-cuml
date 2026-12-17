@@ -22,8 +22,8 @@
                   fit-regions
                   fit-settings/who
                   float-matrix/who
-                  svm-kernel-fit)
-         (only-in "kernel.rkt" svm-kernel svm-solver)
+                  result->kernel-fit)
+         (only-in "kernel.rkt" precomputed? svm-kernel svm-solver)
          (only-in "native.rkt" cuml-svm-svc-fit-job svm-label-jobs))
 
 (provide (struct-out svc-result)
@@ -120,7 +120,7 @@
     [(-1 _) (void)]
     [(0 (list negative _)) (empty-class who negative)]
     [(1 (list _ positive)) (empty-class who positive)])
-  (match-define (list support-vectors support dual intercept) (fit-regions out code))
+  (match-define (list support-vectors support dual intercept) (fit-regions out kernel))
   (svc-result support-vectors
               support
               dual
@@ -131,7 +131,7 @@
               n-iter
               kernel
               degree₀
-              (and support-vectors resolved)
+              (and (not (precomputed? kernel)) resolved)
               coef0₀
               cache
               (columns-of X)))
@@ -139,20 +139,8 @@
 (define (applied who result X mode resources)
   (unless (svc-result? result)
     (logic-error "~a: result: expected an svc-result, got ~e" who result))
-  (match-define (struct* svc-result
-                         ([support-vectors sv] [support support]
-                                               [dual-coef dual]
-                                               [intercept intercept]
-                                               [classes classes]
-                                               [label-kind kind]
-                                               [kernel kernel]
-                                               [degree degree]
-                                               [gamma gamma]
-                                               [coef0 coef0]
-                                               [cache-size cache]
-                                               [n-features-in d]))
-    result)
-  (define fit (svm-kernel-fit sv support dual intercept d kernel degree gamma coef0 cache))
+  (match-define (struct* svc-result ([classes classes] [label-kind kind])) result)
+  (define fit (result->kernel-fit svc-result result))
   (checked-columns/who who fit X)
   (decision-values/who who
                        fit

@@ -227,6 +227,9 @@
   (check-refused
    "svr-predict: cache-size: expected a positive value, got -1"
    (lambda () (svr-predict (struct-copy svr-result r64 [cache-size -1.0]) (on-matrix rows 'float64))))
+  (check-refused
+   "svr-predict: n-features-in: expected an exact positive integer, got #f"
+   (lambda () (svr-predict (struct-copy svr-result r64 [n-features-in #f]) (on-matrix rows 'float64))))
   (check-equal? (dtype (svr-result-support-vectors r64)) 'float64))
 
 (define (refused? dt extremes ε)
@@ -304,18 +307,32 @@
     (define G (on-matrix gram dt))
     (define p (svr-fit G (list->device-vector targets #:dtype dt) #:kernel 'precomputed))
     (define support (device-vector->list (svr-result-support p)))
-    (define outside
+    (define (outside index)
       (struct-copy svr-result
                    p
-                   [support (list->device-vector (append (cdr support) (list 40)) #:dtype 'int32)]))
+                   [support (list->device-vector (append (cdr support) (list index)) #:dtype 'int32)]))
+    (define forged
+      `((,(struct-copy svr-result p [cache-size -1.0]) "cache-size: expected a positive value, got -1")
+        (,(struct-copy svr-result p [n-features-in #f])
+         "n-features-in: expected an exact positive integer, got #f")
+        ,@(if (eq? dt 'float32)
+              `((,(struct-copy svr-result p [coef0 1e39]) "coef0: expected a value finite in float32")
+                (,(struct-copy svr-result p [cache-size 1e39])
+                 "cache-size: expected a value finite in float32"))
+              '())))
     (test-case (format "~a" dt)
       (check-refused "svr-predict: X: expected 40 columns, got 41"
                      (lambda () (svr-predict p (on-matrix (map (lambda (r) (cons 0.0 r)) gram) dt))))
       (check-refused "svr-predict: X: row 0, column 1: expected a finite value, got nan"
                      (lambda () (svr-predict p (on-matrix (gram-with gram 0 1 +nan.0) dt))))
-      (check-refused (format "svr-predict: support: element ~a: expected an index below 40, got 40"
-                             (- (length support) 1))
-                     (lambda () (svr-predict outside G)))
+      (for ([index (in-list '(40 -1))])
+        (check-refused (format "svr-predict: support: element ~a: expected an index below 40, got ~a"
+                               (- (length support) 1)
+                               index)
+                       (lambda () (svr-predict (outside index) G))))
+      (for ([f (in-list forged)])
+        (match-define (list result message) f)
+        (check-refused (format "svr-predict: ~a" message) (lambda () (svr-predict result G))))
       (check-refused
        "svr-predict: support-vectors: expected none for kernel 4"
        (lambda () (svr-predict (struct-copy svr-result p [support-vectors (on-matrix rows dt)]) G)))

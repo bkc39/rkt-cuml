@@ -13,8 +13,8 @@
                   fit-regions
                   fit-settings/who
                   float-matrix/who
-                  svm-kernel-fit)
-         (only-in "kernel.rkt" svm-kernel svm-solver)
+                  result->kernel-fit)
+         (only-in "kernel.rkt" precomputed? svm-kernel svm-solver)
          (only-in "native.rkt" cuml-svm-svr-fit-job))
 
 (provide (struct-out svr-result)
@@ -86,7 +86,7 @@
                           cache
                           max-iter₀
                           nochange))
-  (match-define (list support-vectors support dual intercept) (fit-regions out code))
+  (match-define (list support-vectors support dual intercept) (fit-regions out kernel))
   (svr-result support-vectors
               support
               dual
@@ -95,7 +95,7 @@
               n-iter
               kernel
               degree₀
-              (and support-vectors resolved)
+              (and (not (precomputed? kernel)) resolved)
               coef0₀
               cache
               (columns-of X)))
@@ -103,17 +103,6 @@
 (define/who (svr-predict who result X #:resources [resources (current-device-resources)])
   (unless (svr-result? result)
     (logic-error "~a: result: expected an svr-result, got ~e" who result))
-  (match-define (struct* svr-result
-                         ([support-vectors sv] [support support]
-                                               [dual-coef dual]
-                                               [intercept intercept]
-                                               [kernel kernel]
-                                               [degree degree]
-                                               [gamma gamma]
-                                               [coef0 coef0]
-                                               [cache-size cache]
-                                               [n-features-in d]))
-    result)
-  (define fit (svm-kernel-fit sv support dual intercept d kernel degree gamma coef0 cache))
+  (define fit (result->kernel-fit svr-result result))
   (checked-columns/who who fit X)
   (decision-values/who who fit X resources))

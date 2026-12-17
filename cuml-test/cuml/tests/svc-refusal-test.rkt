@@ -6,6 +6,7 @@
                   svc-predict
                   svc-result
                   svc-result?
+                  svc-result-dual-coef
                   svc-result-support
                   svc-result-support-vectors)
          (only-in math/flonum flprev)
@@ -250,15 +251,26 @@
   (define r64 (svc-fit (on-matrix rows 'float64) labels))
   (define r32 (svc-fit (on-matrix rows 'float32) labels))
   (define r32-sigmoid (svc-fit (on-matrix rows 'float32) labels #:kernel 'sigmoid))
+  (define p32 (svc-fit (on-matrix gram 'float32) labels #:kernel 'precomputed))
+  (define p64 (svc-fit (on-matrix gram 'float64) labels #:kernel 'precomputed))
   (define forged
     `((,(struct-copy svc-result r32-sigmoid [coef0 1e39]) "coef0: expected a value finite in float32")
+      (,(struct-copy svc-result p32 [coef0 1e39]) "coef0: expected a value finite in float32")
       (,(struct-copy svc-result r32 [gamma 1e39]) "gamma: expected a value finite in float32")
       (,(struct-copy svc-result r32 [cache-size 1e39])
+       "cache-size: expected a value finite in float32")
+      (,(struct-copy svc-result p32 [cache-size 1e39])
        "cache-size: expected a value finite in float32")
       (,(struct-copy svc-result r32 [cache-size -1.0])
        "cache-size: expected a positive value, got -1")
       (,(struct-copy svc-result r64 [cache-size -1.0])
-       "cache-size: expected a positive value, got -1")))
+       "cache-size: expected a positive value, got -1")
+      (,(struct-copy svc-result p64 [cache-size -1.0])
+       "cache-size: expected a positive value, got -1")
+      (,(struct-copy svc-result r64 [n-features-in #f])
+       "n-features-in: expected an exact positive integer, got #f")
+      (,(struct-copy svc-result p32 [n-features-in #f])
+       "n-features-in: expected an exact positive integer, got #f")))
   (for ([apply-svc (in-list (list svc-predict svc-decision-function))]
         [who (in-list '(svc-predict svc-decision-function))])
     (check-refused (format "~a: result: expected an svc-result, got 'r" who)
@@ -275,7 +287,7 @@
                    (lambda () (apply-svc r32 (on-matrix (scaled 1e19) 'float32))))
     (for ([f (in-list forged)])
       (match-define (list result message) f)
-      (define X (on-matrix rows (dtype (svc-result-support-vectors result))))
+      (define X (on-matrix (if (svc-result-support-vectors result) rows gram) (dtype (svc-result-dual-coef result))))
       (check-refused (format "~a: ~a" who message) (lambda () (apply-svc result X))))))
 
 (test-gpu "cache-size only batches predict: the same labels, decisions within twice R1's bound"
@@ -304,10 +316,10 @@
     (define G (on-matrix gram dt))
     (define p (svc-fit G labels #:kernel 'precomputed))
     (define support (device-vector->list (svc-result-support p)))
-    (define outside
+    (define (outside index)
       (struct-copy svc-result
                    p
-                   [support (list->device-vector (append (cdr support) (list 40)) #:dtype 'int32)]))
+                   [support (list->device-vector (append (cdr support) (list index)) #:dtype 'int32)]))
     (for ([apply-svc (in-list (list svc-predict svc-decision-function))]
           [who (in-list '(svc-predict svc-decision-function))])
       (test-case (format "~a ~a" dt who)
@@ -315,10 +327,12 @@
                        (lambda () (apply-svc p (on-matrix (map cdr gram) dt))))
         (check-refused (format "~a: X: row 0, column 1: expected a finite value, got nan" who)
                        (lambda () (apply-svc p (on-matrix (gram-with gram 0 1 +nan.0) dt))))
-        (check-refused (format "~a: support: element ~a: expected an index below 40, got 40"
-                               who
-                               (- (length support) 1))
-                       (lambda () (apply-svc outside G)))
+        (for ([index (in-list '(40 -1))])
+          (check-refused (format "~a: support: element ~a: expected an index below 40, got ~a"
+                                 who
+                                 (- (length support) 1)
+                                 index)
+                         (lambda () (apply-svc (outside index) G))))
         (check-refused
          (format "~a: support-vectors: expected none for kernel 4" who)
          (lambda () (apply-svc (struct-copy svc-result p [support-vectors (on-matrix rows dt)]) G)))
