@@ -218,3 +218,11 @@ packet (§4) has the detail.
 | V1 #169 | a fit with no support vectors has b = mean(y) (−mean of f over 2n), outside the optimal [max y − ε, min y + ε] for skewed y: b −0.0238 against sklearn's midpoint −0.1326 (half-width 6e-5·range) | `svrFit` (`Results::CalcB`) | refused before the fit by the exact first-gap predicate (U12) |
 | V1 #169 | \|y\| + ε past T's range overflows f's initialisation: b +inf, silently (float32 y 3e38, ε 1e38) | `SmoSolver::SvrInit` | refused past max\|y\| + ε > `most_kernel_value<T>` (U13) |
 | V1 #169 | tol 0 with `svrFit` gives no return in 240 s in either dtype, without U1's throw (`svcFit` threw at 14 s / 37 s); C = +inf runs 30.0M updates in 136 s (float32) and 5.0M in 59 s (float64) | `svrFit` | refused before the fit |
+
+## Tooling
+
+Resyntax at `resyntaxRev` 40f3497 (`nix/racket-tools.nix`), the devshell's and CI's.
+
+| found | behaviour | repro | rkt-cuml |
+|---|---|---|---|
+| V0 #175 | a file that unquotes inside a quasiquoted hash literal is skipped whole ("source-analyze: visit is missing original path"), and `resyntax analyze` still exits 0; the same file with `(hasheq 'a x)` is analysed | ``#lang racket/base`` ``(define x 1)`` ``(list `#hasheq((a . ,x)))`` | `scripts/resyntax.sh` fails on a `skipping` line with nothing after the path, followed by ` encountered an error during …`, naming the file and the error (`resyntax-skip-test.rkt`); tables build hashes from quasiquoted association lists (`svc-refusal-test.rkt`) |

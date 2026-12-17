@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+echo "resyntax: skipping $FAKE_RESYNTAX_FILE" >&2
+if [ -n "${FAKE_RESYNTAX_ERROR:-}" ]; then
+  printf ' encountered an error during %s\n  error:\n   boom\n' "$FAKE_RESYNTAX_ERROR" >&2
+fi
+echo "resyntax: --- displaying results ---"
