@@ -2,6 +2,7 @@
 
 (require (for-syntax racket/base
                      syntax/parse/pre)
+         (only-in cuml/svm/private/kernel precomputed?)
          (only-in math/bigfloat bf bf-precision bfexp bftanh bigfloat->rational)
          (only-in racket/flonum flsingle)
          (only-in racket/list append* count first make-list)
@@ -257,12 +258,12 @@
 (define (kernel-terms fit x)
   (match-define (struct* svm-fit ([sv sv] [support support] [kernel kernel])) fit)
   (define ex (map exact x))
-  (match kernel
-    ['precomputed
+  (cond
+    [(precomputed? kernel)
      (define row (list->vector ex))
      (for/list ([s (in-list support)])
        (vector-ref row s))]
-    [_
+    [else
      (define k (fit-kernel fit))
      (for/list ([s (in-list sv)])
        (k (map exact s) ex))]))
@@ -292,11 +293,10 @@
 (define (kernel-errors fit u x)
   (match-define (struct* svm-fit ([sv sv] [dual dual] [kernel kernel])) fit)
   (define ex (map exact x))
-  (match kernel
-    ['precomputed 0]
-    [_
-     (for/sum ([s (in-list sv)] [d (in-list dual)])
-              (* (abs (exact d)) (kernel-error fit u (map exact s) ex)))]))
+  (if (precomputed? kernel)
+      0
+      (for/sum ([s (in-list sv)] [d (in-list dual)])
+               (* (abs (exact d)) (kernel-error fit u (map exact s) ex)))))
 
 (define (decision-bound fit dt x)
   (match-define (struct* svm-fit ([dual dual] [b b])) fit)
@@ -361,11 +361,11 @@
 
 (define (referee-rows c)
   (match-define (struct* svm-case ([X X] [dtype dt] [source source])) c)
-  (match source
-    [#f (fresh-rows fresh (length (first X)) (length X))]
-    [_
+  (cond
+    [source
      (define points (gram-source-points source))
-     (rounded-rows dt (gram-rows source (fresh-rows fresh (length (first points)) (length X))))]))
+     (rounded-rows dt (gram-rows source (fresh-rows fresh (length (first points)) (length X))))]
+    [else (fresh-rows fresh (length (first X)) (length X))]))
 
 (define (referee c)
   (match-define (struct* svm-case ([dtype dt])) c)

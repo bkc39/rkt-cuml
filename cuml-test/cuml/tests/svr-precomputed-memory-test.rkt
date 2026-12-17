@@ -21,11 +21,13 @@
           (list (list #rx"^svr-fit: X: element \\(0, 1\\) is "
                       (lambda () (svr-fit asymmetric small-y #:kernel 'precomputed))))))
 
-(define fit-and-predict-buffers 4)
+(define support-dual-intercept 3)
+
+(define predictions 1)
 
 (test-fit-memory "svr precomputed"
                  #:rounds 100
                  #:sample-every 10
                  #:setup setup
-                 #:buffers-per-round fit-and-predict-buffers
+                 #:buffers-per-round (+ support-dual-intercept predictions)
                  #:buffers-per-refusal 0)

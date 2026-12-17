@@ -224,38 +224,32 @@
       (svr-case name G y 'precomputed dt #:epsilon epsilon #:source source)
       (svm-case name G y #f 1 'precomputed dt 'scale source)))
 
+(define (case-with c
+                   #:X [X (svm-case-X c)]
+                   #:w [w (svm-case-w c)]
+                   #:kernel [kernel (svm-case-kernel c)]
+                   #:gamma [γ (svm-case-gamma c)]
+                   #:source [source (svm-case-source c)])
+  (match-define (struct* svm-case ([name name] [y y] [C C] [dtype dt])) c)
+  (if (svr-case? c)
+      (svr-case name
+                X
+                y
+                kernel
+                dt
+                #:w w
+                #:C C
+                #:gamma γ
+                #:epsilon (svr-case-epsilon c)
+                #:source source)
+      (svm-case name X y w C kernel dt γ source)))
+
 (define (with-weights c w)
-  (match-define (struct*
-                 svm-case
-                 ([name name] [X X] [y y] [C C] [kernel kernel] [dtype dt] [gamma γ] [source source]))
-    c)
-  (match c
-    [(? svr-case?)
-     (svr-case name
-               X
-               y
-               kernel
-               dt
-               #:w w
-               #:C C
-               #:gamma γ
-               #:epsilon (svr-case-epsilon c)
-               #:source source)]
-    [_ (svm-case name X y w C kernel dt γ source)]))
+  (case-with c #:w w))
 
 (define (native-case c)
-  (match-define (struct* svm-case
-                         ([name name]
-                          [y y]
-                          [w w]
-                          [C C]
-                          [dtype dt]
-                          [source (struct* gram-source ([points points] [kernel kernel] [gamma γ]))]))
-    c)
-  (match c
-    [(? svr-case?)
-     (svr-case name points y kernel dt #:w w #:C C #:gamma γ #:epsilon (svr-case-epsilon c))]
-    [_ (svm-case name points y w C kernel dt γ #f)]))
+  (match-define (struct* gram-source ([points points] [kernel kernel] [gamma γ])) (svm-case-source c))
+  (case-with c #:X points #:kernel kernel #:gamma γ #:source #f))
 
 (define gram-kinds '((linear 1 3 0) (poly 1/4 3 1/2) (rbf 1/4 3 0) (sigmoid 1/16 3 1/2)))
 

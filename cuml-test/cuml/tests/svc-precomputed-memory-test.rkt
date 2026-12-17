@@ -19,13 +19,15 @@
           (list (list #rx"^svc-fit: X: element \\(0, 1\\) is "
                       (lambda () (svc-fit asymmetric small-labels #:kernel 'precomputed))))))
 
-(define fit-and-apply-buffers 6)
-
 (define encoded-codes 1)
+
+(define support-dual-intercept 3)
+
+(define decisions-and-labels 2)
 
 (test-fit-memory "svc precomputed"
                  #:rounds 100
                  #:sample-every 10
                  #:setup setup
-                 #:buffers-per-round fit-and-apply-buffers
+                 #:buffers-per-round (+ encoded-codes support-dual-intercept decisions-and-labels)
                  #:buffers-per-refusal encoded-codes)
