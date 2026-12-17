@@ -328,9 +328,10 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   finite rows; squared norms at most 2¹²⁵ whatever the dtype; under cosine a
   squared norm at least d·FLT_MIN, under correlation a centred squared norm
   at least 4γ_{d+2} of the squared norm, under Jensen–Shannon no negative
-  entry, under Minkowski p > 2 (2M)^p·d at most FLT_MAX/4. A float64 X runs
-  them again on its narrowed copy, and a float64 query's M is the narrowed
-  one, so kneighbors never refuses a result fit accepted.
+  entry, under Minkowski p > 2 (2M)^p·d at most FLT_MAX/4. A float64 X is
+  checked for finiteness and squared norm in float64, then every check runs
+  on its narrowed copy, and a float64 query's M is the narrowed one, so
+  kneighbors never refuses a result fit accepted.
 - *nn-js-nan.* After a Jensen–Shannon search `zero_nan` sets a NaN distance
   to 0: cuVS rounds J below 0 for near-identical rows (U-N10).
 - *nn-twin.* `python/neighbors_twin.py` (ops `cuml-kneighbors`,

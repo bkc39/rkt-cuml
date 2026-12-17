@@ -6,7 +6,7 @@
                   nearest-neighbors-kneighbors
                   nearest-neighbors-result)
          (only-in racket/match match match-define)
-         (only-in rackunit check-equal? check-pred check-regexp-match check-true test-case)
+         (only-in rackunit check-equal? check-pred check-regexp-match test-case)
          (only-in raft device-matrix list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" scaled-rows)
@@ -41,6 +41,9 @@
 (define metric-list
   "'euclidean, 'sqeuclidean, 'manhattan, 'chebyshev, 'minkowski, 'canberra, 'cosine, 'correlation, 'inner-product, 'haversine or 'jensenshannon")
 
+(define (p-refused p)
+  (format "p: expected a real from 1 to 3.4028234663852886e+38, or +inf.0, got ~e" p))
+
 (define fit-rows
   `(("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" (#:n-neighbors . 0))
     ("n-neighbors: expected an exact integer from 1 to 2147483647, got 2.0" (#:n-neighbors . 2.0))
@@ -56,12 +59,16 @@
     ("metric: 'linf is spelled 'chebyshev here" (#:metric . linf))
     ("metric: 'inner_product is spelled 'inner-product here" (#:metric . inner_product))
     (,(format "metric: expected one of ~a, got 'braycurtis" metric-list) (#:metric . braycurtis))
-    ("p: expected a real at least 1, or +inf.0, got 0" (#:p . 0))
-    ("p: expected a real at least 1, or +inf.0, got -2" (#:p . -2))
-    ("p: expected a real at least 1, or +inf.0, got +nan.0" (#:p . +nan.0))
-    ("p: expected a real at least 1, or +inf.0, got 0.5" (#:p . 0.5))
-    ("p: expected a real at least 1, or +inf.0, got 0.5" (#:p . 0.5) (#:metric . cosine))
-    ("p: 1e+39 overflows float32" (#:p . 1e39))
+    (,(p-refused 0) (#:p . 0))
+    (,(p-refused -2) (#:p . -2))
+    (,(p-refused +nan.0) (#:p . +nan.0))
+    (,(p-refused 0.5) (#:p . 0.5))
+    (,(p-refused 0.5) (#:p . 0.5) (#:metric . cosine))
+    (,(p-refused 1e39) (#:p . 1e39))
+    (,(p-refused 3.4028235e38) (#:p . 3.4028235e38))
+    (,(p-refused 3.4028235e38) (#:p . 3.4028235e38) (#:metric . euclidean))
+    (,(p-refused (expt 10 309)) (#:p . ,(expt 10 309)))
+    (,(p-refused (expt 10 309)) (#:p . ,(expt 10 309)) (#:metric . chebyshev))
     ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" (#:n-neighbors . 0)
                                                                           (#:metric . l2))))
 
@@ -191,12 +198,12 @@
 
 (test-gpu "a forged result is re-validated before the search"
   (define r (nearest-neighbors-fit (on rows 'float32)))
-  (for* ([p (in-list '(0.0 +nan.0))]
+  (for* ([p (in-list '(0.0 +nan.0 3.4028235e38))]
          [query (in-list (queries rows))])
-    (refused
-     (format "nearest-neighbors-kneighbors: p: expected a real at least 1, or +inf.0, got ~a" p)
-     (searching (struct-copy nearest-neighbors-result r [effective-metric 'minkowski] [effective-p p])
-                query)))
+    (refused (string-append "nearest-neighbors-kneighbors: " (p-refused p))
+             (searching
+              (struct-copy nearest-neighbors-result r [effective-metric 'minkowski] [effective-p p])
+              query)))
   (refused (string-append "nearest-neighbors-kneighbors: metric 'haversine: result: expected 2 "
                           "columns (latitude and longitude in radians), got 3")
            (lambda ()
@@ -251,10 +258,23 @@
   (list (- (by-2^ -63) (by-2^ -88) (by-2^ -93)) (+ (by-2^ -63) (by-2^ -88) (by-2^ -93))))
 
 (define narrowed-edges
-  `((((#:metric . euclidean)) (,large-row (0.0 0.0) (1.0 1.0)))
-    (((#:metric . cosine)) (,small-row (1.0 2.0) (2.0 1.0)))
-    (((#:metric . correlation)) ((1.0 1.0 1.0023179126) (1.0 2.0 3.0) (3.0 1.0 2.0)))
-    (((#:metric . minkowski) (#:p . 30)) ((8.85914771400786 0.0 0.0) (0.0 0.0 0.0) (1.0 0.0 0.0)))))
+  `((,(string-append "row 0: expected a squared norm of at most 4.253529586511731e+37, "
+                     "got 4.253529840041889e+37")
+     ((#:metric . euclidean))
+     (,large-row (0.0 0.0) (1.0 1.0)))
+    (,(string-append "row 0: expected a squared norm of at least 2.350988701644575e-38 "
+                     "under cosine, got 2.3509885615147286e-38")
+     ((#:metric . cosine))
+     (,small-row (1.0 2.0) (2.0 1.0)))
+    (,(string-append "row 0: expected a row that is not constant under correlation (centred "
+                     "squared norm at least 1.1920932507792863e-06 times its squared norm), "
+                     "got 1.192085895521638e-06")
+     ((#:metric . correlation))
+     ((1.0 1.0 1.0023179126) (1.0 2.0 3.0) (3.0 1.0 2.0)))
+    (,(string-append "the sum of |x − y|^p can overflow float32 (bound 8.50706738449679e+37); "
+                     "rescale X or lower #:p")
+     ((#:metric . minkowski) (#:p . 30))
+     ((8.85914771400786 0.0 0.0) (0.0 0.0 0.0) (1.0 0.0 0.0)))))
 
 (define (or-refused thunk)
   (with-handlers ([exn:fail:cuml? exn-message])
@@ -263,18 +283,11 @@
 (define (searched-or-refused thunk)
   (or-refused (lambda () (call-with-values thunk listed))))
 
-(test-gpu "a float64 X at a threshold is checked once narrowed: refused by fit or searched"
+(test-gpu "a float64 X at a threshold is refused by fit once narrowed"
   (for ([edge (in-list narrowed-edges)])
-    (match-define (list kws X) edge)
+    (match-define (list message kws X) edge)
     (test-case (format "~a" kws)
-      (match (or-refused (fit-with 'float64 kws X))
-        [(? string? message) (check-regexp-match #rx"^nearest-neighbors-fit: X: " message)]
-        [r
-         (for ([query (in-list (list (list (on X 'float64)) '()))])
-           (check-pred list?
-                       (searched-or-refused
-                        (lambda ()
-                          (apply nearest-neighbors-kneighbors r #:n-neighbors 1 query)))))]))))
+      (refused (string-append "nearest-neighbors-fit: X: " message) (fit-with 'float64 kws X)))))
 
 (test-gpu "a float64 query is bounded once narrowed: refused, or finite distances"
   (define r
@@ -288,4 +301,7 @@
      (check-regexp-match
       #rx"^nearest-neighbors-kneighbors: X: the sum of \\|x − y\\|\\^p can overflow"
       message)]
-    [(list D _) (check-true (andmap (lambda (row) (andmap rational? row)) D) (format "~a" D))]))
+    [(list D _)
+     (for* ([row (in-list D)]
+            [d (in-list row)])
+       (check-pred rational? d (format "~a" D)))]))

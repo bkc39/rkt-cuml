@@ -4,7 +4,7 @@
          (only-in cuml/core/private/deposit deposit-for/who)
          (only-in cuml/core/private/hyperparameters bound-params define-codes define-hyperparameters)
          (only-in cuml/core/private/logic-error logic-error)
-         (only-in cuml/core/private/scalars bounded-count/who flonum-of narrowed/who)
+         (only-in cuml/core/private/scalars bounded-count/who flonum-of)
          (only-in racket/match match* match-define struct*)
          (only-in raft current-device-resources device-matrix? dtype shape)
          (only-in raft/unsafe deposit->list)
@@ -69,12 +69,13 @@
       who
       metric)]))
 
+(define most-float 3.4028234663852886e+38)
+
 (define/who (p-value who p)
-  (define f (flonum-of p))
   (cond
-    [(eqv? f +inf.0) f]
-    [(and f (rational? p) (>= p 1)) (narrowed/who who 'p f 'float32)]
-    [else (logic-error "~a: p: expected a real at least 1, or +inf.0, got ~e" who p)]))
+    [(eqv? p +inf.0) p]
+    [(and (rational? p) (<= 1 p most-float)) (flonum-of p)]
+    [else (logic-error "~a: p: expected a real from 1 to ~a, or +inf.0, got ~e" who most-float p)]))
 
 (define (effective metric p)
   (match* (metric p)

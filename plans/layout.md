@@ -3399,14 +3399,15 @@ ruled as recommended.
      - `metric: '~a is spelled '~a here` for an alias: `l2`, `l1`, `cityblock`, `taxicab`, `lp`, `linf`, or `inner_product` (N0-c);
      - otherwise `metric: expected one of 'euclidean, 'sqeuclidean, 'manhattan, 'chebyshev, 'minkowski, 'canberra, 'cosine, 'correlation, 'inner-product, 'haversine or 'jensenshannon, got ~e`.
    - `p`:
-     - `p: expected a real at least 1, or +inf.0, got ~e`, checked whatever the metric, as sklearn does;
-     - then `narrowed/who` to float32 (`p: ~a overflows float32`).
+     - `p: expected a real from 1 to 3.4028234663852886e+38, or +inf.0, got ~e`, checked whatever
+       the metric, as sklearn does.
 3. `X: expected at least 1 row, got 0` and `X: expected at least 1 column, got 0`.
 4. `metric 'haversine: X: expected 2 columns (latitude and longitude in radians), got ~a`.
 5. `metric 'correlation: X: expected at least 2 columns, got 1`.
 
-**Shim, at fit** (scans run on X's own dtype, in double; a float64 X is narrowed after step 8 and
-steps 8 and 9 run again on the copy, so kneighbors never refuses a result fit accepted):
+**Shim, at fit** (steps 4 and 5 again, for a C caller; a float32 X is checked in place; a float64
+X is checked for finiteness and squared norm in float64, then every check runs on its narrowed
+copy, so kneighbors never refuses a result fit accepted):
 
 6. `require_index("X", n, d)`, so n·d ≤ 2³¹ − 1 (N0-i).
 7. `require_finite("X")`.
@@ -3457,8 +3458,9 @@ steps 8 and 9 run again on the copy, so kneighbors never refuses a result fit ac
 
 ### Implementation notes
 
-- The shim runs steps 7–9 on X's own dtype (`require_rows` in `knn_checks.hpp`), then narrows; a
-  float64 X runs step 8 in float64 and `require_rows` on the narrowed copy, named `X`. A strided or
+- The shim runs `require_shaped` (steps 4–5), then `narrowed_checked`: a float32 X runs steps 7–9
+  (`require_rows` in `knn_checks.hpp`) before it is copied; a float64 X runs steps 7–8 in float64,
+  then `require_rows` on its narrowed copy, named `X`. A strided or
   column-major view is first gathered in its own dtype (`strided_rows`), after `require_bound<2>`
   checks the view.
 - A float32 row-major query is searched in place (§2 step 2); other queries are narrowed into
