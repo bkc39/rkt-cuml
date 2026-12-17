@@ -259,6 +259,12 @@ TEST(Refusal, AMinkowskiPOutsideOneToFltMaxIsRefusedAtBothEntries) {
       fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_MINKOWSKI, beyond_float)
           .message,
       std::string(minkowski_p_refused) + "1e+300");
+}
+
+TEST(Refusal, AnyPIsAcceptedUnderAnotherMetric) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const double beyond_float = 1e300;
   for (const double p : {nan, beyond_float}) {
     EXPECT_EQ(
         fitted<float>(res, grid(), CUML_NEIGHBORS_METRIC_EUCLIDEAN, p).message,
