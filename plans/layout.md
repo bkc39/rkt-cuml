@@ -3425,6 +3425,7 @@ ruled as recommended.
    - with a query: `n-neighbors: expected at most ~a (the fitted rows), got ~a`;
    - without one: `n-neighbors: expected at most ~a (the fitted rows less one, without X), got ~a`.
 5. Shim:
+   - steps 7 to 9 on the fitted rows, named `result`, in both modes;
    - `require_index("X", m, d)` and `require_index("result", m, k + self)`;
    - steps 7 to 9 on the query, with the Minkowski M taken over both X and the query.
 6. After the search: `the search returned index ~a outside 0 to ~a` (N0-h).
@@ -3460,9 +3461,12 @@ ruled as recommended.
 - A float32 row-major query is searched in place (§2 step 2); other queries are narrowed into
   scratch. The shim gtest `Query` checks the query is unchanged under every metric.
 - kneighbors re-checks the result, since `struct-copy` can forge one: Racket re-runs the p check
-  under `'minkowski`; the shim refuses a Minkowski p below 1 or not finite at both entries,
-  haversine without 2 columns and correlation with 1, and runs step 9 on the fitted rows in both
-  modes (one extra scan for cosine, correlation, Jensen–Shannon and p > 2 Minkowski).
+  under `'minkowski` and passes the flonum it returns (0.0 under any other metric); the shim refuses a Minkowski p below 1 or not finite at both entries,
+  haversine without 2 columns and correlation with 1, and runs steps 7–9 on the fitted rows,
+  named `result`, before any check on the query, in both modes. Every search pays the two
+  passes of steps 7–8, plus one for cosine, correlation, Jensen–Shannon and p > 2 Minkowski;
+  the query-mode Minkowski bound reuses the fitted rows' M. Every site scans for M only when
+  p > 2.
 
 ### Deviations from the spec
 

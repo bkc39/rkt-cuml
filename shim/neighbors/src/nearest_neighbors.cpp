@@ -95,7 +95,7 @@ void fit_into(const raft::handle_t& handle, const rr_view* view,
   const staged<T> x = staged_rows<T>(view, "X", stream);
   require_bounded("X", x.rows, stream);
   require_searchable("X", x.rows, metric, stream);
-  if (metric == CUML_NEIGHBORS_METRIC_MINKOWSKI) {
+  if (overflow_checked(metric, p)) {
     require_minkowski_sums(
         "X", largest_magnitude(x.rows.data, x.rows.n * x.rows.d, stream), p,
         x.rows.d);
@@ -116,7 +116,20 @@ struct search {
   int32_t k;
   int32_t metric;
   double p;
+  double largest;
 };
+
+double checked_result(const matrix<float, int64_t>& x, int32_t metric,
+                      double p, rmm::cuda_stream_view stream) {
+  require_bounded("result", x, stream);
+  require_searchable("result", x, metric, stream);
+  if (!overflow_checked(metric, p)) {
+    return 0.0;
+  }
+  const double largest = largest_magnitude(x.data, x.n * x.d, stream);
+  require_minkowski_sums("result", largest, p, x.d);
+  return largest;
+}
 
 search_parts searched(const raft::handle_t& handle,
                       const matrix<float, int64_t>& x, float* query, int64_t m,
@@ -174,10 +187,9 @@ void kneighbors_into(const raft::handle_t& handle,
   require_index("result", q.rows.n, s.k);
   require_bounded("X", q.rows, stream);
   require_searchable("X", q.rows, s.metric, stream);
-  require_searchable("result", x, s.metric, stream);
-  if (s.metric == CUML_NEIGHBORS_METRIC_MINKOWSKI) {
+  if (overflow_checked(s.metric, s.p)) {
     const double largest =
-        std::max(largest_magnitude(x.data, x.n * x.d, stream),
+        std::max(s.largest,
                  largest_magnitude(q.rows.data, q.rows.n * q.rows.d, stream));
     require_minkowski_sums("X", largest, s.p, x.d);
   }
@@ -193,11 +205,6 @@ void self_kneighbors_into(const raft::handle_t& handle,
                           const search& s) {
   const rmm::cuda_stream_view stream = stream_of(handle);
   require_at_most("n-neighbors", s.k, x.n - 1);
-  require_searchable("result", x, s.metric, stream);
-  if (s.metric == CUML_NEIGHBORS_METRIC_MINKOWSKI) {
-    require_minkowski_sums(
-        "result", largest_magnitude(x.data, x.n * x.d, stream), s.p, x.d);
-  }
   search_parts found = searched(handle, x, x.data, x.n, s, true);
   require_in_range(found.indices.data(), x.n * s.k, x.n, stream);
   deposit_found(handle, std::move(found), x.n, s.k, out);
@@ -239,7 +246,9 @@ int cuml_neighbors_kneighbors(void* handle, const rr_view* fitted,
         cumlrkt::require_some("result", "row", x.n);
         cumlrkt::require_some("result", "column", x.d);
         cumlrkt::neighbors::require_shaped("result", metric, x.d);
-        const cumlrkt::neighbors::search s{k, metric, p};
+        const double largest = cumlrkt::neighbors::checked_result(
+            x, metric, p, cumlrkt::stream_of(h));
+        const cumlrkt::neighbors::search s{k, metric, p, largest};
         if (query == nullptr) {
           cumlrkt::neighbors::self_kneighbors_into(h, x, into, s);
           return;

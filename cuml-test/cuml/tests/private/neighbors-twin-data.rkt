@@ -10,7 +10,7 @@
          (only-in racket/match match-define)
          (only-in racket/math nan?)
          racket/runtime-path
-         (only-in racket/sequence in-slice)
+         (only-in racket/sequence in-slice sequence->list)
          (only-in racket/string string-replace)
          (only-in rackunit check-equal? check-true test-case)
          (only-in raft device-matrix->list* list*->device-matrix)
@@ -91,8 +91,7 @@
       (define D*
         (clamped
          (twin-metric t)
-         (for/list ([row (in-slice k (bits->floats 'float32 (hash-ref theirs 'distances_bits)))])
-           row)))
+         (sequence->list (in-slice k (bits->floats 'float32 (hash-ref theirs 'distances_bits))))))
       (define I* (hash-ref theirs 'indices))
       (check-equal? (map (lambda (row) (floats->bits 'float32 row)) D)
                     (map (lambda (row) (floats->bits 'float32 row)) D*))

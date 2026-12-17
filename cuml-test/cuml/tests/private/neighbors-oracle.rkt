@@ -16,7 +16,8 @@
          exact-terms
          metric-p
          ratio-of
-         tie-equal?)
+         tie-equal?
+         u)
 
 (define u (inexact->exact (unit-roundoff 'float32)))
 (define η (expt 2 -149))

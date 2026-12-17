@@ -110,7 +110,7 @@ std::vector<refusal> refusals() {
   const std::vector<double> constant{1.5, 1.5, 1.5};
   const std::vector<double> negative{0.5, -0.25, 0.75};
   const double tenfold = 10;
-  const double steep = 60.0;
+  const double steep = 30.0;
   const int32_t first_gap = 4;
   const int32_t second_gap = 11;
   const int32_t past_last = 19;
@@ -279,7 +279,15 @@ TEST(Refusal, TheFittedRowsAreScannedForTheMetricInBothModes) {
   const std::vector<double> negative{0.5, -0.25, 0.75};
   const double tenfold = 10;
   const double steep = 60.0;
+  const double overflowing = 1e19;
+  const std::vector<double> unknown{nan, 0.5, 0.75};
   const std::vector<refusal> fitted_refusals{
+      {row_set(0, unknown), CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0,
+       "result: row 0, column 0: expected a finite value, got nan"},
+      {row_set(0, {overflowing, 0.5, 0.75}), CUML_NEIGHBORS_METRIC_EUCLIDEAN,
+       0.0, "result: row 0: expected a squared norm of at most"},
+      {row_set(0, unknown), CUML_NEIGHBORS_METRIC_JENSENSHANNON, 0.0,
+       "result: row 0, column 0: expected a finite value, got nan"},
       {row_set(3, {0.0, 0.0, 0.0}), CUML_NEIGHBORS_METRIC_COSINE, 0.0,
        "result: row 3: expected a squared norm of at least"},
       {row_set(2, constant), CUML_NEIGHBORS_METRIC_CORRELATION, 0.0,
@@ -293,10 +301,8 @@ TEST(Refusal, TheFittedRowsAreScannedForTheMetricInBothModes) {
   for (const refusal& r : fitted_refusals) {
     const std::string self = forged(res, r.x, cols, {}, r.metric, r.p);
     EXPECT_EQ(self.substr(0, r.prefix.size()), r.prefix) << self;
-    if (r.metric != CUML_NEIGHBORS_METRIC_MINKOWSKI) {
-      const std::string query = forged(res, r.x, cols, grid(), r.metric, r.p);
-      EXPECT_EQ(query.substr(0, r.prefix.size()), r.prefix) << query;
-    }
+    const std::string query = forged(res, r.x, cols, grid(), r.metric, r.p);
+    EXPECT_EQ(query.substr(0, r.prefix.size()), r.prefix) << query;
   }
 }
 

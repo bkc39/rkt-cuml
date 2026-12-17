@@ -252,7 +252,7 @@
     (define got (device-matrix->list* (nearest-neighbors-result-X fitted)))
     (for ([g (in-list (append* got))]
           [x (in-list (append* edges))])
-      (check-true (eqv? g (flsingle x)) (format "~a narrows to ~a" x g))))
+      (check-equal? g (flsingle x) (format "~a narrows to ~a" x g))))
   (for ([metric (in-list '(euclidean manhattan cosine correlation))])
     (define-values (X Q)
       (seeded 3 (lambda () (values (offset-rows 300 8 10.0) (offset-rows 20 8 10.0)))))

@@ -150,8 +150,7 @@
                                      [effective-metric metric]
                                      [effective-p p]))
     result)
-  (when (eq? metric 'minkowski)
-    (p-value/who who p))
+  (define searched-p (if (eq? metric 'minkowski) (p-value/who who p) 0.0))
   (when X
     (match-define (list _ given) (shape X))
     (unless (= given columns)
@@ -160,5 +159,5 @@
   (define k
     (neighbour-count who (bounded-count/who who 'n-neighbors (or n-neighbors default-k)) rows X))
   (define out (deposit-for/who who resources))
-  (cuml-neighbors-kneighbors-job who resources fitted X out k (metric-code metric) (or p 0.0))
+  (cuml-neighbors-kneighbors-job who resources fitted X out k (metric-code metric) searched-p)
   (apply values (deposit->list out)))

@@ -98,6 +98,11 @@ inline void require_shaped(const char* name, int32_t metric, int64_t d) {
   }
 }
 
+inline bool overflow_checked(int32_t metric, double p) {
+  return metric == CUML_NEIGHBORS_METRIC_MINKOWSKI &&
+         p > minkowski_checked_above;
+}
+
 inline void require_minkowski_sums(const char* name, double largest, double p,
                                    int64_t d) {
   if (p <= minkowski_checked_above) {
