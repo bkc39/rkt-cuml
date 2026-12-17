@@ -66,7 +66,7 @@
     (,(p-refused 0.5) (#:p . 0.5) (#:metric . cosine))
     (,(p-refused 1e39) (#:p . 1e39))
     (,(p-refused 3.4028235e38) (#:p . 3.4028235e38))
-    (,(p-refused 3.4028235e38) (#:p . 3.4028235e38) (#:metric . euclidean))
+    (,(p-refused 3.4028235e38) (#:p . 3.4028235e38) (#:metric . minkowski))
     (,(p-refused (expt 10 309)) (#:p . ,(expt 10 309)))
     (,(p-refused (expt 10 309)) (#:p . ,(expt 10 309)) (#:metric . chebyshev))
     ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" (#:n-neighbors . 0)
