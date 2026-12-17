@@ -508,10 +508,10 @@ TEST(svc_refusal, F_apply_refuses_a_kernel_4_tile_over_duplicated_support) {
   const rr_view repeated = shaped(*support.view(), {duplicated_support});
   const rr_view wide = shaped(*dual.view(), {1, duplicated_support});
   record out(res);
-  const int status = cuml_svm_apply(
-      res.handle, &tall, nullptr, &repeated, &wide, intercept.view(), nullptr,
-      &out.r, CUML_SVM_KERNEL_PRECOMPUTED, 3, 0.0, 0.0, large_cache,
-      CUML_SVM_APPLY_DECISION);
+  const int status = cuml_svm_apply(res.handle, &tall, nullptr, &repeated,
+                                    &wide, intercept.view(), nullptr, &out.r,
+                                    CUML_SVM_KERNEL_PRECOMPUTED, 3, 0.0, 0.0,
+                                    large_cache, CUML_SVM_APPLY_DECISION);
   expect_untouched(out);
   EXPECT_EQ(outcome(status),
             "X: the kernel tile for 2097152 rows against 2048 support vectors "

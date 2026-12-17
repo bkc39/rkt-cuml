@@ -114,9 +114,9 @@ TEST(kernel_checks, the_decision_bound_is_the_weight_for_bounded_kernels) {
   for (const int32_t kernel : {CUML_SVM_KERNEL_RBF, CUML_SVM_KERNEL_SIGMOID}) {
     EXPECT_EQ(decision_bound<float>({kernel, 3, 0.5, 1.0}, 0x1p21, 5.0), 5.0);
   }
-  EXPECT_EQ(decision_bound<float>({CUML_SVM_KERNEL_LINEAR, 3, 1.0, 0.0}, 3.0,
-                                  5.0),
-            15.0);
+  EXPECT_EQ(
+      decision_bound<float>({CUML_SVM_KERNEL_LINEAR, 3, 1.0, 0.0}, 3.0, 5.0),
+      15.0);
   EXPECT_EQ(
       decision_bound<float>({CUML_SVM_KERNEL_POLY, 2, 1.0, 1.0}, 3.0, 5.0),
       80.0);
@@ -145,7 +145,8 @@ void expect_intercept_bound() {
   EXPECT_FALSE(intercept_accepted<T>(0.0, std::nan("")));
 }
 
-TEST(kernel_checks, the_intercept_and_the_decision_bound_stay_within_the_kernel_value) {
+TEST(kernel_checks,
+     the_intercept_and_the_decision_bound_stay_within_the_kernel_value) {
   expect_intercept_bound<float>();
   expect_intercept_bound<double>();
 }

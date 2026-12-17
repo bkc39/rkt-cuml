@@ -248,7 +248,8 @@
   (case-with c #:w w))
 
 (define (native-case c)
-  (match-define (struct* gram-source ([points points] [kernel 'linear] [gamma γ])) (svm-case-source c))
+  (match-define (struct* gram-source ([points points] [kernel 'linear] [gamma γ]))
+    (svm-case-source c))
   (case-with c #:X points #:kernel 'linear #:gamma γ #:source #f))
 
 (define gram-kinds '((linear 1 3 0) (poly 1/4 3 1/2) (rbf 1/4 3 0) (sigmoid 1/16 3 1/2)))

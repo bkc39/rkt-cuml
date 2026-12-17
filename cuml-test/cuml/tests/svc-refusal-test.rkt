@@ -41,7 +41,8 @@
 (define (with-intercept result b)
   (struct-copy svc-result
                result
-               [intercept (list->device-vector (list b) #:dtype (dtype (svc-result-intercept result)))]))
+               [intercept
+                (list->device-vector (list b) #:dtype (dtype (svc-result-intercept result)))]))
 
 (define (weights at-zero)
   (for/list ([l (in-list labels)])
