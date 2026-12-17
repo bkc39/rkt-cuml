@@ -112,6 +112,24 @@ void require_kernel(const kernel_shape& k, double magnitude, double weight) {
   }
 }
 
+// The largest |Σ dual·K| a predict sums: rbf and sigmoid values lie in
+// [-1, 1], so theirs is the weight.
+template <typename T>
+double decision_bound(const kernel_shape& k, double magnitude, double weight) {
+  return k.kernel == CUML_SVM_KERNEL_LINEAR || k.kernel == CUML_SVM_KERNEL_POLY
+             ? kernel_bound<T>(k, magnitude, weight)
+             : weight;
+}
+
+template <typename T>
+void require_intercept(double b, double bound) {
+  if (!(std::fabs(b) + bound <= most_kernel_value<T>)) {
+    throw logic_error(std::format(
+        "intercept: expected a finite value with |b| + {} at most {}, got {}",
+        printed(bound), printed(most_kernel_value<T>), printed(b)));
+  }
+}
+
 // The linear bound with |<x, x'>| replaced by the largest |K_ij| a kernel
 // matrix or its rows hold: magnitude·weight at most most_kernel_value<T>.
 template <typename T>

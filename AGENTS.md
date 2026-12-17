@@ -306,7 +306,10 @@ For SVMs (`svc.rkt`, `svr.rkt`; the full rules are `plans/layout.md`'s V0 and V1
   finite in T, with no cache-index check, since `svcPredict` builds no `raft::cache::Cache`;
   instead predict refuses an X whose kernel tile, `svcPredictX`'s n_batch × n_support
   (`predict_tile_elements`, mirroring its batching in T), overflows int32
-  (`require_predict_tile`; the cuVS source that indexes it is not in the store); a negative weight, a class with no positive penalty
+  (`require_predict_tile`; the cuVS source that indexes it is not in the store), and an intercept
+  that is not finite or whose |b| plus the decision bound (`decision_bound`: the kernel bound for
+  linear and poly, Σ|dual| for rbf and sigmoid, max|Kᵢⱼ|·Σ|dual| for kernel 4) exceeds
+  `most_kernel_value<T>` (`require_intercept`); a negative weight, a class with no positive penalty
   fl_T(C·wᵢ), a row whose fl_T(C·wᵢ) overflows, and one or three classes are refused,
   never fitted. The shared steps live in `svm_fit.hpp`.
 - *svm-precomputed.* Kernel 4: X is the n×n symmetric finite kernel matrix,

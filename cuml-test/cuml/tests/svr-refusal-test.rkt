@@ -25,6 +25,11 @@
 
 (define gram (linear-gram rows))
 
+(define huge (hasheq 'float32 3e38 'float64 1e308))
+
+(define (with-intercept result b dt)
+  (struct-copy svr-result result [intercept (list->device-vector (list b) #:dtype dt)]))
+
 (define (with-cell v)
   (match rows
     [(cons (cons _ rest) more) (cons (cons v rest) more)]))
@@ -231,6 +236,13 @@
                  (lambda ()
                    (svr-predict (struct-copy svr-result r64 [n-features-in #f])
                                 (on-matrix rows 'float64))))
+  (check-refused "svr-predict: gamma: expected a flonum for kernel rbf, got #f"
+                 (lambda ()
+                   (svr-predict (struct-copy svr-result r64 [gamma #f]) (on-matrix rows 'float64))))
+  (for ([b (in-list (list +nan.0 (hash-ref huge 'float64)))])
+    (check-refused "svr-predict: intercept: expected a finite value with |b| + "
+                   (lambda ()
+                     (svr-predict (with-intercept r64 b 'float64) (on-matrix rows 'float64)))))
   (check-equal? (dtype (svr-result-support-vectors r64)) 'float64))
 
 (define (refused? dt extremes ε)
@@ -318,6 +330,10 @@
          "cache-size: expected a positive value, got -1")
         (,(struct-copy svr-result p [n-features-in #f])
          "n-features-in: expected an exact positive integer, got #f")
+        (,(struct-copy svr-result p [kernel 'rbf] [support-vectors G])
+         "gamma: expected a flonum for kernel rbf, got #f")
+        (,(with-intercept p +nan.0 dt) "intercept: expected a finite value with |b| + ")
+        (,(with-intercept p (hash-ref huge dt) dt) "intercept: expected a finite value with |b| + ")
         ,@(if (eq? dt 'float32)
               `((,(struct-copy svr-result p [coef0 1e39]) "coef0: expected a value finite in float32")
                 (,(struct-copy svr-result p [cache-size 1e39])

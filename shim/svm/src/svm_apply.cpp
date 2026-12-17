@@ -60,6 +60,14 @@ matrix<T, int64_t> checked_x(const apply_views& views,
 }
 
 template <typename T>
+T checked_intercept(const T* intercept, double bound,
+                    rmm::cuda_stream_view stream) {
+  const T b = read_one(intercept, 0, stream);
+  require_intercept<T>(b, bound);
+  return b;
+}
+
+template <typename T>
 buffer<T> decision_of(const raft::handle_t& handle, const apply_views& views,
                       const apply_settings& s) {
   const matrix<T, int64_t> x = checked_x<T>(views, s);
@@ -80,10 +88,12 @@ buffer<T> decision_of(const raft::handle_t& handle, const apply_views& views,
   const kernel_shape k{s.kernel, s.degree, s.gamma, s.coef0};
   const bool inner =
       s.kernel == CUML_SVM_KERNEL_LINEAR || s.kernel == CUML_SVM_KERNEL_POLY;
-  require_kernel<T>(k,
-                    inner ? std::sqrt(x_norm) * std::sqrt(sv_norm)
-                          : std::max(x_norm, sv_norm),
-                    absolute_total(dual, sv.n, stream));
+  const double magnitude = inner ? std::sqrt(x_norm) * std::sqrt(sv_norm)
+                                 : std::max(x_norm, sv_norm);
+  const double weight = absolute_total(dual, sv.n, stream);
+  require_kernel<T>(k, magnitude, weight);
+  const T b = checked_intercept<T>(
+      intercept, decision_bound<T>(k, magnitude, weight), stream);
 
   buffer<T> x_columns = scratch<T>(x.n * x.d, stream);
   to_columns(handle, x.data, x.n, x.d, static_cast<const T*>(nullptr),
@@ -91,7 +101,6 @@ buffer<T> decision_of(const raft::handle_t& handle, const apply_views& views,
   buffer<T> sv_columns = scratch<T>(sv.n * sv.d, stream);
   to_columns(handle, sv.data, sv.n, sv.d, static_cast<const T*>(nullptr),
              sv_columns.data(), 0);
-  const T b = read_one(intercept, 0, stream);
   const ML::SVM::SvmModel<T> model =
       rebuilt<T>({.n_support = static_cast<int>(sv.n),
                   .n_cols = static_cast<int>(sv.d),
@@ -131,8 +140,10 @@ buffer<T> precomputed_decision_of(const raft::handle_t& handle,
         std::format("support: element {}: expected an index below {}, got {}",
                     k, x.d, read_one(support, k, stream)));
   }
-  require_gram<T>("kernel rows", largest_magnitude(x.data, x.n * x.d, stream),
-                  absolute_total(dual.data, ns, stream), "rescale X");
+  const double magnitude = largest_magnitude(x.data, x.n * x.d, stream);
+  const double weight = absolute_total(dual.data, ns, stream);
+  require_gram<T>("kernel rows", magnitude, weight, "rescale X");
+  const T b = checked_intercept<T>(intercept, magnitude * weight, stream);
 
   buffer<T> x_columns = scratch<T>(x.n * x.d, stream);
   to_columns(handle, x.data, x.n, x.d, static_cast<const T*>(nullptr),
@@ -140,7 +151,7 @@ buffer<T> precomputed_decision_of(const raft::handle_t& handle,
   const ML::SVM::SvmModel<T> model =
       rebuilt<T>({.n_support = static_cast<int>(ns),
                   .n_cols = static_cast<int>(x.d),
-                  .b = read_one(intercept, 0, stream),
+                  .b = b,
                   .dual = dual.data,
                   .support_columns = nullptr,
                   .support = support});

@@ -110,6 +110,57 @@ TEST(kernel_checks, poly_bounds_the_power_times_the_weight) {
   EXPECT_TRUE(accepted<double>(flat, 1e300, 1.0));
 }
 
+TEST(kernel_checks, the_decision_bound_is_the_weight_for_bounded_kernels) {
+  for (const int32_t kernel : {CUML_SVM_KERNEL_RBF, CUML_SVM_KERNEL_SIGMOID}) {
+    EXPECT_EQ(decision_bound<float>({kernel, 3, 0.5, 1.0}, 0x1p21, 5.0), 5.0);
+  }
+  EXPECT_EQ(decision_bound<float>({CUML_SVM_KERNEL_LINEAR, 3, 1.0, 0.0}, 3.0,
+                                  5.0),
+            15.0);
+  EXPECT_EQ(
+      decision_bound<float>({CUML_SVM_KERNEL_POLY, 2, 1.0, 1.0}, 3.0, 5.0),
+      80.0);
+}
+
+template <typename T>
+bool intercept_accepted(double b, double bound) {
+  try {
+    require_intercept<T>(b, bound);
+    return true;
+  } catch (const logic_error&) {
+    return false;
+  }
+}
+
+template <typename T>
+void expect_intercept_bound() {
+  const double most = most_kernel_value<T>;
+  EXPECT_TRUE(intercept_accepted<T>(most / 2, most / 2));
+  EXPECT_TRUE(intercept_accepted<T>(-most, 0.0));
+  EXPECT_FALSE(intercept_accepted<T>((most / 2) + (most * 0x1p-40), most / 2));
+  EXPECT_FALSE(intercept_accepted<T>(-most, most * 0x1p-40));
+  EXPECT_FALSE(intercept_accepted<T>(std::nan(""), 0.0));
+  EXPECT_FALSE(intercept_accepted<T>(inf, 0.0));
+  EXPECT_FALSE(intercept_accepted<T>(-inf, 0.0));
+  EXPECT_FALSE(intercept_accepted<T>(0.0, std::nan("")));
+}
+
+TEST(kernel_checks, the_intercept_and_the_decision_bound_stay_within_the_kernel_value) {
+  expect_intercept_bound<float>();
+  expect_intercept_bound<double>();
+}
+
+TEST(kernel_checks, the_intercept_refusal_names_its_bound) {
+  try {
+    require_intercept<float>(std::nan(""), 2.0);
+    FAIL() << "accepted";
+  } catch (const logic_error& e) {
+    EXPECT_EQ(std::string(e.what()),
+              "intercept: expected a finite value with |b| + 2 at most "
+              "8.5070586659632215e+37, got nan");
+  }
+}
+
 TEST(kernel_checks, the_refusal_names_its_remedy) {
   const kernel_shape k{CUML_SVM_KERNEL_RBF, 3, 1e30, 0.0};
   try {

@@ -1,12 +1,14 @@
 #lang racket/base
 
-(require (only-in cuml/svm
+(require (only-in cuml/svm/private/kernel precomputed?)
+         (only-in cuml/svm
                   svc-decision-function
                   svc-fit
                   svc-predict
                   svc-result
                   svc-result?
                   svc-result-dual-coef
+                  svc-result-intercept
                   svc-result-kernel
                   svc-result-support
                   svc-result-support-vectors)
@@ -33,6 +35,13 @@
 (define (with-cell v)
   (match rows
     [(cons (cons _ rest) more) (cons (cons v rest) more)]))
+
+(define huge (hasheq 'float32 3e38 'float64 1e308))
+
+(define (with-intercept result b)
+  (struct-copy svc-result
+               result
+               [intercept (list->device-vector (list b) #:dtype (dtype (svc-result-intercept result)))]))
 
 (define (weights at-zero)
   (for/list ([l (in-list labels)])
@@ -271,7 +280,13 @@
       (,(struct-copy svc-result r64 [n-features-in #f])
        "n-features-in: expected an exact positive integer, got #f")
       (,(struct-copy svc-result p32 [n-features-in #f])
-       "n-features-in: expected an exact positive integer, got #f")))
+       "n-features-in: expected an exact positive integer, got #f")
+      (,(struct-copy svc-result r32 [gamma #f]) "gamma: expected a flonum for kernel rbf, got #f")
+      (,(struct-copy svc-result p32 [kernel 'rbf] [support-vectors (on-matrix gram 'float32)])
+       "gamma: expected a flonum for kernel rbf, got #f")
+      ,@(for*/list ([result (in-list (list r32 r64 p32 p64))]
+                    [b (in-list (list +nan.0 (hash-ref huge (dtype (svc-result-intercept result)))))])
+          `(,(with-intercept result b) "intercept: expected a finite value with |b| + "))))
   (for ([apply-svc (in-list (list svc-predict svc-decision-function))]
         [who (in-list '(svc-predict svc-decision-function))])
     (check-refused (format "~a: result: expected an svc-result, got 'r" who)
@@ -289,7 +304,7 @@
     (for ([f (in-list forged)])
       (match-define (list result message) f)
       (define dt (dtype (svc-result-dual-coef result)))
-      (define X (on-matrix (if (svc-result-support-vectors result) rows gram) dt))
+      (define X (on-matrix (if (precomputed? (svc-result-kernel result)) gram rows) dt))
       (test-case (format "~a ~a ~a ~a" who (svc-result-kernel result) dt message)
         (check-refused (format "~a: ~a" who message) (lambda () (apply-svc result X)))))))
 

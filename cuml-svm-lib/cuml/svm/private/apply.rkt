@@ -80,10 +80,14 @@
   (values kernel-settings solver-settings w))
 
 (define/who (checked-columns who fit X)
-  (match-define (struct* svm-kernel-fit ([dual-coef dual] [n-features-in columns])) fit)
+  (match-define (struct* svm-kernel-fit
+                         ([dual-coef dual] [n-features-in columns] [kernel kernel] [gamma gamma]))
+    fit)
   (float-matrix/who who X #:dtype (dtype dual))
   (unless (exact-positive-integer? columns)
     (logic-error "~a: n-features-in: expected an exact positive integer, got ~e" who columns))
+  (unless (or (precomputed? kernel) (flonum? gamma))
+    (logic-error "~a: gamma: expected a flonum for kernel ~a, got ~e" who kernel gamma))
   (define given (columns-of X))
   (unless (= given columns)
     (logic-error "~a: X: expected ~a columns, got ~a" who columns given)))
@@ -113,7 +117,7 @@
                       out
                       (kernel-code kernel)
                       degree
-                      (or gamma 0.0)
+                      (if (precomputed? kernel) 0.0 gamma)
                       coef0
                       cache
                       (apply-mode mode))

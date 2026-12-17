@@ -110,7 +110,8 @@ dtype, @racket['precomputed] with that Gram is the @racket['linear] fit, bit for
 Σᵢ dual-coefᵢ·k(svᵢ, x) + intercept for each row, in the fit's dtype. The result's
 @racket[cache-size] only batches the rows here, so it need only be positive and finite in that dtype.
 X is refused when one batch's kernel tile, its rows by the support vectors, overflows an int index,
-naming how many rows to predict on at a time. With a @racket['precomputed] fit, X holds kernel rows
+naming how many rows to predict on at a time. The result is refused when its intercept is not
+finite or can overflow the dtype once added to the kernel sum. With a @racket['precomputed] fit, X holds kernel rows
 against the training points, one column per training row.
 @examples[#:eval ev #:label #f
 (device-vector->list (svc-decision-function r X))
@@ -202,8 +203,8 @@ scales the fit exactly. scikit-learn's @racket[cache-size] default is 200. The f
                       [X device-matrix?]
                       [#:resources resources device-resources? (current-device-resources)])
          device-vector?]{
-Σᵢ dual-coefᵢ·k(svᵢ, x) + intercept for each row, in the fit's dtype; batching, its refusals and
-the kernel rows of a @racket['precomputed] fit as for @racket[svc-decision-function].}
+Σᵢ dual-coefᵢ·k(svᵢ, x) + intercept for each row, in the fit's dtype; batching and its refusals,
+the intercept's refusal and the kernel rows of a @racket['precomputed] fit as for @racket[svc-decision-function].}
 
 @defproc[(svr-params [base (or/c #f hash?) #f]
                      [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid 'precomputed) 'rbf]
