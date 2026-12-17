@@ -31,6 +31,10 @@ constexpr double heavy_weight = 1e10;
 constexpr std::size_t heavy_row = 3;
 constexpr double float_overflowing_C = 1e30;
 constexpr double double_overflowing_C = 1e300;
+constexpr double float_overflowing_gamma = 1e39;
+constexpr int64_t tall_rows = int64_t{1} << 21;
+constexpr int64_t duplicated_support = 2048;
+constexpr double large_cache = 16384.0;
 
 struct fit_case {
   std::vector<double> x;
@@ -404,7 +408,7 @@ TEST(svc_refusal, F_a_kernel_matrix_that_can_overflow_is_refused) {
 
 template <typename T>
 std::string applied(const resources& res, int32_t kernel, bool with_sv,
-                    bool with_support) {
+                    bool with_support, double gamma = 1.0) {
   const filled<T> x(res, narrowed<T>(grid()), {rows, cols});
   const filled<T> sv(res, std::vector<T>{T{1}, T{2}}, {1, cols});
   const filled<int32_t> support(res, std::vector<int32_t>{0}, {1});
@@ -414,7 +418,7 @@ std::string applied(const resources& res, int32_t kernel, bool with_sv,
   const int status = cuml_svm_apply(
       res.handle, x.view(), with_sv ? sv.view() : nullptr,
       with_support ? support.view() : nullptr, dual.view(), intercept.view(),
-      nullptr, &out.r, kernel, 3, 1.0, 0.0, 1024.0, CUML_SVM_APPLY_DECISION);
+      nullptr, &out.r, kernel, 3, gamma, 0.0, 1024.0, CUML_SVM_APPLY_DECISION);
   if (status != RR_OK) {
     expect_untouched(out);
   }
@@ -433,6 +437,17 @@ TEST(svc_refusal, F_apply_takes_support_vectors_or_support_by_kernel) {
             "accepted");
   EXPECT_EQ(applied<float>(res, CUML_SVM_KERNEL_PRECOMPUTED + 1, false, true),
             "kernel: expected a code from 0 to 4");
+}
+
+TEST(svc_refusal, F_apply_ignores_gamma_for_kernel_4) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  EXPECT_EQ(applied<float>(res, CUML_SVM_KERNEL_PRECOMPUTED, false, true,
+                           float_overflowing_gamma),
+            "accepted");
+  EXPECT_EQ(applied<float>(res, CUML_SVM_KERNEL_RBF, true, false,
+                           float_overflowing_gamma),
+            "gamma: expected a value finite in float32, got 1e+39");
 }
 
 std::string applied_with_support(const resources& res, int32_t outside) {
@@ -480,6 +495,28 @@ TEST(svc_refusal, F_apply_refuses_an_index_overflow_for_every_kernel) {
               "X: 46341x46341 elements do not fit the index type")
         << kernel;
   }
+}
+
+TEST(svc_refusal, F_apply_refuses_a_kernel_4_tile_over_duplicated_support) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const filled<float> x(res, narrowed<float>(grid()), {rows, cols});
+  const filled<int32_t> support(res, std::vector<int32_t>{0}, {1});
+  const filled<float> dual(res, std::vector<float>{1.0F}, {1, 1});
+  const filled<float> intercept(res, std::vector<float>{0.0F}, {1});
+  const rr_view tall = shaped(*x.view(), {tall_rows, 1});
+  const rr_view repeated = shaped(*support.view(), {duplicated_support});
+  const rr_view wide = shaped(*dual.view(), {1, duplicated_support});
+  record out(res);
+  const int status = cuml_svm_apply(
+      res.handle, &tall, nullptr, &repeated, &wide, intercept.view(), nullptr,
+      &out.r, CUML_SVM_KERNEL_PRECOMPUTED, 3, 0.0, 0.0, large_cache,
+      CUML_SVM_APPLY_DECISION);
+  expect_untouched(out);
+  EXPECT_EQ(outcome(status),
+            "X: the kernel tile for 2097152 rows against 2048 support vectors "
+            "overflows an int index; predict on at most 1048575 rows at a "
+            "time");
 }
 
 }  // namespace
