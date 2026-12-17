@@ -15,7 +15,7 @@
          (only-in math/flonum flprev)
          (only-in racket/list make-list)
          (only-in racket/match match match-define)
-         (only-in rackunit check-equal? check-pred check-true test-case)
+         (only-in rackunit check-equal? check-not-exn check-pred check-true test-case)
          (only-in raft device-matrix device-vector->list dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
@@ -352,6 +352,8 @@
                                  (- (length support) 1)
                                  index)
                          (lambda () (apply-svc (outside index) G))))
+        (for ([g (in-list '(1e39 scale))])
+          (check-not-exn (lambda () (apply-svc (struct-copy svc-result p [gamma g]) G))))
         (check-refused
          (format "~a: support-vectors: expected none for kernel 4" who)
          (lambda () (apply-svc (struct-copy svc-result p [support-vectors (on-matrix rows dt)]) G)))
