@@ -7,6 +7,7 @@
                   svc-result
                   svc-result?
                   svc-result-dual-coef
+                  svc-result-kernel
                   svc-result-support
                   svc-result-support-vectors)
          (only-in math/flonum flprev)
@@ -287,10 +288,10 @@
                    (lambda () (apply-svc r32 (on-matrix (scaled 1e19) 'float32))))
     (for ([f (in-list forged)])
       (match-define (list result message) f)
-      (define X
-        (on-matrix (if (svc-result-support-vectors result) rows gram)
-                   (dtype (svc-result-dual-coef result))))
-      (check-refused (format "~a: ~a" who message) (lambda () (apply-svc result X))))))
+      (define dt (dtype (svc-result-dual-coef result)))
+      (define X (on-matrix (if (svc-result-support-vectors result) rows gram) dt))
+      (test-case (format "~a ~a ~a ~a" who (svc-result-kernel result) dt message)
+        (check-refused (format "~a: ~a" who message) (lambda () (apply-svc result X)))))))
 
 (test-gpu "cache-size only batches predict: the same labels, decisions within twice R1's bound"
   (define r64 (svc-fit (on-matrix rows 'float64) labels))

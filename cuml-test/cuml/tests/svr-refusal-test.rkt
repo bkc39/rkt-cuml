@@ -335,7 +335,8 @@
                        (lambda () (svr-predict (outside index) G))))
       (for ([f (in-list forged)])
         (match-define (list result message) f)
-        (check-refused (format "svr-predict: ~a" message) (lambda () (svr-predict result G))))
+        (test-case message
+          (check-refused (format "svr-predict: ~a" message) (lambda () (svr-predict result G)))))
       (check-refused
        "svr-predict: support-vectors: expected none for kernel 4"
        (lambda () (svr-predict (struct-copy svr-result p [support-vectors (on-matrix rows dt)]) G)))
