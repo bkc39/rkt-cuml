@@ -68,8 +68,9 @@ struct metered {
 
 template <typename T>
 metered fitted(const resources& res, const std::vector<double>& x,
-               int32_t metric, double p, int64_t d = cols) {
-  const filled<T> view(res, as<T>(x), {static_cast<int64_t>(x.size()) / d, d});
+               int32_t metric, double p,
+               const std::vector<int64_t>& shape = {rows, cols}) {
+  const filled<T> view(res, as<T>(x), shape);
   record out(res);
   const allocation_meter meter;
   const int status =
@@ -298,9 +299,10 @@ void expect_narrow_x_refused_at_fit(const resources& res) {
       fitted<T>(res, grid(), CUML_NEIGHBORS_METRIC_HAVERSINE, 0.0).message,
       "metric 'haversine: X: expected 2 columns (latitude and longitude in "
       "radians), got 3");
-  EXPECT_EQ(
-      fitted<T>(res, grid(), CUML_NEIGHBORS_METRIC_CORRELATION, 0.0, 1).message,
-      "metric 'correlation: X: expected at least 2 columns, got 1");
+  EXPECT_EQ(fitted<T>(res, grid(), CUML_NEIGHBORS_METRIC_CORRELATION, 0.0,
+                      {rows * cols, 1})
+                .message,
+            "metric 'correlation: X: expected at least 2 columns, got 1");
 }
 
 TEST(Refusal, AnXTooNarrowForHaversineOrCorrelationIsRefusedAtFit) {
