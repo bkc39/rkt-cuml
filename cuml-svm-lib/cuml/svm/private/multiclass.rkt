@@ -21,18 +21,22 @@
                   make-flvector)
          (only-in racket/match match match-define struct*)
          (only-in raft device-vector->list)
-         (only-in "native.rkt" svm-label-jobs))
+         (only-in "native.rkt" svm-label-jobs)
+         (only-in "svc-result.rkt" svc-result?))
 
-(provide (struct-out svc-multiclass-result)
+(provide (struct-out binary-problem)
+         (struct-out svc-multiclass-result)
          binary-problems
          class-multipliers
          class-multipliers/who
          class-weight-value/who
          first-maxima
+         flvector->list
          ovo-scores
          ovr-rows
          problem-count
-         shape-value/who)
+         shape-value/who
+         shapes)
 
 (define (problem-count k shape)
   (match shape
@@ -59,6 +63,12 @@
                     (problem-count k shape)
                     k
                     estimators)]
+      [(not (andmap svc-result? estimators))
+       (logic-error "~a: estimators: expected svc-results, got ~e" name estimators)]
+      [(not (and (list? cw) (= (length cw) k) (andmap flonum? cw)))
+       (logic-error "~a: class-weight: expected ~a flonums, got ~e" name k cw)]
+      [(not (exact-positive-integer? d))
+       (logic-error "~a: n-features-in: expected an exact positive integer, got ~e" name d)]
       [else (values estimators classes kind shape cw d)]))
   #:property prop:label-codes
   (lambda (who result y resources)
@@ -85,15 +95,17 @@
        who
        cw)))
 
+(struct binary-problem (n-classes negative positive))
+
 (define (binary-problems k shape)
   (match shape
     ['ovo
      (for*/list ([i (in-range k)]
                  [j (in-range (add1 i) k)])
-       (cons i j))]
+       (binary-problem k i j))]
     ['ovr
      (for/list ([c (in-range k)])
-       (cons -1 c))]))
+       (binary-problem k -1 c))]))
 
 (define (narrowed dt v)
   (if (eq? dt 'float32)
@@ -106,8 +118,15 @@
   (for ([c (in-list codes)])
     (vector-set! counts c (add1 (vector-ref counts c))))
   (define n (length codes))
-  (for/list ([n_c (in-vector counts)])
-    (narrowed dt (real->double-flonum (/ n (* k n_c))))))
+  (for/list ([count (in-vector counts)])
+    (narrowed dt (real->double-flonum (/ n (* k count))))))
+
+(define (unrounded who classes multipliers dt)
+  (for ([c (in-list classes)]
+        [v (in-list multipliers)]
+        #:when (zero? (narrowed dt v)))
+    (logic-error "~a: class-weight: class ~e: ~a rounds to 0 in ~a" who c v dt))
+  multipliers)
 
 (define/who (class-multipliers who kind classes codes cw dt)
   (match cw
@@ -118,20 +137,21 @@
                    codes
                    (device-vector->list codes))
                dt)]
-    [_ (class-weights/who who kind classes cw)]))
+    [_ (unrounded who classes (class-weights/who who kind classes cw) dt)]))
+
+(define (row-count decisions)
+  (match decisions
+    [(cons d _) (flvector-length d)]
+    ['() 0]))
 
 (define (ovo-scores decisions k)
-  (define pairs (binary-problems k 'ovo))
-  (define m
-    (match decisions
-      [(cons d _) (flvector-length d)]
-      ['() 0]))
-  (for/list ([r (in-range m)])
+  (define problems (binary-problems k 'ovo))
+  (for/list ([r (in-range (row-count decisions))])
     (define votes (make-flvector k 0.0))
     (define sums (make-flvector k 0.0))
     (for ([d (in-list decisions)]
-          [pair (in-list pairs)])
-      (match-define (cons i j) pair)
+          [problem (in-list problems)])
+      (match-define (binary-problem _ i j) problem)
       (define v (flvector-ref d r))
       (flvector-set! sums i (fl- (flvector-ref sums i) v))
       (flvector-set! sums j (fl+ (flvector-ref sums j) v))
@@ -142,18 +162,20 @@
                   (fl+ vote (fl/ s (fl* 3.0 (fl+ (flabs s) 1.0)))))))
 
 (define (ovr-rows decisions)
-  (define m
-    (match decisions
-      [(cons d _) (flvector-length d)]
-      ['() 0]))
-  (for/list ([r (in-range m)])
+  (for/list ([r (in-range (row-count decisions))])
     (for/flvector #:length (length decisions) ([d (in-list decisions)]) (flvector-ref d r))))
 
 (define (first-maxima rows)
   (for/list ([row (in-list rows)])
-    (let loop ([best 0]
-               [c 1])
-      (cond
-        [(= c (flvector-length row)) best]
-        [(fl> (flvector-ref row c) (flvector-ref row best)) (loop c (add1 c))]
-        [else (loop best (add1 c))]))))
+    (for/fold ([best 0]
+               [top (flvector-ref row 0)]
+               #:result best)
+              ([v (in-flvector row)]
+               [c (in-naturals)])
+      (if (fl> v top)
+          (values c v)
+          (values best top)))))
+
+(define (flvector->list v)
+  (for/list ([x (in-flvector v)])
+    x))

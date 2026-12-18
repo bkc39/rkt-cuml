@@ -7,6 +7,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "cumlrkt/svm.h"
@@ -31,6 +32,8 @@ constexpr int32_t default_nochange = 1000;
 constexpr double weight_step = 0.25;
 constexpr int64_t weight_period = 5;
 constexpr double asymmetric_value = 0.5;
+constexpr double too_long_float = 1e19;
+constexpr double too_long_double = 1e160;
 
 const std::vector<int32_t> kernels{CUML_SVM_KERNEL_LINEAR, CUML_SVM_KERNEL_POLY,
                                    CUML_SVM_KERNEL_RBF, CUML_SVM_KERNEL_SIGMOID,
@@ -363,6 +366,21 @@ void messages_name_rows_of_x() {
   weighted.weight = w;
   EXPECT_EQ(run<T>(three_classes(), weighted).status,
             "sample-weight: negative weight -1 at row " + std::to_string(r));
+  data large = three_classes();
+  large.x[static_cast<std::size_t>(r * large.d)] =
+      std::is_same_v<T, float> ? too_long_float : too_long_double;
+  EXPECT_EQ(run<T>(large, dirty).status.rfind(
+                "X: row " + std::to_string(r) +
+                    ": expected a squared norm of at most",
+                0),
+            0U);
+  data nan_gram = gram_of(three_classes());
+  const int32_t r0 = rows_of_pair(nan_gram, 0, 0).at(1);
+  nan_gram.x[static_cast<std::size_t>(r * nan_gram.n) + r0] = std::nan("");
+  EXPECT_EQ(
+      run<T>(nan_gram, gram).status,
+      std::format("X: row {}, column {}: expected a finite value, got nan", r,
+                  r0));
 }
 
 TEST(svc_pair, a_sub_fit_names_rows_of_x) {
@@ -394,6 +412,12 @@ TEST(svc_pair, an_empty_side_is_reported_not_fitted) {
   EXPECT_EQ(
       empty({.n_classes = 3, .negative = 2, .positive = 1, .weight = no_two}),
       2);
+  EXPECT_EQ(empty({.n_classes = 3,
+                   .negative = -1,
+                   .positive = 0,
+                   .weight = std::vector<double>(
+                       static_cast<std::size_t>(p.n), 0.0)}),
+            0);
 }
 
 struct refusal {

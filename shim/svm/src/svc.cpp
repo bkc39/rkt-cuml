@@ -135,15 +135,19 @@ int32_t empty_class(const int32_t* codes, const int32_t* rows, const T* w,
   if (w == nullptr) {
     return -1;
   }
-  const bool rest = p.negative < 0;
-  const double first = side_penalty(
-      codes, rows, w, n, C, rest ? p.positive : p.negative, rest, stream);
-  if (!(first > 0.0)) {
-    return rest ? -2 : p.negative;
+  const auto empty = [&](int32_t code, bool rest) {
+    return !(side_penalty(codes, rows, w, n, C, code, rest, stream) > 0.0);
+  };
+  if (p.negative < 0) {
+    if (empty(p.positive, false)) {
+      return p.positive;
+    }
+    return empty(p.positive, true) ? -2 : -1;
   }
-  const double second =
-      side_penalty(codes, rows, w, n, C, p.positive, false, stream);
-  return second > 0.0 ? -1 : p.positive;
+  if (empty(p.negative, false)) {
+    return p.negative;
+  }
+  return empty(p.positive, false) ? p.positive : -1;
 }
 
 template <typename T>
@@ -257,11 +261,11 @@ int cuml_svm_svc_fit(void* handle, const rr_view* x, const rr_view* codes,
         int32_t* const positive_out =
             raftrkt::require(n_positive, "n_positive");
         int32_t* const empty_out = raftrkt::require(empty_class, "empty_class");
-        const auto [p, s] =
-            std::pair{cumlrkt::svm::problem{n_classes, negative, positive},
-                      cumlrkt::svm::fit_settings{
-                          kernel, degree, gamma_mode, gamma, coef0, C, tol,
-                          svc_epsilon, cache_size, max_iter, nochange_steps}};
+        const cumlrkt::svm::problem p{n_classes, negative, positive};
+        const cumlrkt::svm::fit_settings s{
+            kernel,      degree,     gamma_mode, gamma,
+            coef0,       C,          tol,        svc_epsilon,
+            cache_size,  max_iter,   nochange_steps};
         cumlrkt::svm::require_problem(p);
         cumlrkt::svm::require_codes(s);
         cumlrkt::on_floats(x, "X", [&](auto tag) {

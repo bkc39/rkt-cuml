@@ -4,22 +4,19 @@
          (only-in cuml/core/private/define-who define/who)
          (only-in cuml/core/private/deposit deposit-for/who)
          (only-in cuml/core/private/hyperparameters bound-params define-hyperparameters)
-         (only-in cuml/core/private/label-codes prop:label-codes)
          (only-in cuml/core/private/labels
                   class-codes/who
                   class-view
                   decode-labels
                   device-kind
-                  label-codes/who
-                  label-kind?
                   list-kind?
                   y-kind/who)
          (only-in cuml/core/private/logic-error logic-error)
-         (only-in racket/flonum in-flvector)
          (only-in racket/list make-list)
          (only-in racket/match match match-define struct*)
          (only-in raft
                   current-device-resources
+                  device-matrix
                   device-vector->flvector
                   dtype
                   exn:fail:raft-kind
@@ -35,10 +32,12 @@
                   result->kernel-fit)
          (only-in "kernel.rkt" precomputed? svm-kernel svm-solver)
          (only-in "multiclass.rkt"
+                  binary-problem
                   binary-problems
                   class-multipliers/who
                   class-weight-value/who
                   first-maxima
+                  flvector->list
                   ovo-scores
                   ovr-rows
                   shape-value/who
@@ -46,7 +45,25 @@
                   svc-multiclass-result-decision-function-shape
                   svc-multiclass-result-estimators
                   svc-multiclass-result?)
-         (only-in "native.rkt" cuml-svm-svc-fit-job svm-label-jobs))
+         (only-in "native.rkt" cuml-svm-svc-fit-job svm-label-jobs)
+         (only-in "svc-result.rkt"
+                  struct:svc-result
+                  svc-result
+                  svc-result-cache-size
+                  svc-result-classes
+                  svc-result-coef0
+                  svc-result-degree
+                  svc-result-dual-coef
+                  svc-result-gamma
+                  svc-result-intercept
+                  svc-result-kernel
+                  svc-result-label-kind
+                  svc-result-n-features-in
+                  svc-result-n-iter
+                  svc-result-n-support
+                  svc-result-support
+                  svc-result-support-vectors
+                  svc-result?))
 
 (provide (struct-out svc-result)
          svc-decision-function
@@ -56,30 +73,6 @@
          svc-params
          svc-predict
          svc-predict/who)
-
-(struct svc-result
-        (support-vectors support
-                         dual-coef
-                         intercept
-                         n-support
-                         classes
-                         label-kind
-                         n-iter
-                         kernel
-                         degree
-                         gamma
-                         coef0
-                         cache-size
-                         n-features-in)
-  #:guard
-  (lambda (sv s dual b n-support classes kind n-iter kernel degree gamma coef0 cache-size d name)
-    (if (label-kind? kind)
-        (values sv s dual b n-support classes kind n-iter kernel degree gamma coef0 cache-size d)
-        (logic-error "~a: label-kind: expected the label kind of a fitted result, got ~e" name kind)))
-  #:property prop:label-codes
-  (lambda (who result y resources)
-    (match-define (struct* svc-result ([classes classes] [label-kind kind])) result)
-    (label-codes/who who svm-label-jobs classes kind y resources)))
 
 (define-hyperparameters svc-params
   [kernel 'rbf]
@@ -102,14 +95,12 @@
 (define (empty-class who label)
   (logic-error "~a: sample-weight: class ~e has no row of positive weight" who label))
 
-(struct binary-problem (n-classes negative positive))
-
 (define (empty-label classes problem code)
   (match-define (binary-problem _ _ positive) problem)
-  (list-ref classes
-            (if (= code -2)
-                (if (zero? positive) 1 0)
-                code)))
+  (match code
+    [-1 #f]
+    [-2 (list-ref classes (if (zero? positive) 1 0))]
+    [c (list-ref classes c)]))
 
 (define (suffixed e suffix)
   (raise (exn:fail:cuml (string-append (exn-message e) suffix)
@@ -156,8 +147,9 @@
                             cache
                             max-iter₀
                             nochange)))
-  (unless (= empty -1)
-    (empty-class who (empty-label classes problem empty)))
+  (define empty-one (empty-label classes problem empty))
+  (when empty-one
+    (empty-class who empty-one))
   (match-define (list support-vectors support dual intercept) (fit-regions out kernel))
   (svc-result support-vectors
               support
@@ -200,8 +192,7 @@
     [else
      (define binary-kind (y-kind/who who '(0 1)))
      (svc-multiclass-result
-      (for/list ([p (in-list (binary-problems k shape))])
-        (define problem (binary-problem k (car p) (cdr p)))
+      (for/list ([problem (in-list (binary-problems k shape))])
         (struct-copy svc-result (fit problem classes kind) [classes '(0 1)] [label-kind binary-kind]))
       classes
       kind
@@ -225,12 +216,10 @@
 
 (define (estimator-decisions who result X resources)
   (define fits
-    (for/list ([e (in-list (svc-multiclass-result-estimators result))])
-      (result->kernel-fit svc-result e)))
-  (checked-columns/who who (car fits) X)
-  (for/list ([fit (in-list fits)])
-    (checked-columns/who who fit X)
-    (device-vector->flvector (decision-values/who who fit X resources))))
+    (map (lambda (e) (result->kernel-fit svc-result e)) (svc-multiclass-result-estimators result)))
+  (for ([fit (in-list fits)])
+    (checked-columns/who who fit X))
+  (map (lambda (fit) (device-vector->flvector (decision-values/who who fit X resources))) fits))
 
 (define (multiclass-rows who result X resources)
   (match-define (struct* svc-multiclass-result ([classes classes] [decision-function-shape shape]))
@@ -248,12 +237,11 @@
 (define/who (svc-decision-function who result X #:resources [resources (current-device-resources)])
   (match result
     [(? svc-result?) (applied who result X 'decision resources)]
-    [(? svc-multiclass-result?)
-     (list*->device-matrix (for/list ([row (in-list (multiclass-rows who result X resources))])
-                             (for/list ([v (in-flvector row)])
-                               v))
-                           #:dtype (multiclass-dtype result X)
-                           #:resources resources)]
+    [(struct* svc-multiclass-result ([classes classes]))
+     (define dt (multiclass-dtype result X))
+     (match (multiclass-rows who result X resources)
+       ['() (device-matrix 0 (length classes) #:dtype dt #:resources resources)]
+       [rows (list*->device-matrix (map flvector->list rows) #:dtype dt #:resources resources)])]
     [_ (result-refusal who result)]))
 
 (define/who (svc-predict who result X #:resources [resources (current-device-resources)])
