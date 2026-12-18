@@ -12,7 +12,13 @@
          (only-in racket/list remove-duplicates)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-pred check-true test-case)
-         (only-in raft device-matrix device-matrix->list* device-vector->list device-vector? dtype shape)
+         (only-in raft
+                  device-matrix
+                  device-matrix->list*
+                  device-vector->list
+                  device-vector?
+                  dtype
+                  shape)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" on-vector)
          (only-in "private/linear-data.rkt" dtypes law-case on-matrix)

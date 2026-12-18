@@ -263,9 +263,8 @@ int cuml_svm_svc_fit(void* handle, const rr_view* x, const rr_view* codes,
         int32_t* const empty_out = raftrkt::require(empty_class, "empty_class");
         const cumlrkt::svm::problem p{n_classes, negative, positive};
         const cumlrkt::svm::fit_settings s{
-            kernel,      degree,     gamma_mode, gamma,
-            coef0,       C,          tol,        svc_epsilon,
-            cache_size,  max_iter,   nochange_steps};
+            kernel, degree,      gamma_mode, gamma,    coef0,         C,
+            tol,    svc_epsilon, cache_size, max_iter, nochange_steps};
         cumlrkt::svm::require_problem(p);
         cumlrkt::svm::require_codes(s);
         cumlrkt::on_floats(x, "X", [&](auto tag) {

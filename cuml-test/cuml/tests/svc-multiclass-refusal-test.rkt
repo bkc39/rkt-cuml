@@ -151,7 +151,8 @@
 (define forged-rows
   (refusal-rows
    `(["svc-multiclass-result: estimators: expected svc-results, got '(1 2 3)" (estimators . (1 2 3))]
-     ["svc-multiclass-result: class-weight: expected 3 flonums, got '(1 1 1)" (class-weight . (1 1 1))]
+     ["svc-multiclass-result: class-weight: expected 3 flonums, got '(1 1 1)"
+      (class-weight . (1 1 1))]
      ["svc-multiclass-result: class-weight: expected 3 flonums, got '(1.0)" (class-weight . (1.0))]
      ["svc-multiclass-result: n-features-in: expected an exact positive integer, got 0"
       (n-features-in . 0)])))

@@ -119,7 +119,7 @@
 (define (check-scale-gammas m t theirs)
   (match-define (and (struct* trial
                               ([fixture (struct* fixture ([name name] [rows rows]))] [dtype dt]
-                                                                                    [gamma gamma]))
+                                                                                     [gamma gamma]))
                      (struct* multiclass-trial ([shape shape])))
     t)
   (define ulps (hash-ref variance-ulps-departures (list name dt shape) 1))

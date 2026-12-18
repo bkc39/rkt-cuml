@@ -369,10 +369,10 @@ void messages_name_rows_of_x() {
   data large = three_classes();
   large.x[static_cast<std::size_t>(r * large.d)] =
       std::is_same_v<T, float> ? too_long_float : too_long_double;
-  EXPECT_EQ(run<T>(large, dirty).status.rfind(
-                "X: row " + std::to_string(r) +
-                    ": expected a squared norm of at most",
-                0),
+  EXPECT_EQ(run<T>(large, dirty)
+                .status.rfind("X: row " + std::to_string(r) +
+                                  ": expected a squared norm of at most",
+                              0),
             0U);
   data nan_gram = gram_of(three_classes());
   const int32_t r0 = rows_of_pair(nan_gram, 0, 0).at(1);
@@ -415,8 +415,8 @@ TEST(svc_pair, an_empty_side_is_reported_not_fitted) {
   EXPECT_EQ(empty({.n_classes = 3,
                    .negative = -1,
                    .positive = 0,
-                   .weight = std::vector<double>(
-                       static_cast<std::size_t>(p.n), 0.0)}),
+                   .weight = std::vector<double>(static_cast<std::size_t>(p.n),
+                                                 0.0)}),
             0);
 }
 

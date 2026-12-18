@@ -9,11 +9,7 @@
                   fitted?
                   predict
                   score)
-         (only-in cuml/svm
-                  svc-decision-function
-                  svc-fit
-                  svc-multiclass-result-estimators
-                  svc-predict)
+         (only-in cuml/svm svc-decision-function svc-fit svc-multiclass-result-estimators svc-predict)
          (only-in racket/list count make-list)
          (only-in rackunit check-equal? check-false check-true test-case)
          (only-in raft device-matrix->list* device-vector->list)
@@ -78,13 +74,16 @@
              X
              three-labels))
       (define r
-        (svc-fit X three-labels #:kernel 'linear #:class-weight 'balanced #:decision-function-shape form))
+        (svc-fit X
+                 three-labels
+                 #:kernel 'linear
+                 #:class-weight 'balanced
+                 #:decision-function-shape form))
       (check-equal? (map result->svm-fit (svc-multiclass-result-estimators (svc-model e)))
                     (map result->svm-fit (svc-multiclass-result-estimators r)))
       (check-equal? (predict e X) (svc-predict r X))
       (check-equal? (device-matrix->list* (decision-function e X))
                     (device-matrix->list* (svc-decision-function r X)))
-      (check-equal? (score e X three-labels)
-                    (~> (count equal? (svc-predict r X) three-labels)
-                        (/ (length three-labels))
-                        exact->inexact)))))
+      (check-equal?
+       (score e X three-labels)
+       (~> (count equal? (svc-predict r X) three-labels) (/ (length three-labels)) exact->inexact)))))
