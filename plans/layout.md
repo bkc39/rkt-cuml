@@ -3551,8 +3551,14 @@ outside 0..2 before anything else.
 - **G2.** Shape (m, n) or (n, n), nnz m·k, float32/int32/int32, no self entry, a stored 0.0.
 - **G3.** Python cuML's `kneighbors_graph(algorithm='brute')`: shape, dtypes, indptr and data
   bitwise, indices up to ties (Jensen–Shannon NaN as nn-twin); sklearn's distance graph
-  referees ours by R0–R3 (`neighbors-graph-twin-test`, on the d = 3 seed-1 referee cases).
+  referees ours by R0–R3, minkowski at p = 3 (`neighbors-graph-twin-test` and
+  `neighbors-graph-twin-sklearn-test`, on the d = 3 seed-1 referee cases; one file ran past
+  45 s). Self mode twins every metric but cosine, correlation and inner-product: Python's
+  `_drop_self_edges` swaps zero distances into column 0 and drops column 0, so where a row's
+  own distance is not the smallest it keeps itself or drops another row, and ours drops the
+  row itself (N0-g, U-N1).
 - **G4.** Every kneighbors refusal under the graph's name, and the mode rows
   (`neighbors-refusal-test`).
-- **G5.** A graph call and a refused graph in the memory rounds (`neighbors-memory-test`).
+- **G5.** A graph call and a refused graph in the memory rounds (`neighbors-memory-test`);
+  the graph adopts three buffers (indptr, indices, data), so `buffers-per-round` grows by 3.
 - **G6.** `(kneighbors-graph e X)` equals the procedure (`nearest-neighbors-estimator-test`).
