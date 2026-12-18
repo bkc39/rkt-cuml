@@ -23,6 +23,14 @@ constexpr double spread = 1.5;
 constexpr unsigned pair_seed = 11;
 constexpr double heavy = 1e30;
 constexpr double heavier = 1e10;
+constexpr int dyadic_bits = 8;
+constexpr int32_t default_degree = 3;
+constexpr double default_tol = 1e-3;
+constexpr double default_cache = 1024.0;
+constexpr int32_t default_nochange = 1000;
+constexpr double weight_step = 0.25;
+constexpr int64_t weight_period = 5;
+constexpr double asymmetric_value = 0.5;
 
 const std::vector<int32_t> kernels{CUML_SVM_KERNEL_LINEAR, CUML_SVM_KERNEL_POLY,
                                    CUML_SVM_KERNEL_RBF, CUML_SVM_KERNEL_SIGMOID,
@@ -45,7 +53,8 @@ data three_classes() {
     for (int64_t j = 0; j < pair_cols; ++j) {
       const double centre = (j == c % pair_cols) ? spread : 0.0;
       p.x.push_back(
-          std::ldexp(std::round(std::ldexp(normal(gen) + centre, 8)), -8));
+          std::ldexp(std::round(std::ldexp(normal(gen) + centre, dyadic_bits)),
+                     -dyadic_bits));
     }
   }
   return p;
@@ -148,8 +157,8 @@ fit_out<T> run(const data& p, const call& c) {
     status = cuml_svm_svc_fit(
         res.handle, x.view(), codes.view(), w ? w->view() : nullptr,
         cw ? cw->view() : nullptr, &out.r, c.n_classes, c.negative, c.positive,
-        c.kernel, 3, CUML_SVM_GAMMA_SCALE, 0.0, 0.0, c.C, 1e-3, 1024.0, -1,
-        1000, &o.gamma, &o.n_iter, &o.n_negative, &o.n_positive, &o.empty);
+        c.kernel, default_degree, CUML_SVM_GAMMA_SCALE, 0.0, 0.0, c.C,
+        default_tol, default_cache, -1, default_nochange, &o.gamma, &o.n_iter, &o.n_negative, &o.n_positive, &o.empty);
     o.peak = meter.peak();
   }
   o.status = outcome(status);
@@ -169,22 +178,34 @@ fit_out<T> run(const data& p, const call& c) {
 }
 
 template <typename T>
-void expect_same_fit(const fit_out<T>& got, const fit_out<T>& want,
-                     const std::vector<int32_t>& rows) {
-  ASSERT_EQ(got.status, "accepted");
-  ASSERT_EQ(want.status, "accepted");
+std::vector<int32_t> mapped_support(const fit_out<T>& fit,
+                                    const std::vector<int32_t>& rows) {
+  std::vector<int32_t> mapped;
+  mapped.reserve(fit.support.size());
+  for (const int32_t s : fit.support) {
+    mapped.push_back(rows.empty() ? s : rows[s]);
+  }
+  return mapped;
+}
+
+template <typename T>
+void expect_fit_parts(const fit_out<T>& got, const fit_out<T>& want) {
   EXPECT_EQ(got.gamma, want.gamma);
   EXPECT_EQ(got.n_iter, want.n_iter);
   EXPECT_EQ(got.n_negative, want.n_negative);
   EXPECT_EQ(got.n_positive, want.n_positive);
+}
+
+template <typename T>
+void expect_same_fit(const fit_out<T>& got, const fit_out<T>& want,
+                     const std::vector<int32_t>& rows) {
+  ASSERT_EQ(got.status, "accepted");
+  ASSERT_EQ(want.status, "accepted");
+  expect_fit_parts(got, want);
   EXPECT_TRUE(bitwise(got.sv, want.sv));
   EXPECT_TRUE(bitwise(got.dual, want.dual));
   EXPECT_TRUE(bitwise(got.b, want.b));
-  std::vector<int32_t> mapped;
-  for (const int32_t s : want.support) {
-    mapped.push_back(rows.empty() ? s : rows[s]);
-  }
-  EXPECT_EQ(got.support, mapped);
+  EXPECT_EQ(got.support, mapped_support(want, rows));
 }
 
 template <typename T>
@@ -256,8 +277,9 @@ TEST(svc_pair, the_binary_call_gathers_no_rows) {
 
 std::vector<double> stepped_weights(int64_t n) {
   std::vector<double> w;
+  w.reserve(static_cast<std::size_t>(n));
   for (int64_t i = 0; i < n; ++i) {
-    w.push_back(0.25 * static_cast<double>(1 + (i % 5)));
+    w.push_back(weight_step * static_cast<double>(1 + (i % weight_period)));
   }
   return w;
 }
@@ -267,6 +289,7 @@ std::vector<double> folded(const std::vector<double>& w,
                            const std::vector<int32_t>& codes,
                            const std::vector<double>& cw) {
   std::vector<double> out;
+  out.reserve(w.size());
   for (std::size_t i = 0; i < w.size(); ++i) {
     out.push_back(static_cast<double>(static_cast<T>(
         static_cast<double>(static_cast<T>(w[i])) * cw[codes[i]])));
@@ -327,7 +350,7 @@ void messages_name_rows_of_x() {
             "X: row " + std::to_string(r) +
                 ", column 1: expected a finite value, got nan");
   data g = gram_of(three_classes());
-  g.x[static_cast<std::size_t>(r * g.n) + first_of(g, 0)] = 0.5;
+  g.x[static_cast<std::size_t>(r * g.n) + first_of(g, 0)] = asymmetric_value;
   call gram = dirty;
   gram.kernel = CUML_SVM_KERNEL_PRECOMPUTED;
   EXPECT_EQ(run<T>(g, gram).status.rfind(
@@ -356,7 +379,7 @@ TEST(svc_pair, an_empty_side_is_reported_not_fitted) {
     only_one[i] = p.codes[i] == 1 ? 1.0 : 0.0;
     no_two[i] = p.codes[i] == 2 ? 0.0 : 1.0;
   }
-  const auto empty = [&](call c) { return run<double>(p, c).empty; };
+  const auto empty = [&](const call& c) { return run<double>(p, c).empty; };
   EXPECT_EQ(
       empty(
           {.n_classes = 3, .negative = -1, .positive = 1, .weight = only_one}),

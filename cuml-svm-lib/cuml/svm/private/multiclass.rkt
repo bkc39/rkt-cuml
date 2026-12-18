@@ -153,5 +153,6 @@
   (for/list ([row (in-list rows)])
     (for/fold ([best 0])
               ([v (in-flvector row)]
-               [c (in-naturals)])
-      (if (fl> v (flvector-ref row best)) c best))))
+               [c (in-naturals)]
+               #:when (fl> v (flvector-ref row best)))
+      c)))

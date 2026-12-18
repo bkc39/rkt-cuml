@@ -76,7 +76,7 @@ const double* class_weights(const rr_view* view, int32_t n_classes,
       raftrkt::vector_data<double, int32_t>(view, "class-weight", n_classes);
   for (int32_t c = 0; c < n_classes; ++c) {
     const double v = read_one(cw, c, stream);
-    if (!(std::isfinite(v) && v > 0.0)) {
+    if (!std::isfinite(v) || v <= 0.0) {
       throw logic_error(std::format(
           "class-weight: class {}: expected a finite positive value, got {}", c,
           printed(v)));
@@ -95,6 +95,37 @@ void require_folded(const T* w, int64_t n, const row_names& names,
                     "overflows {}; rescale the class weights",
                     names(i), float_name<T>));
   }
+}
+
+template <typename T>
+struct problem_weights {
+  buffer<T> owned;
+  const T* w;
+};
+
+template <typename T>
+problem_weights<T> weights_of(const T* given, const double* cw,
+                              const int32_t* codes, const int32_t* rows,
+                              int64_t n, bool subset, const row_names& names,
+                              rmm::cuda_stream_view stream) {
+  const bool own = cw != nullptr || (subset && given != nullptr);
+  buffer<T> owned = scratch<T>(own ? n : 0, stream);
+  if (!own) {
+    if (given != nullptr) {
+      require_weight_values(given, n, names, stream);
+    }
+    return {std::move(owned), given};
+  }
+  gather_weights(given, rows, n, owned.data(), stream);
+  if (given != nullptr) {
+    require_weight_values(owned.data(), n, names, stream);
+  }
+  if (cw != nullptr) {
+    fold_weights(owned.data(), codes, rows, n, cw, stream);
+    require_folded(owned.data(), n, names, stream);
+  }
+  const T* const w = owned.data();
+  return {std::move(owned), w};
 }
 
 template <typename T>
@@ -140,22 +171,9 @@ fit_report fit_into(const raft::handle_t& handle, const fit_views& views,
   const int32_t* rows = subset ? selected.data() : nullptr;
   const row_names names{rows, stream};
 
-  const bool own_weights = cw != nullptr || (subset && given != nullptr);
-  buffer<T> owned = scratch<T>(own_weights ? n : 0, stream);
-  const T* w = given;
-  if (own_weights) {
-    gather_weights(given, rows, n, owned.data(), stream);
-    if (given != nullptr) {
-      require_weight_values(owned.data(), n, names, stream);
-    }
-    if (cw != nullptr) {
-      fold_weights(owned.data(), codes, rows, n, cw, stream);
-      require_folded(owned.data(), n, names, stream);
-    }
-    w = owned.data();
-  } else if (given != nullptr) {
-    require_weight_values(given, n, names, stream);
-  }
+  problem_weights<T> weights =
+      weights_of(given, cw, codes, rows, n, subset, names, stream);
+  const T* const w = weights.w;
   const int32_t empty = empty_class(codes, rows, w, n, s.C, p, stream);
   if (empty != -1) {
     return {.empty_class = empty};
@@ -165,8 +183,8 @@ fit_report fit_into(const raft::handle_t& handle, const fit_views& views,
       given == nullptr && cw != nullptr ? "class-weight" : "sample-weight",
       names);
 
-  const int64_t gathered_size =
-      !subset ? 0 : (precomputed(s) ? n * n : n * x.d);
+  const int64_t per_row = precomputed(s) ? n : x.d;
+  const int64_t gathered_size = subset ? n * per_row : 0;
   buffer<T> gathered = scratch<T>(gathered_size, stream);
   matrix<T, int64_t> fit_x = x;
   if (subset && precomputed(s)) {
@@ -239,11 +257,12 @@ int cuml_svm_svc_fit(void* handle, const rr_view* x, const rr_view* codes,
         int32_t* const positive_out =
             raftrkt::require(n_positive, "n_positive");
         int32_t* const empty_out = raftrkt::require(empty_class, "empty_class");
-        const cumlrkt::svm::problem p{n_classes, negative, positive};
+        const auto [p, s] = std::pair{
+            cumlrkt::svm::problem{n_classes, negative, positive},
+            cumlrkt::svm::fit_settings{kernel, degree, gamma_mode, gamma,
+                                       coef0, C, tol, svc_epsilon, cache_size,
+                                       max_iter, nochange_steps}};
         cumlrkt::svm::require_problem(p);
-        const cumlrkt::svm::fit_settings s{
-            kernel, degree,      gamma_mode, gamma,    coef0,         C,
-            tol,    svc_epsilon, cache_size, max_iter, nochange_steps};
         cumlrkt::svm::require_codes(s);
         cumlrkt::on_floats(x, "X", [&](auto tag) {
           const cumlrkt::svm::fit_report r =

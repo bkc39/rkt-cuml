@@ -273,8 +273,8 @@ std::pair<svm_parts<T>, int> fitted_parts(const raft::handle_t& handle,
     to_columns(handle, x.data, x.n, x.d, static_cast<const T*>(nullptr),
                columns.data(), 0);
   }
-  T* const fitted =
-      precomputed(s) ? x.data : (copied ? columns.data() : gathered);
+  T* const source = precomputed(s) ? x.data : gathered;
+  T* const fitted = copied ? columns.data() : source;
   const ML::SVM::SvmParameter param = solver_of(s, type);
   ML::matrix::KernelParams kernel{static_cast<ML::matrix::KernelType>(s.kernel),
                                   s.degree, gamma, s.coef0};
