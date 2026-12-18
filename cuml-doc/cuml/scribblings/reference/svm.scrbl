@@ -112,6 +112,82 @@ given.
          (and/c hash? hash-eq? immutable?)]{
 The hyperparameters of @racket[svc-fit] and @racket[svc], as @racket[kmeans-params].}
 
+@section[#:tag "svr"]{Epsilon-SVR}
+
+@examples[#:eval ev #:hidden
+(define Xr (list*->device-matrix '((1.0) (2.0) (3.0) (4.0) (5.0)) #:dtype 'float32))
+(define yr (list->device-vector '(1.1 4.0 5.0 3.9 1.0) #:dtype 'float32))
+]
+
+@defstruct*[svr-result ([support-vectors device-matrix?]
+                        [support device-vector?]
+                        [dual-coef device-matrix?]
+                        [intercept device-vector?]
+                        [n-support exact-positive-integer?]
+                        [n-iter exact-nonnegative-integer?]
+                        [kernel symbol?]
+                        [degree exact-nonnegative-integer?]
+                        [gamma flonum?]
+                        [coef0 flonum?]
+                        [cache-size flonum?])]{
+A fitted ε-SVR: the rows of X with nonzero dual coefficient, in row order; their indices;
+α − α*, positive where y lies above the tube; the intercept; their count; and the solver's
+pair updates. @racket[gamma] is the value the fit used.}
+
+@defproc[(svr-fit [X device-matrix?]
+                  [y device-vector?]
+                  [#:sample-weight sample-weight (or/c #f device-vector?) #f]
+                  [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid) 'rbf]
+                  [#:degree degree #,int32-natural 3]
+                  [#:gamma gamma (or/c 'scale 'auto (and/c rational? (>=/c 0))) 'scale]
+                  [#:coef0 coef0 rational? 0.0]
+                  [#:C C (and/c rational? positive?) 1.0]
+                  [#:tol tol (and/c rational? positive?) 1e-3]
+                  [#:epsilon epsilon (and/c rational? (>=/c 0)) 0.1]
+                  [#:cache-size cache-size (and/c rational? positive?) 1024.0]
+                  [#:max-iter max-iter (or/c #f #,int32-count) #f]
+                  [#:nochange-steps nochange-steps #,int32-natural 1000]
+                  [#:params params (or/c #f hash?) #f]
+                  [#:resources resources device-resources? (current-device-resources)])
+         svr-result?]{
+Solves the ε-SVR dual by SMO: minimise ½(α − α*)ᵀK(α − α*) + ε·Σ(αᵢ + α*ᵢ) − Σyᵢ(αᵢ − α*ᵢ)
+subject to 0 ≤ αᵢ, α*ᵢ ≤ C·wᵢ and Σ(αᵢ − α*ᵢ) = 0, until the largest violating pair is within
+@racket[tol]. @racket[y] is a device-vector of X's dtype. Kernels, @racket[gamma], the cache
+and the refusals of @racket[C], @racket[tol], @racket[gamma] and the weights are as for
+@racket[svc-fit]; @racket[epsilon] must be finite and at least 0 in X's dtype, and a y whose
+|yᵢ| + ε can overflow it is refused. When the targets of positive weight span less than
+2·ε + @racket[tol] the fit would have no support vectors, so it is refused; lower
+@racket[epsilon]. Scaling y, @racket[epsilon], @racket[C] and @racket[tol] by a power of two
+scales the fit exactly. scikit-learn's @racket[cache-size] default is 200. The fit repeats bitwise.
+@examples[#:eval ev #:label #f
+(define s (svr-fit Xr yr #:C 10.0))
+(svr-result-n-support s)
+(device-vector->list (svr-predict s Xr))
+(eval:error (svr-fit Xr yr #:epsilon -0.1))
+(eval:error (svr-fit Xr (list->device-vector '(2.0 2.0 2.0 2.0 2.0) #:dtype 'float32)))
+]}
+
+@defproc[(svr-predict [result svr-result?]
+                      [X device-matrix?]
+                      [#:resources resources device-resources? (current-device-resources)])
+         device-vector?]{
+Σᵢ dual-coefᵢ·k(svᵢ, x) + intercept for each row, in the fit's dtype; batching and its
+refusals as for @racket[svc-decision-function].}
+
+@defproc[(svr-params [base (or/c #f hash?) #f]
+                     [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid) 'rbf]
+                     [#:degree degree #,int32-natural 3]
+                     [#:gamma gamma (or/c 'scale 'auto (and/c rational? (>=/c 0))) 'scale]
+                     [#:coef0 coef0 rational? 0.0]
+                     [#:C C (and/c rational? positive?) 1.0]
+                     [#:tol tol (and/c rational? positive?) 1e-3]
+                     [#:epsilon epsilon (and/c rational? (>=/c 0)) 0.1]
+                     [#:cache-size cache-size (and/c rational? positive?) 1024.0]
+                     [#:max-iter max-iter (or/c #f #,int32-count) #f]
+                     [#:nochange-steps nochange-steps #,int32-natural 1000])
+         (and/c hash? hash-eq? immutable?)]{
+The hyperparameters of @racket[svr-fit] and @racket[svr], as @racket[kmeans-params].}
+
 @section[#:tag "svc-estimator"]{SVC estimator}
 
 @declare-exporting[cuml]
@@ -140,5 +216,34 @@ as wrong.
 
 @defproc[(svc-model [estimator svc?]) (or/c #f svc-result?)]{
 The @racket[svc-result] of the fit that made @racket[estimator], or @racket[#f].}
+
+@section[#:tag "svr-estimator"]{SVR estimator}
+
+@declare-exporting[cuml]
+
+@defproc[(svr [params (or/c #f hash?) #f]
+              [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid) 'rbf]
+              [#:degree degree #,int32-natural 3]
+              [#:gamma gamma (or/c 'scale 'auto (and/c rational? (>=/c 0))) 'scale]
+              [#:coef0 coef0 rational? 0.0]
+              [#:C C (and/c rational? positive?) 1.0]
+              [#:tol tol (and/c rational? positive?) 1e-3]
+              [#:epsilon epsilon (and/c rational? (>=/c 0)) 0.1]
+              [#:cache-size cache-size (and/c rational? positive?) 1024.0]
+              [#:max-iter max-iter (or/c #f #,int32-count) #f]
+              [#:nochange-steps nochange-steps #,int32-natural 1000]
+              [#:resources resources (or/c #f device-resources?) #f])
+         svr?]{
+The estimator: @racket[fit] is @racket[svr-fit] with @racket[#:sample-weight] and needs
+@racket[y]; @racket[predict] is @racket[svr-predict]; @racket[score] is the weighted
+@racket[r2-score].
+@examples[#:eval ev #:label #f
+(score (fit (svr #:C 10.0) Xr yr) Xr yr)
+]}
+
+@defproc[(svr? [v any/c]) boolean?]{Whether @racket[v] is an svr estimator.}
+
+@defproc[(svr-model [estimator svr?]) (or/c #f svr-result?)]{
+The @racket[svr-result] of the fit that made @racket[estimator], or @racket[#f].}
 
 @(close-eval ev)

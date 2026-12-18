@@ -12,7 +12,7 @@
                   case-fit
                   dyadic-blobs
                   fresh-rows
-                  svc-result->svm-fit
+                  result->svm-fit
                   svm-case
                   svm-fit))
 
@@ -60,8 +60,8 @@
       (define g (base-gamma dt))
       (define zeroed (blob-case "zeroed" dt kernel #:w w #:gamma g))
       (define deleted (blob-case "deleted" dt kernel #:X (kept rows) #:y (kept labels) #:gamma g))
-      (match-define (struct* svm-fit ([support zs])) (svc-result->svm-fit (case-fit zeroed)))
-      (match-define (struct* svm-fit ([support ds])) (svc-result->svm-fit (case-fit deleted)))
+      (match-define (struct* svm-fit ([support zs])) (result->svm-fit (case-fit zeroed)))
+      (match-define (struct* svm-fit ([support ds])) (result->svm-fit (case-fit deleted)))
       (law-case "W2 support"
         (check-equal? zs
                       (for/list ([i (in-list ds)])
@@ -94,6 +94,5 @@
     (match-define (list dt kernel) arm)
     (test-case (format "~a ~a" dt kernel)
       (law-case "W4"
-        (check-equal?
-         (svc-result->svm-fit (case-fit (blob-case "ones" dt kernel #:w (make-list 300 1))))
-         (svc-result->svm-fit (case-fit (blob-case "none" dt kernel))))))))
+        (check-equal? (result->svm-fit (case-fit (blob-case "ones" dt kernel #:w (make-list 300 1))))
+                      (result->svm-fit (case-fit (blob-case "none" dt kernel))))))))

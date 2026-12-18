@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 
 #include "cumlrkt/limits.hpp"
@@ -225,6 +226,101 @@ TEST(kernel_checks, predict_refuses_a_cache_size_that_is_not_positive) {
     EXPECT_FALSE(positive_cache(cache_size)) << cache_size;
   }
   EXPECT_TRUE(positive_cache(vanishing_cache));
+}
+
+}  // namespace
+}  // namespace cumlrkt::svm
+
+namespace cumlrkt::svm {
+namespace {
+
+constexpr int64_t any_row = 7;
+constexpr double tying_ulps = 1.5;
+
+template <typename T>
+bool targets_accepted(double largest, double epsilon) {
+  try {
+    require_targets<T>({.largest_abs_y = largest, .epsilon = epsilon},
+                       [](double) { return any_row; });
+    return true;
+  } catch (const logic_error&) {
+    return false;
+  }
+}
+
+template <typename T>
+std::optional<double> refusal_bound(double largest, double epsilon) {
+  std::optional<double> bound;
+  try {
+    require_targets<T>({.largest_abs_y = largest, .epsilon = epsilon},
+                       [&](double b) {
+                         bound = b;
+                         return any_row;
+                       });
+  } catch (const logic_error&) {
+    return bound;
+  }
+  return std::nullopt;
+}
+
+template <typename T>
+void expect_target_bound() {
+  const double most = most_kernel_value<T>;
+  EXPECT_TRUE(targets_accepted<T>(most, 0.0));
+  EXPECT_FALSE(targets_accepted<T>(above(most), 0.0));
+  EXPECT_TRUE(targets_accepted<T>(most / 2, most / 2));
+  EXPECT_FALSE(targets_accepted<T>(most / 2, (most / 2) + (most * 0x1p-40)));
+  EXPECT_FALSE(targets_accepted<T>(inf, 0.0));
+  EXPECT_FALSE(targets_accepted<T>(std::nan(""), 0.0));
+}
+
+TEST(kernel_checks, targets_and_epsilon_stay_within_the_kernel_value) {
+  expect_target_bound<float>();
+  expect_target_bound<double>();
+}
+
+TEST(kernel_checks, the_target_refusal_names_its_row_and_remedy) {
+  constexpr double large_y = 3e38;
+  constexpr double large_epsilon = 1e38;
+  try {
+    require_targets<float>(
+        {.largest_abs_y = large_y, .epsilon = large_epsilon}, [](double most) {
+          EXPECT_EQ(most, most_kernel_value<float> - large_epsilon);
+          return int64_t{4};
+        });
+    FAIL() << "accepted";
+  } catch (const logic_error& e) {
+    EXPECT_EQ(std::string(e.what()),
+              "y: element 4: |y| + epsilon can overflow float32; rescale y");
+  }
+}
+
+TEST(kernel_checks, a_refused_target_lies_above_the_bound_its_row_search_uses) {
+  const double most = most_kernel_value<double>;
+  const double u = most - std::nextafter(most, 0.0);
+  const double largest = most - u;
+  const std::optional<double> bound =
+      refusal_bound<double>(largest, tying_ulps * u);
+  EXPECT_TRUE(!bound.has_value() || largest > *bound);
+}
+
+TEST(kernel_checks, the_initial_gap_is_the_span_less_twice_epsilon) {
+  EXPECT_EQ(svr_initial_gap<double>({-1.0, 3.0}, 0.5), 3.0);
+  EXPECT_EQ(svr_initial_gap<float>({-1.0, 3.0}, 0.5), 3.0);
+  EXPECT_EQ(svr_initial_gap<double>({2.0, 2.0}, 0.0), 0.0);
+  EXPECT_EQ(svr_initial_gap<double>({2.0, 2.0}, 0.25), -0.5);
+  EXPECT_EQ(svr_initial_gap<float>({0.0, 1.0}, 1e-50), 1.0);
+}
+
+TEST(kernel_checks, the_initial_gap_rounds_in_t) {
+  const double y_max = 1.0 + 0x1p-30;
+  EXPECT_EQ(svr_initial_gap<double>({0.0, y_max}, 0.0), y_max);
+  EXPECT_EQ(svr_initial_gap<float>({0.0, y_max}, 0.0), 1.0);
+  const float e = 0.1F;
+  const float expected = (-e - 0.0F) - (e - 1.0F);
+  EXPECT_EQ(svr_initial_gap<float>({0.0, 1.0}, 0.1),
+            static_cast<double>(expected));
+  EXPECT_NE(svr_initial_gap<float>({0.0, 1.0}, 0.1), 1.0 - (2 * 0.1));
 }
 
 }  // namespace

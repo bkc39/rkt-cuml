@@ -8,6 +8,7 @@
                   finite-value/who
                   flonum-of
                   narrowed/who
+                  nonnegative-value/who
                   positive-value/who))
 
 (provide (struct-out svm-kernel)
@@ -18,7 +19,7 @@
 
 (struct svm-kernel (code degree gamma-mode gamma coef0 cache-size))
 
-(struct svm-solver (C tol max-iter nochange-steps))
+(struct svm-solver (C tol epsilon max-iter nochange-steps))
 
 (define-codes kernel-code [linear 0] [poly 1] [rbf 2] [sigmoid 3])
 
@@ -59,9 +60,13 @@
   (define coef0 (narrow 'coef0 (finite-value/who who 'coef0 (ref 'coef0))))
   (define C (narrow 'C (positive-value/who who 'C (ref 'C)) #:positive #t))
   (define tol (narrow 'tol (positive-value/who who 'tol (ref 'tol)) #:positive #t))
+  (define epsilon
+    (and (hash-has-key? params 'epsilon)
+         (narrow 'epsilon (nonnegative-value/who who 'epsilon (ref 'epsilon)))))
   (define cache-size (positive-value/who who 'cache-size (ref 'cache-size)))
   (values (svm-kernel code degree mode gamma coef0 cache-size)
           (svm-solver C
                       tol
+                      epsilon
                       (max-iter-value/who who (ref 'max-iter))
                       (bounded-count/who who 'nochange-steps (ref 'nochange-steps) #:least 0))))

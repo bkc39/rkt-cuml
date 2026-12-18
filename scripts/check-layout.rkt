@@ -50,6 +50,9 @@
                              svc
                              svc-model
                              svc?
+                             svr
+                             svr-model
+                             svr?
                              truncated-svd
                              tsne
                              umap))

@@ -1,7 +1,6 @@
 #lang racket/base
 
-(require (only-in cuml exn:fail:cuml?)
-         (only-in cuml/svm
+(require (only-in cuml/svm
                   svc-decision-function
                   svc-fit
                   svc-predict
@@ -10,14 +9,12 @@
                   svc-result-support-vectors)
          (only-in math/flonum flprev)
          (only-in racket/list make-list)
-         (only-in racket/match match match-define match-lambda)
-         (only-in racket/string string-prefix?)
+         (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-pred check-true test-case)
          (only-in raft device-matrix device-vector->list dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/cuml-error.rkt" raised)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" dyadic-blobs svc-result->svm-fit)
+         (only-in "private/svm-data.rkt" check-refused dyadic-blobs refusal-rows result->svm-fit)
          (only-in "private/svm-oracle.rkt" decision-bound))
 
 (define-values (rows labels) (dyadic-blobs 40 3 17))
@@ -47,11 +44,6 @@
 (define heavy-weights (make-list 40 1e10))
 
 (define float32-overflow-boundary (- (expt 2.0 128) (expt 2.0 103)))
-
-(define (refusal-rows table)
-  (map (match-lambda
-         [(cons message options) (make-immutable-hasheq (cons (cons 'message message) options))])
-       table))
 
 (define fit-rows
   (refusal-rows
@@ -151,12 +143,6 @@
   (define pairs (sort (hash->list kws) keyword<? #:key car))
   (lambda () (keyword-apply svc-fit (map car pairs) (map cdr pairs) (list X y))))
 
-(define (check-refused prefix thunk)
-  (define e (raised thunk))
-  (check-pred exn:fail:cuml? e prefix)
-  (when (exn? e)
-    (check-true (string-prefix? (exn-message e) prefix) (exn-message e))))
-
 (test-gpu "every fit refusal, in both dtypes"
   (for* ([dt (in-list dtypes)]
          [row (in-list fit-rows)])
@@ -233,7 +219,7 @@
   (match-define (list whole-labels whole-decisions)
     (applied (struct-copy svc-result tiny [cache-size 1024.0])))
   (check-equal? tiny-labels whole-labels)
-  (define fit (svc-result->svm-fit tiny))
+  (define fit (result->svm-fit tiny))
   (for ([x (in-list rows)]
         [batched (in-list tiny-decisions)]
         [whole (in-list whole-decisions)])
