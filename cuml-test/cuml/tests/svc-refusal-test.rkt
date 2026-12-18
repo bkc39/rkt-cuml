@@ -252,7 +252,7 @@
        "gamma: expected a flonum for kernel rbf, got #f")
       ,@(for*/list ([result (in-list (list r32 r64 p32 p64))]
                     [b (in-list (list +nan.0 (hash-ref huge (dtype (svc-result-intercept result)))))])
-          `(,(with-intercept result b) "intercept: expected a finite value with |b| + "))))
+          (list (with-intercept result b) "intercept: expected a finite value with |b| + "))))
   (for ([apply-svc (in-list (list svc-predict svc-decision-function))]
         [who (in-list '(svc-predict svc-decision-function))])
     (check-refused (format "~a: result: expected an svc-result, got 'r" who)
