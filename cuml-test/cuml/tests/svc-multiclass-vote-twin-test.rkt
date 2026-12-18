@@ -8,7 +8,7 @@
          (only-in "private/common-data.rkt" columns-of)
          (only-in "private/linear-data.rkt" law-case)
          (only-in "private/python-env.rkt" floats->bits test-twin)
-         (only-in "private/svm-multiclass.rkt" first-argmax ovr-decision-referee)
+         (only-in "private/svm-multiclass.rkt" first-maxima-referee ovo-vote-referee)
          (only-in "private/svm-twin-data.rkt" svc-twin twin-answers))
 
 (define (rows-of k m f)
@@ -44,10 +44,10 @@
     (match-define (list name k D) row)
     (test-case name
       (define scores (ovo-scores (map list->flvector (columns-of D)) k))
-      (define referee (ovr-decision-referee (columns-of D) k))
+      (define referee (ovo-vote-referee (columns-of D) k))
       (law-case "the vote and its tie-break are scikit-learn's"
         (check-equal? (floats->bits 'float64 (append* (map flvector->list scores)))
                       (hash-ref theirs 'decision_bits))
         (check-equal? (floats->bits 'float64 (append* referee)) (hash-ref theirs 'decision_bits))
         (check-equal? (first-maxima scores) (hash-ref theirs 'predict))
-        (check-equal? (map first-argmax referee) (hash-ref theirs 'predict))))))
+        (check-equal? (map first-maxima-referee referee) (hash-ref theirs 'predict))))))

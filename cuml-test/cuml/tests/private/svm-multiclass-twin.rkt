@@ -18,7 +18,7 @@
          (only-in "common-data.rkt" on-vector worst)
          (only-in "linear-data.rkt" check-law-case law-case on-matrix)
          (only-in "python-env.rkt" bits->floats floats->bits matrix->bits)
-         (only-in "svm-data.rkt" dyadic-multiclass-blobs)
+         (only-in "svm-data.rkt" dyadic-multiclass-blobs shapes)
          (only-in "svm-twin-data.rkt"
                   fixture
                   gamma-bits
@@ -49,8 +49,6 @@
 
 (define (multiclass-fixtures)
   (list (multiclass-blobs 300 4 3 5) (multiclass-blobs 2000 10 10 6)))
-
-(define shapes '(ovo ovr))
 
 (define multiclass-decision-bounds (hasheq 'linear 1.3e-2 'poly 7.4e-3 'rbf 1.6e-3))
 
@@ -115,19 +113,31 @@
 (define (pairs-only? t)
   (and (eq? (trial-kernel t) 'precomputed) (eq? (multiclass-trial-shape t) 'ovo)))
 
+(define variance-ulps-departures
+  (hash '("10-class blobs 2000x10" float32 linear ovo)
+        2
+        '("10-class blobs 2000x10" float32 poly ovo)
+        2))
+
 (define (check-scale-gammas m t theirs)
-  (match-define (struct* trial ([fixture (struct* fixture ([rows rows]))] [dtype dt] [gamma gamma]))
+  (match-define (and (struct* trial
+                              ([fixture (struct* fixture ([name name] [rows rows]))] [dtype dt]
+                                                                                    [kernel kernel]
+                                                                                    [gamma gamma]))
+                     (struct* multiclass-trial ([shape shape])))
     t)
+  (define ulps (hash-ref variance-ulps-departures (list name dt kernel shape) 1))
   (when (eq? gamma 'scale)
     (define d (length (first rows)))
-    (law-case "the scale gamma is each binary fit's own, within two roundings of Python's variance"
+    (law-case (format "the scale gamma is each binary fit's own, within ~a ulps of Python's variance"
+                      ulps)
       (for ([ours (in-list (our-gammas m))]
             [theirs-gamma (in-list (hash-ref theirs 'gammas_bits))]
             [variance (in-list (hash-ref theirs 'variances_bits))])
         (define (at k)
           (scale-gamma d (first (bits->floats dt (list (+ variance k))))))
         (check-equal? theirs-gamma (gamma-bits (at 0)))
-        (check-true (for/or ([k (in-range -2 3)])
+        (check-true (for/or ([k (in-range (- ulps) (add1 ulps))])
                       (= ours (at k))))))))
 
 (define (check-multiclass-twins trials)

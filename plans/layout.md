@@ -3577,17 +3577,20 @@ Probed on the 3090 Ti against Python cuML 26.08 and sklearn 1.8.0, base bd595a7.
 5a. `decision-function-shape: expected 'ovo or 'ovr, got ~e`, at every k.
 5b. `class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got ~e`; a value is refused unless its flonum is finite and positive.
 6. `y: expected at least two classes, got one (~e)`.
-6a. The hash against the classes through `class-weights/who`, with logistic regression's messages.
-7+. The estimators in order, each V0's steps 7–15 on its rows, plus `class-weight: row i: the weight times its class weight overflows T; rescale the class weights`; an empty class is V0's message naming the shim's class; a penalty overflow takes the prefix `class-weight:` when only class weights were given. A refusal raised by a sub-fit names rows of X and ends `; fitting class A against class B` or `; fitting class A against the rest`.
+6a. The hash against the classes through `class-weights/who`, with logistic regression's messages; then `class-weight: class ~e: ~a rounds to 0 in float32` for a value whose float32 is 0 (V0's message for `#:C`).
+7+. The estimators in order, each V0's steps 7–15 on its rows, plus `class-weight: row i: the weight times its class weight overflows T; rescale the class weights`; an empty class is V0's message naming the lowest empty class (`'ovr` checks the class before the rest); a penalty overflow takes the prefix `class-weight:` when only class weights were given. A refusal raised by a sub-fit names rows of X and ends `; fitting class A against class B` or `; fitting class A against the rest`.
 
 The shim refuses a bad problem before any allocation: `n-classes: expected at least 2`, `positive: expected a class code below n-classes`, `negative: expected -1 or a class code other than positive`, and a class-weight view whose length is not n-classes or whose value is not finite and positive.
 
-Predict and the decision function: `result: expected an svc-result or svc-multiclass-result, got ~e`, then V0's column, dtype and intercept checks estimator by estimator.
+Predict and the decision function: `result: expected an svc-result or svc-multiclass-result, got ~e`, then V0's column, dtype and intercept checks on every estimator before any decision. A zero-row X gives a 0×k decision and no labels.
+
+The `svc-multiclass-result` constructor refuses, prefixed `svc-multiclass-result: `, a label kind, shape or class list (k ≥ 3) outside its contract, an estimator count other than the shape's, `estimators: expected svc-results, got ~e`, `class-weight: expected k flonums, got ~e` and `n-features-in: expected an exact positive integer, got ~e`. `svc-result` lives in `svc-result.rkt` so the guard can read it.
 
 ### Measured on the branch
 
 - **M8.** 72/72 trials bitwise against Python cuML on decision, predict, concatenated support, intercept and n-iter: per dtype, k = 3 (300×4) and k = 10 (2000×10) × four kernels × `'scale`/`'auto` × ovo/ovr, plus the k = 3 linear and rbf kernel matrices × both shapes. `'scale` γ per estimator is within two roundings of Python's variance, not one: k = 10 float32 ovo, linear and poly, one pair each, sits 2 ulps from 1/(d·v) at CuPy's float32 `X.var()` of about 4000 elements (our variance is double two-pass, rounded once). Those trials are compared against Python fitting with our γ.
+  - **Spec dispute, for the owner.** T2 says one rounding; the two cases above need two. Measured: our γ, 0.012685126209974735, is 1/(d·v′) for v′ two float32 ulps below CuPy's variance v; 1/(d·v) is 0.012685124675394432. The orchestrator kept ±2 ulps for those two cases only (`variance-ulps-departures` in `private/svm-multiclass-twin.rkt` names them); every other trial is held to ±1 ulp. The alternative, an exact oracle mirroring CuPy's pairwise float32 variance, was not built.
 - **M9.** Held-out label agreement with sklearn `SVC` is 1.0 on every row (k = 3 and 10; linear, poly, rbf; `'scale` and sklearn's γ passed); the thresholds stay 0.95 and 0.99. Worst \|Δ decision\| where the votes agree: linear 6.34e-3, poly 3.66e-3, rbf 1.00e-3, all at k = 10; the bounds are 1.3e-2, 7.4e-3 and 1.6e-3.
 - **M15.** With `'balanced` and with {0: 0.5, 2: 3.0}, agreement is 1.0 on every row (threshold 0.98); the worst \|Δ decision\| is within the M9 bounds (linear 6.34e-3, poly 3.36e-3, rbf 8.9e-4).
-- **M17.** Device memory returns to baseline after ovo, ovr and `'precomputed` rounds (fit, decision, predict) and after three refusals.
+- **M17.** Device memory returns to baseline after ovo, ovr, `'balanced` and `'precomputed` rounds (fit, decision, predict) and after three refusals, one of them at the second pair, after the first estimator's deposit.
 - **The host vote (V3-i)** at m = 10⁵, k = 10 (45 pairs): `ovo-scores` 88 ms, `first-maxima` 12 ms, `list*->device-matrix` of the m×k result 304 ms.

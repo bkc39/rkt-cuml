@@ -1,13 +1,18 @@
 #lang racket/base
 
-(require (only-in cuml/svm svc-decision-function svc-fit svc-multiclass-result? svc-predict)
-         (only-in racket/list index-of)
-         (only-in racket/match match)
+(require (only-in cuml/svm
+                  svc-decision-function
+                  svc-fit
+                  svc-multiclass-result
+                  svc-multiclass-result?
+                  svc-predict)
+         (only-in racket/list index-of make-list)
+         (only-in racket/match match match-define struct*)
          (only-in rackunit check-pred test-case)
          (only-in raft list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" check-refused dyadic-blobs refusal-rows)
+         (only-in "private/svm-data.rkt" check-refused dyadic-blobs refusal-rows shapes)
          (only-in "private/svm-multiclass.rkt" law-blobs))
 
 (define-values (rows labels) (law-blobs 3))
@@ -53,7 +58,7 @@
      [,cw-refusal (#:class-weight . ,(hash 0 (expt 10 -400)))]
      [,cw-refusal (#:class-weight . ,(hash 0 (expt 10 400)))]
      [,cw-refusal (#:class-weight . ,(hash 0 "a"))]
-     ["svc-fit: y: expected at least two classes, got one (0)" (y . ,(map (lambda (_) 0) labels))]
+     ["svc-fit: y: expected at least two classes, got one (0)" (y . ,(make-list (length labels) 0))]
      ["svc-fit: class-weight: keys " (#:class-weight . ,(hash 1 2.0 1.0 3.0))]
      ["svc-fit: class-weight: classes (1 2) are not in class-weight"
       (#:class-weight . ,(hash 0 2.0 7 1.0))]
@@ -64,6 +69,11 @@
       (host-weights . ,(zero-for '(1 2)))]
      ["svc-fit: sample-weight: class 2 has no row of positive weight"
       (host-weights . ,(zero-for '(2)))]
+     ["svc-fit: sample-weight: class 0 has no row of positive weight"
+      (host-weights . ,(zero-for '(0 1 2)))]
+     ["svc-fit: sample-weight: class 0 has no row of positive weight"
+      (#:decision-function-shape . ovr)
+      (host-weights . ,(zero-for '(0 1 2)))]
      ["svc-fit: gamma 'scale: X has zero variance; pass a numeric #:gamma; fitting class 0 against class 1"
       (X . ,flat-pair)]
      [,(format
@@ -88,7 +98,9 @@
         "svc-fit: class-weight: row ~a: C*w overflows float32; lower #:C or rescale the weights; fitting class 0 against class 1"
         first-one)
       (#:C . 1e10)
-      (#:class-weight . ,(hash 1 1e30))])))
+      (#:class-weight . ,(hash 1 1e30))]
+     ["svc-fit: class-weight: class 1: 1e-50 rounds to 0 in float32"
+      (#:class-weight . ,(hash 1 1e-50))])))
 
 (define (fit-call dt row)
   (define X (on-matrix (hash-ref row 'X rows) dt))
@@ -118,7 +130,7 @@
       (check-refused message (fit-call 'float32 row)))))
 
 (test-gpu "a class-weight key that names no class is accepted when no class is missing"
-  (for ([shape (in-list '(ovo ovr))])
+  (for ([shape (in-list shapes)])
     (check-pred svc-multiclass-result?
                 (svc-fit (on-matrix rows 'float64)
                          labels
@@ -135,3 +147,34 @@
                    (lambda () (apply-svc m (on-matrix rows 'float32))))
     (check-refused (format "~a: X: expected 3 columns, got 2" who)
                    (lambda () (apply-svc m (on-matrix '((1.0 2.0)) 'float64))))))
+
+(define forged-rows
+  (refusal-rows
+   `(["svc-multiclass-result: estimators: expected svc-results, got '(1 2 3)" (estimators . (1 2 3))]
+     ["svc-multiclass-result: class-weight: expected 3 flonums, got '(1 1 1)" (class-weight . (1 1 1))]
+     ["svc-multiclass-result: class-weight: expected 3 flonums, got '(1.0)" (class-weight . (1.0))]
+     ["svc-multiclass-result: n-features-in: expected an exact positive integer, got 0"
+      (n-features-in . 0)])))
+
+(test-gpu "predict and decision refuse a forged multiclass result"
+  (define X (on-matrix rows 'float64))
+  (match-define (struct* svc-multiclass-result
+                         ([estimators estimators] [classes classes]
+                                                  [label-kind kind]
+                                                  [decision-function-shape shape]
+                                                  [class-weight cw]
+                                                  [n-features-in d]))
+    (svc-fit X labels))
+  (for* ([apply-svc (in-list (list svc-predict svc-decision-function))]
+         [row (in-list forged-rows)])
+    (define message (hash-ref row 'message))
+    (test-case message
+      (check-refused message
+                     (lambda ()
+                       (apply-svc (svc-multiclass-result (hash-ref row 'estimators estimators)
+                                                         classes
+                                                         kind
+                                                         shape
+                                                         (hash-ref row 'class-weight cw)
+                                                         (hash-ref row 'n-features-in d))
+                                  X))))))

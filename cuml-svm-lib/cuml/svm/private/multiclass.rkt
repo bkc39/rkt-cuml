@@ -35,8 +35,7 @@
          ovo-scores
          ovr-rows
          problem-count
-         shape-value/who
-         shapes)
+         shape-value/who)
 
 (define (problem-count k shape)
   (match shape

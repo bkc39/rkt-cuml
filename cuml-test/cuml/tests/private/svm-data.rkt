@@ -71,6 +71,7 @@
          precomputed-weighted-cases
          refusal-rows
          result->svm-fit
+         shapes
          svr-kkt-cases
          svr-precomputed-cases
          svr-weighted-cases
@@ -108,6 +109,8 @@
 (struct svm-fit (sv support dual b classes n-support n-iter kernel gamma degree coef0) #:transparent)
 
 (define kernels '(linear poly rbf sigmoid))
+
+(define shapes '(ovo ovr))
 
 (struct encoding (name classes device))
 

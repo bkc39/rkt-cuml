@@ -6,7 +6,7 @@
                   svc-multiclass-result-classes
                   svc-multiclass-result-estimators
                   svc-predict)
-         (only-in racket/flonum fl* fl+ fl- fl/ flabs flsingle)
+         (only-in racket/flonum fl* fl+ fl- fl/ flabs)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? test-case)
          (only-in raft device-matrix->list* device-vector->list)
@@ -20,32 +20,28 @@
                   gram-source
                   kernels
                   result->svm-fit
+                  shapes
                   svm-case-X
                   svm-fit
                   svm-fit-support)
+         (only-in "svm-oracle.rkt" narrow)
          (only-in "svm-precomputed.rkt" check-gram-exact fit-parts))
 
 (provide balanced-rationals
-         narrow
          check-gram-pairs
          check-referees
          check-subfits
-         first-argmax
+         first-maxima-referee
          folded
          law-blobs
          law-hash
          multipliers-of
-         ovr-decision-referee
+         ovo-vote-referee
          pair-rows
-         problems-of
+         problems-referee
          subset-case)
 
-(define (narrow dt v)
-  (if (eq? dt 'float32)
-      (flsingle v)
-      v))
-
-(define (problems-of k shape)
+(define (problems-referee k shape)
   (if (eq? shape 'ovo)
       (for*/list ([i (in-range k)]
                   [j (in-range (add1 i) k)])
@@ -53,7 +49,7 @@
       (for/list ([c (in-range k)])
         (cons -1 c))))
 
-(define (ovr-decision-referee decisions k)
+(define (ovo-vote-referee decisions k)
   (define columns (list->vector (map list->vector decisions)))
   (define m
     (if (zero? (vector-length columns))
@@ -80,7 +76,7 @@
                [s (in-vector sums)])
       (fl+ vote (fl/ s (fl* 3.0 (fl+ (flabs s) 1.0)))))))
 
-(define (first-argmax row)
+(define (first-maxima-referee row)
   (for/fold ([best 0]
              [top (car row)]
              #:result best)
@@ -146,7 +142,7 @@
 (define subfit-grid
   (for*/list ([k (in-list '(3 5))]
               [kernel (in-list kernels)]
-              [shape (in-list '(ovo ovr))]
+              [shape (in-list shapes)]
               [weighting (in-list weightings)])
     (list k kernel shape weighting)))
 
@@ -182,13 +178,13 @@
                  #:class-weight cw))
       (law-case "each binary fit is the binary fit of its rows, bit for bit"
         (check-equal? (map result->svm-fit (svc-multiclass-result-estimators m))
-                      (for/list ([problem (in-list (problems-of k shape))])
+                      (for/list ([problem (in-list (problems-referee k shape))])
                         (reference-fit rows labels w (multipliers-of cw k) problem dt kernel)))))))
 
 (define (check-referees dt)
   (for* ([k (in-list '(3 5))]
          [kernel (in-list kernels)]
-         [shape (in-list '(ovo ovr))])
+         [shape (in-list shapes)])
     (define-values (rows labels) (law-blobs k))
     (define probe (on-matrix (fresh-rows 200 3 k) dt))
     (test-case (format "~a k ~a ~a ~a" dt k kernel shape)
@@ -199,13 +195,13 @@
       (define got (device-matrix->list* (svc-decision-function m probe)))
       (if (eq? shape 'ovo)
           (law-case "the one-vs-one decision is the vote and confidence of the binary decisions"
-            (check-equal? got (ovr-decision-referee per k)))
+            (check-equal? got (ovo-vote-referee per k)))
           (law-case "the one-vs-rest decision is each class's binary decision"
             (check-equal? got (columns-of per))))
       (law-case "predict is the first largest column"
         (check-equal? (svc-predict m probe)
                       (for/list ([row (in-list got)])
-                        (list-ref (svc-multiclass-result-classes m) (first-argmax row))))))))
+                        (list-ref (svc-multiclass-result-classes m) (first-maxima-referee row))))))))
 
 (define (coarse rows)
   (for/list ([row (in-list rows)])
@@ -220,7 +216,7 @@
   (define fresh (fresh-rows 200 3 (length rows)))
   (define G (on-matrix (svm-case-X c) dt))
   (define G-test (on-matrix (gram-rows (gram-source rows 'linear 1 3 0) fresh) dt))
-  (for ([shape (in-list '(ovo ovr))])
+  (for ([shape (in-list shapes)])
     (test-case (format "~a ~a" dt shape)
       (define p (svc-fit G labels #:kernel 'precomputed #:decision-function-shape shape))
       (define l (svc-fit (on-matrix rows dt) labels #:kernel 'linear #:decision-function-shape shape))

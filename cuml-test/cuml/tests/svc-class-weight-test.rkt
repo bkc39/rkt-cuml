@@ -10,12 +10,8 @@
          (only-in "private/common-data.rkt" on-vector)
          (only-in "private/linear-data.rkt" dtypes law-case on-matrix)
          (only-in "private/svm-data.rkt" dyadic-blobs kernels result->svm-fit)
-         (only-in "private/svm-multiclass.rkt"
-                  balanced-rationals
-                  folded
-                  law-blobs
-                  multipliers-of
-                  narrow))
+         (only-in "private/svm-multiclass.rkt" balanced-rationals folded law-blobs multipliers-of)
+         (only-in "private/svm-oracle.rkt" narrow))
 
 (define (fits r)
   (if (svc-result? r)
@@ -41,16 +37,16 @@
                     (for/list ([q (in-list (balanced-rationals labels k))])
                       (narrow dt (real->double-flonum q)))))))
 
-(define (hash-of k)
+(define (hash-of k #:skip [skip #f])
   (for/hash ([c (in-range k)]
-             #:unless (= c 1))
+             #:unless (eqv? c skip))
     (values c (* 0.75 (+ c 1)))))
 
 (test-gpu "a class-weight hash is the sample weights it folds to"
   (for* ([dt (in-list dtypes)]
          [k (in-list '(2 3))]
          [kernel (in-list kernels)]
-         [cw (in-list (list (hash-of k) 'balanced))]
+         [cw (in-list (list (hash-of k #:skip 1) 'balanced))]
          [weighted? (in-list '(#f #t))])
     (define-values (rows labels) (data k))
     (define X (on-matrix rows dt))
@@ -78,9 +74,7 @@
          [j (in-list '(2 -3))])
     (define-values (rows labels) (data k))
     (define X (on-matrix rows dt))
-    (define base
-      (for/hash ([c (in-range k)])
-        (values c (* 0.75 (+ c 1)))))
+    (define base (hash-of k))
     (define scaled
       (for/hash ([(c v) (in-hash base)])
         (values c (* v (expt 2.0 j)))))

@@ -157,7 +157,11 @@
                       (sample-used sample)
                       "a refused call holds no pool memory once it returns")
         (values (cons sample samples) (cons refused refused-drops))))
-    (define refused-per-sample (* buffers-per-refusal refusals-per-sample (length calls)))
+    (define refused-per-sample
+      (* refusals-per-sample
+         (if (list? buffers-per-refusal)
+             (apply + buffers-per-refusal)
+             (* buffers-per-refusal (length calls)))))
     (define wanted (+ (* buffers-per-round rounds) (* refused-per-sample (length samples))))
     (check-true (collect-until (lambda () (>= (buffer-drop-count) (+ drops wanted)))))
     (define freed (- (buffer-drop-count) drops))
