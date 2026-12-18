@@ -161,18 +161,17 @@
   (define one-row (nearest-neighbors-fit (on '((1.0 2.0 3.0)) dt)))
   (define X (on rows dt))
   `(("result: expected a nearest-neighbors-result, got 'r" ,(lambda (search) (search 'r)))
-    ("X: expected #f or a device-matrix of float32 or float64, got 'X"
-     ,(lambda (search) (search r 'X)))
+    ("X: expected #f or a device-matrix of float32 or float64, got 'X" ,(lambda (search)
+                                                                          (search r 'X)))
     ("X: expected 3 columns, got 2" ,(lambda (search) (search r (on '((1.0 2.0)) dt))))
     ("X: expected 3 columns, got 2" ,(lambda (search) (search r (device-matrix 0 2 #:dtype dt))))
-    ("X: expected at least 1 row, got 0"
-     ,(lambda (search) (search r (device-matrix 0 3 #:dtype dt))))
+    ("X: expected at least 1 row, got 0" ,(lambda (search) (search r (device-matrix 0 3 #:dtype dt))))
     ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
      ,(lambda (search) (search r X #:n-neighbors 0)))
     ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
      ,(lambda (search) (search r #:n-neighbors 0)))
-    ("n-neighbors: expected at most 12 (the fitted rows), got 13"
-     ,(lambda (search) (search r X #:n-neighbors 13)))
+    ("n-neighbors: expected at most 12 (the fitted rows), got 13" ,(lambda (search)
+                                                                     (search r X #:n-neighbors 13)))
     ("n-neighbors: expected at most 11 (the fitted rows less one, without X), got 12"
      ,(lambda (search) (search r #:n-neighbors 12)))
     ("n-neighbors: expected at most 11 (the fitted rows less one, without X), got 12"
@@ -195,8 +194,8 @@
     ("mode: expected 'connectivity or 'distance, got 'weights" ,(lambda () (graph r #:mode 'weights)))
     ("mode: expected 'connectivity or 'distance, got 'weights"
      ,(lambda () (graph r (on '((1.0 2.0)) dt) #:mode 'weights)))
-    ("mode: expected 'connectivity or 'distance, got \"distance\""
-     ,(lambda () (graph r #:mode "distance")))))
+    ("mode: expected 'connectivity or 'distance, got \"distance\"" ,(lambda ()
+                                                                      (graph r #:mode "distance")))))
 
 (test-gpu "the graph refuses its mode after X's type"
   (define r (nearest-neighbors-fit (on rows 'float32)))
@@ -245,9 +244,10 @@
          [query (in-list (queries rows))]
          [search-with (in-list searches)])
     (refused (string-append (named search-with) (p-refused p))
-             (searching search-with
-                        (struct-copy nearest-neighbors-result r [effective-metric 'minkowski] [effective-p p])
-                        query)))
+             (searching
+              search-with
+              (struct-copy nearest-neighbors-result r [effective-metric 'minkowski] [effective-p p])
+              query)))
   (define zero-row (nearest-neighbors-fit (on (with-row 3 '(0.0 0.0 0.0)) 'float32)))
   (for ([search-with (in-list searches)])
     (refused (string-append (named search-with)
@@ -259,7 +259,8 @@
     (refused
      (prefixed (named search-with)
                #rx"^result: row 3: expected a squared norm of at least [^ ]+ under cosine, got 0$")
-     (lambda () (search-with (struct-copy nearest-neighbors-result zero-row [effective-metric 'cosine]))))))
+     (lambda ()
+       (search-with (struct-copy nearest-neighbors-result zero-row [effective-metric 'cosine]))))))
 
 (define non-finite #rx"^result: row 0, column 0: expected a finite value, got nan$")
 
