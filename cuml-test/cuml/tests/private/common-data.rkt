@@ -1,11 +1,13 @@
 #lang racket/base
 
-(require (only-in racket/math pi sqr)
+(require (only-in racket/flonum flsingle)
+         (only-in racket/math pi sqr)
          (only-in raft device-vector->list device-vector? list->device-vector))
 
 (provide columns-of
          block-starts
          flonum-exact
+         float32-rows
          gamma
          gaussian
          host
@@ -18,6 +20,7 @@
          relative
          repeat-each
          scaled-rows
+         shifted-rows
          squared-distance
          unit-roundoff
          unscaled
@@ -41,6 +44,14 @@
 
 (define (flonum-exact v)
   (inexact->exact (real->double-flonum v)))
+
+(define (float32-rows rows)
+  (for/list ([row (in-list rows)])
+    (map (lambda (v) (flsingle (exact->inexact v))) row)))
+
+(define (shifted-rows rows t)
+  (for/list ([row (in-list rows)])
+    (map (lambda (v) (+ v t)) row)))
 
 (define (gamma k u)
   (/ (* k u) (- 1 (* k u))))

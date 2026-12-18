@@ -113,6 +113,15 @@
      #:with (table-keyword ...) #'()
      #:attr formal-keyword #'kw
      #:attr name #'id
+     #:attr table-name #f)
+   (pattern [id:id default:expr]
+     #:with (spec ...) #'([id default])
+     #:with (argument ...) #'(id)
+     #:with (binding ...) #'()
+     #:with (key ...) #'()
+     #:with (table-keyword ...) #'()
+     #:attr formal-keyword #f
+     #:attr name #'id
      #:attr table-name #f)))
 
 (define-syntax-parse-rule (define-checked name:id (kw:keyword ...) definition)

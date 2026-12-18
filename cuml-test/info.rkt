@@ -14,6 +14,7 @@
                  "cuml-linear-model-lib"
                  "cuml-manifold-lib"
                  "cuml-metrics-lib"
+                 "cuml-neighbors-lib"
                  "cuml-preprocessing-lib"
                  "cuml-svm-lib"
                  "data-lib"

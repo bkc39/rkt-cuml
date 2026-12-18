@@ -1,0 +1,19 @@
+#lang racket/base
+
+(require (only-in cuml/neighbors/private/nearest-neighbors
+                  nearest-neighbors-fit/who
+                  nearest-neighbors-kneighbors/who
+                  nearest-neighbors-params)
+         (only-in "estimator-support.rkt" define-estimator))
+
+(provide nearest-neighbors
+         nearest-neighbors-model
+         nearest-neighbors?)
+
+(define-estimator nearest-neighbors
+  #:hyperparameters nearest-neighbors-params
+  #:fit nearest-neighbors-fit/who
+  #:settings (resources)
+  #:no-sample-weight
+  #:apply values
+  [kneighbors nearest-neighbors-kneighbors/who])

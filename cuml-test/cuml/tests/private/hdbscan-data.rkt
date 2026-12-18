@@ -28,10 +28,10 @@
          (only-in racket/match match match-define match-lambda)
          (only-in racket/runtime-path define-runtime-path)
          (only-in raft device-matrix->list* device-vector->list list*->device-matrix)
-         (only-in "common-data.rkt" gaussian repeat-each)
+         (only-in "common-data.rkt" float32-rows gaussian repeat-each)
          (only-in "dbscan-data.rkt" seeded)
          (only-in "estimator-data.rkt" apply-options)
-         (only-in "spectral-data.rkt" blobs circles float32-rows moons))
+         (only-in "spectral-data.rkt" blobs circles moons))
 
 (provide (struct-out fitted)
          (contract-out [dataset (-> (apply or/c dataset-names) (listof (listof real?)))])

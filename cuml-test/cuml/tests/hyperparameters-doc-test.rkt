@@ -88,6 +88,7 @@
                                                "manifold.scrbl"
                                                "linear-model.scrbl"
                                                "svm.scrbl"
+                                               "neighbors.scrbl"
                                                "estimators.scrbl"
                                                "pca-estimator.scrbl"
                                                "truncated-svd-estimator.scrbl"))))

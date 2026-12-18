@@ -1,0 +1,167 @@
+#lang racket/base
+
+(require (only-in cuml/core/private/define-who define/who)
+         (only-in cuml/core/private/deposit deposit-for/who)
+         (only-in cuml/core/private/hyperparameters bound-params define-codes define-hyperparameters)
+         (only-in cuml/core/private/logic-error logic-error)
+         (only-in cuml/core/private/scalars bounded-count/who flonum-of)
+         (only-in racket/match match* match-define struct*)
+         (only-in raft current-device-resources device-matrix? dtype shape)
+         (only-in raft/unsafe deposit->list)
+         (only-in "native.rkt" cuml-neighbors-fit-job cuml-neighbors-kneighbors-job))
+
+(provide metric-code
+         (struct-out nearest-neighbors-result)
+         nearest-neighbors-fit
+         nearest-neighbors-fit/who
+         nearest-neighbors-kneighbors
+         nearest-neighbors-kneighbors/who
+         nearest-neighbors-params)
+
+(define-hyperparameters nearest-neighbors-params
+  [n-neighbors 5]
+  [algorithm 'auto]
+  [metric 'euclidean]
+  [p 2])
+
+(define-codes metric-code
+              [sqeuclidean 0]
+              [euclidean 1]
+              [cosine 2]
+              [manhattan 3]
+              [inner-product 6]
+              [chebyshev 7]
+              [canberra 8]
+              [minkowski 9]
+              [correlation 10]
+              [haversine 13]
+              [jensenshannon 15])
+
+(struct nearest-neighbors-result
+        (X n-samples-fit n-features-in n-neighbors effective-metric effective-p fit-method index))
+
+(define aliases
+  '((l2 . euclidean) (l1 . manhattan)
+                     (cityblock . manhattan)
+                     (taxicab . manhattan)
+                     (lp . minkowski)
+                     (linf . chebyshev)
+                     (inner_product . inner-product)))
+
+(define/who (algorithm-value who algorithm)
+  (case algorithm
+    [(auto brute) 'brute]
+    [(ivfflat ivfpq rbc)
+     (logic-error "~a: algorithm: '~a is not supported yet; use 'auto or 'brute" who algorithm)]
+    [else (logic-error "~a: algorithm: expected 'auto or 'brute, got ~e" who algorithm)]))
+
+(define/who (metric-value who metric)
+  (cond
+    [(and (symbol? metric) (<= 0 (metric-code metric))) metric]
+    [(assq metric aliases)
+     =>
+     (lambda (alias) (logic-error "~a: metric: '~a is spelled '~a here" who metric (cdr alias)))]
+    [else
+     (logic-error
+      (string-append "~a: metric: expected one of 'euclidean, 'sqeuclidean, 'manhattan, 'chebyshev, "
+                     "'minkowski, 'canberra, 'cosine, 'correlation, 'inner-product, 'haversine or "
+                     "'jensenshannon, got ~e")
+      who
+      metric)]))
+
+(define most-float 3.4028234663852886e+38)
+
+(define/who (p-value who p)
+  (cond
+    [(eqv? p +inf.0) p]
+    [(and (rational? p) (<= 1 p most-float)) (flonum-of p)]
+    [else (logic-error "~a: p: expected a real from 1 to ~a, or +inf.0, got ~e" who most-float p)]))
+
+(define (effective metric p)
+  (match* (metric p)
+    [('minkowski 1.0) (values 'manhattan #f)]
+    [('minkowski 2.0) (values 'euclidean #f)]
+    [('minkowski +inf.0) (values 'chebyshev #f)]
+    [('minkowski _) (values 'minkowski p)]
+    [(_ _) (values metric #f)]))
+
+(define (float-matrix? X)
+  (and (device-matrix? X) (memq (dtype X) '(float32 float64)) #t))
+
+(define (some-rows who X)
+  (match-define (list rows columns) (shape X))
+  (when (zero? rows)
+    (logic-error "~a: X: expected at least 1 row, got 0" who))
+  (values rows columns))
+
+(define/who (nearest-neighbors-fit who
+                                   X
+                                   #:hyperparameters nearest-neighbors-params
+                                   #:resources [resources (current-device-resources)])
+  (unless (float-matrix? X)
+    (logic-error "~a: X: expected a device-matrix of float32 or float64, got ~e" who X))
+  (define params (bound-params nearest-neighbors-params))
+  (define k (bounded-count/who who 'n-neighbors (hash-ref params 'n-neighbors)))
+  (define method (algorithm-value/who who (hash-ref params 'algorithm)))
+  (define named (metric-value/who who (hash-ref params 'metric)))
+  (define p₀ (p-value/who who (hash-ref params 'p)))
+  (define-values (rows columns) (some-rows who X))
+  (when (zero? columns)
+    (logic-error "~a: X: expected at least 1 column, got 0" who))
+  (when (and (eq? named 'haversine) (not (= columns 2)))
+    (logic-error
+     "~a: metric 'haversine: X: expected 2 columns (latitude and longitude in radians), got ~a"
+     who
+     columns))
+  (when (and (eq? named 'correlation) (= columns 1))
+    (logic-error "~a: metric 'correlation: X: expected at least 2 columns, got 1" who))
+  (define-values (searched searched-p) (effective named p₀))
+  (define out (deposit-for/who who resources))
+  (cuml-neighbors-fit-job who resources X out (metric-code searched) (or searched-p 0.0))
+  (match-define (list copy) (deposit->list out))
+  (nearest-neighbors-result copy rows columns k searched searched-p method #f))
+
+(define (neighbour-count who k rows query?)
+  (define most
+    (if query?
+        rows
+        (sub1 rows)))
+  (cond
+    [(<= k most) k]
+    [query? (logic-error "~a: n-neighbors: expected at most ~a (the fitted rows), got ~a" who most k)]
+    [else
+     (logic-error "~a: n-neighbors: expected at most ~a (the fitted rows less one, without X), got ~a"
+                  who
+                  most
+                  k)]))
+
+(define/who (nearest-neighbors-kneighbors who
+                                          result
+                                          [X #f]
+                                          #:n-neighbors [n-neighbors #f]
+                                          #:resources [resources (current-device-resources)])
+  (unless (nearest-neighbors-result? result)
+    (logic-error "~a: result: expected a nearest-neighbors-result, got ~e" who result))
+  (unless (or (not X) (float-matrix? X))
+    (logic-error "~a: X: expected #f or a device-matrix of float32 or float64, got ~e" who X))
+  (match-define (struct* nearest-neighbors-result
+                         ([X fitted] [n-samples-fit rows]
+                                     [n-features-in columns]
+                                     [n-neighbors default-k]
+                                     [effective-metric metric]
+                                     [effective-p p]))
+    result)
+  (define searched-p
+    (if (eq? metric 'minkowski)
+        (p-value/who who p)
+        0.0))
+  (when X
+    (match-define (list _ given) (shape X))
+    (unless (= given columns)
+      (logic-error "~a: X: expected ~a columns, got ~a" who columns given))
+    (some-rows who X))
+  (define k
+    (neighbour-count who (bounded-count/who who 'n-neighbors (or n-neighbors default-k)) rows X))
+  (define out (deposit-for/who who resources))
+  (cuml-neighbors-kneighbors-job who resources fitted X out k (metric-code metric) searched-p)
+  (apply values (deposit->list out)))
