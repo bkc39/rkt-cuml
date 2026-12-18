@@ -1,15 +1,11 @@
 #lang racket/base
 
 (require (only-in cuml/svm svc-decision-function svc-fit svc-predict)
+         (only-in "private/common-data.rkt" with-element)
          (only-in "private/linear-data.rkt" on-matrix)
          (only-in "private/process-memory.rkt" test-fit-memory)
          (only-in "private/svm-data.rkt" dyadic-multiclass-blobs)
          (only-in "private/svm-precomputed.rkt" linear-gram))
-
-(define (with-row rows at row)
-  (for/list ([r (in-list rows)]
-             [i (in-naturals)])
-    (if (= i at) row r)))
 
 (define (setup)
   (define-values (rows labels) (dyadic-multiclass-blobs 400 5 4 47))
@@ -21,7 +17,7 @@
                 [i (in-naturals)]
                 #:when (= l 1))
       i))
-  (define nan-row (on-matrix (with-row small-rows first-one '(+nan.0 0.0 0.0)) 'float32))
+  (define nan-row (on-matrix (with-element small-rows first-one '(+nan.0 0.0 0.0)) 'float32))
   (define flat
     (on-matrix (for/list ([r (in-list small-rows)]
                           [l (in-list small-labels)])

@@ -7,10 +7,10 @@
                   svc-multiclass-result-estimators
                   svc-predict)
          (only-in racket/flonum fl* fl+ fl- fl/ flabs flsingle)
-         (only-in racket/match match match-define struct*)
+         (only-in racket/match match match-define)
          (only-in rackunit check-equal? test-case)
          (only-in raft device-matrix->list* device-vector->list)
-         (only-in "common-data.rkt" on-vector)
+         (only-in "common-data.rkt" columns-of on-vector)
          (only-in "linear-data.rkt" law-case on-matrix)
          (only-in "svm-data.rkt"
                   dyadic-multiclass-blobs
@@ -23,9 +23,10 @@
                   svm-case-X
                   svm-fit
                   svm-fit-support)
-         (only-in "svm-precomputed.rkt" check-gram-exact))
+         (only-in "svm-precomputed.rkt" check-gram-exact fit-parts))
 
 (provide balanced-rationals
+         narrow
          check-gram-pairs
          check-referees
          check-subfits
@@ -184,9 +185,6 @@
                       (for/list ([problem (in-list (problems-of k shape))])
                         (reference-fit rows labels w (multipliers-of cw k) problem dt kernel)))))))
 
-(define (transposed columns)
-  (apply map list columns))
-
 (define (check-referees dt)
   (for* ([k (in-list '(3 5))]
          [kernel (in-list kernels)]
@@ -203,7 +201,7 @@
           (law-case "the one-vs-one decision is the vote and confidence of the binary decisions"
             (check-equal? got (ovr-decision-referee per k)))
           (law-case "the one-vs-rest decision is each class's binary decision"
-            (check-equal? got (transposed per))))
+            (check-equal? got (columns-of per))))
       (law-case "predict is the first largest column"
         (check-equal? (svc-predict m probe)
                       (for/list ([row (in-list got)])
@@ -213,11 +211,6 @@
   (for/list ([row (in-list rows)])
     (for/list ([v (in-list row)])
       (/ (round (* 16 v)) 16))))
-
-(define (gram-parts e)
-  (match-define (struct* svm-fit ([support s] [dual d] [b b] [n-support n] [n-iter it]))
-    (result->svm-fit e))
-  (list s d b n it))
 
 (define (check-gram-pairs dt)
   (define-values (drawn labels) (dyadic-multiclass-blobs 90 3 3 41))
@@ -232,8 +225,8 @@
       (define p (svc-fit G labels #:kernel 'precomputed #:decision-function-shape shape))
       (define l (svc-fit (on-matrix rows dt) labels #:kernel 'linear #:decision-function-shape shape))
       (law-case "a precomputed linear Gram fits each pair as the linear kernel does"
-        (check-equal? (map gram-parts (svc-multiclass-result-estimators p))
-                      (map gram-parts (svc-multiclass-result-estimators l)))
+        (check-equal? (map fit-parts (svc-multiclass-result-estimators p))
+                      (map fit-parts (svc-multiclass-result-estimators l)))
         (check-equal? (svc-predict p G-test) (svc-predict l (on-matrix fresh dt)))
         (check-equal? (device-matrix->list* (svc-decision-function p G-test))
                       (device-matrix->list* (svc-decision-function l (on-matrix fresh dt))))))))

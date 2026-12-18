@@ -13,7 +13,7 @@
          "svm/private/svc.rkt"
          "svm/private/svr.rkt")
 
-(provide (struct-out svc-multiclass-result)
+(provide (all-from-out "svm/private/multiclass.rkt")
          (except-out (all-from-out "svm/private/svc.rkt")
                      svc-decision-function/who
                      svc-fit/who

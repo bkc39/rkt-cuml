@@ -5,6 +5,7 @@
          (only-in racket/list append*)
          (only-in racket/match match-define)
          (only-in rackunit check-equal? test-case)
+         (only-in "private/common-data.rkt" columns-of)
          (only-in "private/linear-data.rkt" law-case)
          (only-in "private/python-env.rkt" floats->bits test-twin)
          (only-in "private/svm-multiclass.rkt" first-argmax ovr-decision-referee)
@@ -31,9 +32,6 @@
          10
          (rows-of 10 7 (lambda (r e) (* (if (odd? (+ r e)) -1.0 1.0) (/ (+ 1.0 e) (+ 3.0 r))))))))
 
-(define (columns rows)
-  (apply map list rows))
-
 (test-twin "the vote and its tie-break are scikit-learn's"
   (define answers
     (twin-answers
@@ -45,8 +43,8 @@
         [theirs (in-list answers)])
     (match-define (list name k D) row)
     (test-case name
-      (define scores (ovo-scores (map list->flvector (columns D)) k))
-      (define referee (ovr-decision-referee (columns D) k))
+      (define scores (ovo-scores (map list->flvector (columns-of D)) k))
+      (define referee (ovr-decision-referee (columns-of D) k))
       (law-case "the vote and its tie-break are scikit-learn's"
         (check-equal? (floats->bits 'float64 (append* (map flvector->list scores)))
                       (hash-ref theirs 'decision_bits))

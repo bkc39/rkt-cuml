@@ -3586,4 +3586,8 @@ Predict and the decision function: `result: expected an svc-result or svc-multic
 
 ### Measured on the branch
 
-MEASURED-PLACEHOLDER
+- **M8.** 72/72 trials bitwise against Python cuML on decision, predict, concatenated support, intercept and n-iter: per dtype, k = 3 (300×4) and k = 10 (2000×10) × four kernels × `'scale`/`'auto` × ovo/ovr, plus the k = 3 linear and rbf kernel matrices × both shapes. `'scale` γ per estimator is within two roundings of Python's variance, not one: k = 10 float32 ovo, linear and poly, one pair each, sits 2 ulps from 1/(d·v) at CuPy's float32 `X.var()` of about 4000 elements (our variance is double two-pass, rounded once). Those trials are compared against Python fitting with our γ.
+- **M9.** Held-out label agreement with sklearn `SVC` is 1.0 on every row (k = 3 and 10; linear, poly, rbf; `'scale` and sklearn's γ passed); the thresholds stay 0.95 and 0.99. Worst \|Δ decision\| where the votes agree: linear 6.34e-3, poly 3.66e-3, rbf 1.00e-3, all at k = 10; the bounds are 1.3e-2, 7.4e-3 and 1.6e-3.
+- **M15.** With `'balanced` and with {0: 0.5, 2: 3.0}, agreement is 1.0 on every row (threshold 0.98); the worst \|Δ decision\| is within the M9 bounds (linear 6.34e-3, poly 3.36e-3, rbf 8.9e-4).
+- **M17.** Device memory returns to baseline after ovo, ovr and `'precomputed` rounds (fit, decision, predict) and after three refusals.
+- **The host vote (V3-i)** at m = 10⁵, k = 10 (45 pairs): `ovo-scores` 88 ms, `first-maxima` 12 ms, `list*->device-matrix` of the m×k result 304 ms.

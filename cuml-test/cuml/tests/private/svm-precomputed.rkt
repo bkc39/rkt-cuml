@@ -40,6 +40,7 @@
          check-linear-identity
          check-shape-laws
          exact-dot?
+         fit-parts
          gram-asymmetric
          gram-noisy
          gram-scaled

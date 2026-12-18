@@ -5,8 +5,8 @@
          (only-in rackunit check-equal? test-case)
          (only-in "private/linear-data.rkt" law-case on-matrix)
          (only-in "private/python-env.rkt" floats->bits test-twin)
-         (only-in "private/svm-multiclass.rkt" law-blobs)
          (only-in "private/svm-multiclass-twin.rkt" check-class-weight-twins multiclass-fixtures)
+         (only-in "private/svm-multiclass.rkt" law-blobs)
          (only-in "private/svm-twin-data.rkt" fixture svc-twin twin-answers))
 
 (define (label-sets)
