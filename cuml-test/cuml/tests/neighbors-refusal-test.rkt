@@ -193,15 +193,15 @@
       (refused (string-append name ": " message)
                (search-call search-with (cons (fitted-for which dt) positional) named)))))
 
-(define mode-rows
+(define (mode-rows dt)
   `(("X: expected #f or a device-matrix of float32 or float64, got 'X" X)
     ("mode: expected 'connectivity or 'distance, got 'weights")
-    ("mode: expected 'connectivity or 'distance, got 'weights" ,(on '((1.0 2.0)) 'float32))
+    ("mode: expected 'connectivity or 'distance, got 'weights" ,(on '((1.0 2.0)) dt))
     ("mode: expected 'connectivity or 'distance, got \"distance\"" #f (#:mode . "distance"))))
 
 (test-gpu "the graph refuses its mode after X's type"
   (define r (nearest-neighbors-fit (on rows 'float32)))
-  (for ([row (in-list mode-rows)])
+  (for ([row (in-list (mode-rows 'float32))])
     (match-define (cons message arguments) row)
     (define-values (named positional) (partition pair? arguments))
     (refused (string-append "nearest-neighbors-kneighbors-graph: " message)
