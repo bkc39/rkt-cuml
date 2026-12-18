@@ -25,7 +25,7 @@
                 (list #rx"^nearest-neighbors-kneighbors-graph: X: row 0: expected a squared norm"
                       (lambda () (nearest-neighbors-kneighbors-graph fitted zero-row))))))
 
-(define buffers-per-round 6)
+(define buffers-per-round 8)
 
 (test-fit-memory "nearest-neighbors"
                  #:rounds 100

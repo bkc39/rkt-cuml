@@ -46,11 +46,13 @@
   (define nn (nearest-neighbors-fit (X) #:n-neighbors 2))
   (check-equal? (device-csr-matrix->list* (nearest-neighbors-kneighbors-graph nn (Q)))
                 '((1.0 1.0 0.0 0.0 0.0 0.0) (0.0 0.0 0.0 1.0 1.0 0.0)))
-  (check-equal? (device-csr-matrix->list* (nearest-neighbors-kneighbors-graph nn (Q) #:mode 'distance))
-                '((0.5 1.1180340051651 0.0 0.0 0.0 0.0) (0.0 0.0 0.0 0.5 1.1180340051651 0.0)))
-  (check-cuml-error 'logic
-                    "nearest-neighbors-kneighbors-graph: mode: expected 'connectivity or 'distance, got 'weights"
-                    (lambda () (nearest-neighbors-kneighbors-graph nn (Q) #:mode 'weights))))
+  (check-equal?
+   (device-csr-matrix->list* (nearest-neighbors-kneighbors-graph nn (Q) #:mode 'distance))
+   '((0.5 1.1180340051651 0.0 0.0 0.0 0.0) (0.0 0.0 0.0 0.5 1.1180340051651 0.0)))
+  (check-cuml-error
+   'logic
+   "nearest-neighbors-kneighbors-graph: mode: expected 'connectivity or 'distance, got 'weights"
+   (lambda () (nearest-neighbors-kneighbors-graph nn (Q) #:mode 'weights))))
 
 (test-gpu "the manual: the estimator"
   (define-values (D* I*) (kneighbors (fit (nearest-neighbors #:n-neighbors 2) (X)) (Q)))

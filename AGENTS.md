@@ -32,7 +32,7 @@ A multi-package repository in typed-racket's style: every package is
 | `cuml-linear-model-lib/` (private) | cuml-linear-model-lib | `cuml/linear-model/private/`: the bodies and their `/who` forms; `glm.rkt`'s `glm-predict`, `flag`, `intercept-flag`, `alpha-value` and `real-value`, shared by the linear models; `elastic-net.rkt`'s `define-cd-result`, each coordinate-descent result struct with its predict; `native.rkt`'s `linear-model-label-jobs` and `current-label-classes-job` (tests count the label jobs by parameterizing it); `mbsgd.rkt`, both MBSGD estimators over one `sgdFit` job; the loader of `libcumlrkt_linear_model.so` |
 | `cuml-svm-lib/` | cuml-svm-lib | `cuml/svm`: `svc-params`, `svc-fit`, `svc-decision-function`, `svc-predict` and the `svc-result` struct (binary; `'precomputed` and multiclass refused) |
 | `cuml-svm-lib/` (private) | cuml-svm-lib | `cuml/svm/private/`: `kernel.rkt` (the kernel and solver settings and their refusals), `svc.rkt` (the bodies and `/who` forms), `native.rkt` (the loader of `libcumlrkt_svm.so`, `svm-label-jobs`, `current-label-classes-job`) |
-| `cuml-neighbors-lib/` | cuml-neighbors-lib | `cuml/neighbors`: `nearest-neighbors-params`, `nearest-neighbors-fit`, `nearest-neighbors-kneighbors` and the `nearest-neighbors-result` struct (exact brute force; the approximate algorithms refused) |
+| `cuml-neighbors-lib/` | cuml-neighbors-lib | `cuml/neighbors`: `nearest-neighbors-params`, `nearest-neighbors-fit`, `nearest-neighbors-kneighbors`, `nearest-neighbors-kneighbors-graph` and the `nearest-neighbors-result` struct (exact brute force; the approximate algorithms refused) |
 | `cuml-neighbors-lib/` (private) | cuml-neighbors-lib | `cuml/neighbors/private/`: `nearest-neighbors.rkt` (the bodies, `/who` forms, `metric-code` and the refusals of §3 of the N0 decisions), `native.rkt` (the loader of `libcumlrkt_neighbors.so`) |
 | `cuml-core-lib/` (labels) | cuml-core-lib | `cuml/core/private/labels.rkt`: the label kinds, codes and class views every classifier shares, over a `label-jobs` struct of the family's `label_classes` and `label_encode` jobs (each family exports them with `CUMLRKT_LABEL_ENTRIES`, `shim/common/include/cumlrkt/label_entries.hpp`, and binds them with `define-label-jobs`, which also defines the family's `current-label-classes-job` parameter); `weight-view/who` (a device-vector or `#f`) and `y-rows/who` (y's length against X's rows); a device y's classes come from `label_classes`: `class-codes/who` runs it on every device y (svc), `fit-labels/who` only for a class-weight hash on at least one row, so a one-row y meets the same class-weight refusals as a host y before the shim's two-row minimum |
 | `cuml-core-lib/` (scalars) | cuml-core-lib | `cuml/core/private/scalars.rkt`: the hyperparameter checkers the families share, each converting to a flonum before it checks: `positive-value/who`, `nonnegative-value/who`, `finite-value/who`, `bounded-count/who` (`#:least`, default 1, to `int32-max`) and `narrowed/who` (a value that overflows float32, or rounds to 0 there when `#:positive`) |
@@ -214,6 +214,12 @@ only.
 A short (atomic) call is for sub-millisecond work only; anything longer is a
 job.
 
+The pin is rkt-raft v0.3 (c2bc450) for cuml-neighbors-lib, cuml-lib,
+cuml-test and cuml-doc; the other packages still declare 0.2, which 0.3
+satisfies. 0.3 adds CSR deposits (`raftrkt::deposit_csr`,
+`deposit->device-csr-matrix`) and cuts a native message to its first
+non-blank line (raft #69).
+
 Synchronise the handle's stream before `raftrkt::deposit`, so only scalar
 writes follow the publish: a fault that surfaces in a later sync raises with
 the outputs already published, held by the record until a collection.
@@ -337,7 +343,19 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
 - *nn-twin.* `python/neighbors_twin.py` (ops `cuml-kneighbors`,
   `sklearn-kneighbors`, `params`): Python cuML bitwise up to ties
   (`algorithm='brute'`) except a Jensen–Shannon NaN, which must be our 0;
-  sklearn within the referee's ε.
+  sklearn within the referee's ε. Ops `cuml-graph` and `sklearn-graph` do
+  the same for the graph: indptr and data bitwise, indices up to ties.
+- *nn-graph.* `kneighbors-graph` is kneighbors' job with `layout` 1
+  (connectivity) or 2 (distance): `graph_of` checks every index in 0..n−1
+  before narrowing it to int32, writes indptr i·k and data as the distances
+  or 1.0f, and `raftrkt::deposit_csr` publishes an m×n CSR of int32 indptr
+  and indices and float32 data, rows in neighbour order, zeros kept (Python
+  cuML's dtypes). `require_index` on the result already bounds m·(k+1) and
+  n·d by 2³¹−1.
+- *nn-struct.* `struct-out nearest-neighbors-result` stays, and kneighbors
+  re-scans the fitted rows: raft 0.3's `with-array-views` hands a native call
+  a writable view of the result's X, so a result's rows can change after fit
+  whether or not the constructor is exported.
 
 For MBSGD (`mbsgd.rkt`; the full rules are `plans/layout.md`'s L5 section):
 
@@ -608,7 +626,8 @@ The repo's own test support, in `cuml-test/cuml/tests/private/`:
 | `neighbors-oracle` | the exact referee: `exact-terms` (each pair's selection value and ε: rationals, integers for integral rows, the transcendental metrics in double from exact sums with a 2⁻⁴⁵ allowance), `check-rows` (R0–R3, and S2 with `#:self`), `check-referee`, `ratio-of`, `worst-ratios` (printed with `NEIGHBORS_RATIOS`), `tie-equal?` | the `neighbors-*` tests |
 | `neighbors-laws` | S, Z, Y, T, P and N, and the digits checks (`check-digits-integer`, `check-digits-self`, `check-digits-self-all`) | the `neighbors-*` law tests |
 | `neighbors-determinism-data` | D: the configurations, run in this process and in fresh ones (`run-program`) | `neighbors-determinism-test` |
-| `neighbors-twin-data` | the twins over `python/neighbors_twin.py`: `twin`, `twin-configs`, `check-cuml-twins` (TC), `check-sklearn-twins` (TS, R1–R3 on sklearn's distances), `neighbors-twin-params` | `neighbors-twin-test`, `neighbors-twin-sklearn-test`, `neighbors-real-digits-twin-test`, `neighbors-real-digits-sklearn-test` |
+| `neighbors-twin-data` | the twins over `python/neighbors_twin.py`: `twin`, `twin-configs`, `check-cuml-twins` (TC), `check-sklearn-twins` (TS, R1–R3 on sklearn's distances; `#:graph` takes sklearn's distance graph and ours), `check-cuml-graph-twins` (G3), `neighbors-twin-params` | `neighbors-twin-test`, `neighbors-twin-sklearn-test`, `neighbors-real-digits-twin-test`, `neighbors-real-digits-sklearn-test`, `neighbors-graph-twin-test` |
+| `neighbors-graph-data` | `graph-parts` (a CSR's indptr, indices and data as host lists), `graph-rows` (a flat list cut into rows of k), `stepped-indptr` (0, k, …, mk) | `neighbors-graph-test`, `neighbors-graph-twin-test`, `nearest-neighbors-estimator-test`, `neighbors-twin-data` |
 | `neighbors-digits` | `digits` (the 1797 digits rows as float64 host lists) and `queries` (every ninth row) | the `neighbors-real-digits-*` tests |
 | `svm-data` | the svc fixtures: `svm-case`, `svm-fit`, `dyadic-blobs n d seed #:sep #:flip`, `fresh-rows`, `kernels`, `kkt-cases` and `weighted-cases` (the law grid), `case-fit`, `svc-result->svm-fit`, `label-encodings` (name, classes, device dtype or `#f`) and `encoded-labels` |
 | `svm-twin-data` | the svc twins over `python/svc_twin.py`: `fixture` (name, rows, labels), `twin-fixtures` (dyadic blobs 300×4 and 2000×10), `breast-cancer` (standardised), `separable-blobs` (sep 8, no flips), `twin-gammas`, `trial` (fixture, dtype, kernel, gamma), `trial-fit`, `check-cuml-twins trials` (T1 bitwise, T2 for `'scale`), `sklearn-trials fixture dtype` (linear, poly and rbf at `'scale`), `check-sklearn-twins trials #:separable?` (S1, S2 and train accuracy; S3: labels equal and the support sets differ only on the margin), `svc-twin-params`; the twin tests split by dtype to stay under the 45 s file timeout |

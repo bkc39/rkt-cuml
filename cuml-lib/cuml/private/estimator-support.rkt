@@ -91,11 +91,14 @@
                        (append positional (list (or y (logic-error "~a: ~a needs y" who owner)))))))]
     [else proc]))
 
-(define (supplying proc supplied)
-  (make-keyword-procedure (lambda (keywords keyword-values . positional)
-                            (keyword-call proc
-                                          positional
-                                          (append supplied (map cons keywords keyword-values))))))
+(define supplying
+  (make-keyword-procedure
+   (lambda (supplied-keywords supplied-values proc)
+     (make-keyword-procedure (lambda (keywords keyword-values . positional)
+                               (keyword-call proc
+                                             positional
+                                             (append (map cons supplied-keywords supplied-values)
+                                                     (map cons keywords keyword-values))))))))
 
 (define (call-fit proc who owner X y hyperparameters settings weighted? sample-weight)
   (define named
@@ -168,22 +171,14 @@
       #:attr kind #f
       #:with generic #'gen:neighbors
       #:with (method ...) #'((define (kneighbors e [X #f] #:n-neighbors [k #f])
-                               (on-model (supplying proc (list (cons '#:n-neighbors k)))
-                                         'kneighbors
-                                         e
-                                         X))))
+                               (on-model (supplying proc #:n-neighbors k) 'kneighbors e X))))
     (pattern [kneighbors-graph proc:expr]
       #:attr kind #f
       #:with generic #'gen:neighbors
-      #:with (method ...) #'((define (kneighbors-graph e
-                                                       [X #f]
-                                                       #:n-neighbors [k #f]
-                                                       #:mode [mode 'connectivity])
-                               (on-model (supplying proc
-                                                    (list (cons '#:mode mode) (cons '#:n-neighbors k)))
-                                         'kneighbors-graph
-                                         e
-                                         X))))
+      #:with
+      (method ...)
+      #'((define (kneighbors-graph e [X #f] #:n-neighbors [k #f] #:mode [mode 'connectivity])
+           (on-model (supplying proc #:mode mode #:n-neighbors k) 'kneighbors-graph e X))))
     (pattern [score proc:expr (~optional (~and weighted #:sample-weight))]
       #:attr kind #f
       #:attr weight (and (attribute weighted) #'w)

@@ -7,7 +7,7 @@
          (only-in cuml/core/private/scalars bounded-count/who flonum-of)
          (only-in racket/match match* match-define struct*)
          (only-in raft current-device-resources device-matrix? dtype shape)
-         (only-in raft/unsafe deposit->list)
+         (only-in raft/unsafe deposit->device-csr-matrix deposit->list)
          (only-in "native.rkt" cuml-neighbors-fit-job cuml-neighbors-kneighbors-job))
 
 (provide metric-code
@@ -139,15 +139,7 @@
                   most
                   k)]))
 
-(define/who (nearest-neighbors-kneighbors who
-                                          result
-                                          [X #f]
-                                          #:n-neighbors [n-neighbors #f]
-                                          #:resources [resources (current-device-resources)])
-  (unless (nearest-neighbors-result? result)
-    (logic-error "~a: result: expected a nearest-neighbors-result, got ~e" who result))
-  (unless (or (not X) (float-matrix? X))
-    (logic-error "~a: X: expected #f or a device-matrix of float32 or float64, got ~e" who X))
+(define (searched who result X n-neighbors mode resources)
   (match-define (struct* nearest-neighbors-result
                          ([X fitted] [n-samples-fit rows]
                                      [n-features-in columns]
@@ -159,15 +151,42 @@
     (if (eq? metric 'minkowski)
         (p-value/who who p)
         0.0))
-  (when X
-    (match-define (list _ given) (shape X))
-    (unless (= given columns)
-      (logic-error "~a: X: expected ~a columns, got ~a" who columns given))
-    (some-rows who X))
+  (define m
+    (cond
+      [(not X) rows]
+      [else
+       (match-define (list _ given) (shape X))
+       (unless (= given columns)
+         (logic-error "~a: X: expected ~a columns, got ~a" who columns given))
+       (define-values (queries _) (some-rows who X))
+       queries]))
   (define k
     (neighbour-count who (bounded-count/who who 'n-neighbors (or n-neighbors default-k)) rows X))
   (define out (deposit-for/who who resources))
-  (cuml-neighbors-kneighbors-job who resources fitted X out k (metric-code metric) searched-p)
+  (cuml-neighbors-kneighbors-job who
+                                 resources
+                                 fitted
+                                 X
+                                 out
+                                 k
+                                 (metric-code metric)
+                                 searched-p
+                                 (graph-layout mode))
+  (values out (list m rows)))
+
+(define (search-arguments who result X)
+  (unless (nearest-neighbors-result? result)
+    (logic-error "~a: result: expected a nearest-neighbors-result, got ~e" who result))
+  (unless (or (not X) (float-matrix? X))
+    (logic-error "~a: X: expected #f or a device-matrix of float32 or float64, got ~e" who X)))
+
+(define/who (nearest-neighbors-kneighbors who
+                                          result
+                                          [X #f]
+                                          #:n-neighbors [n-neighbors #f]
+                                          #:resources [resources (current-device-resources)])
+  (search-arguments who result X)
+  (define-values (out _) (searched who result X n-neighbors 'matrices resources))
   (apply values (deposit->list out)))
 
 (define/who (nearest-neighbors-kneighbors-graph who
@@ -176,4 +195,8 @@
                                                 #:n-neighbors [n-neighbors #f]
                                                 #:mode [mode 'connectivity]
                                                 #:resources [resources (current-device-resources)])
-  (error 'unimplemented))
+  (search-arguments who result X)
+  (unless (memq mode '(connectivity distance))
+    (logic-error "~a: mode: expected 'connectivity or 'distance, got ~e" who mode))
+  (define-values (out extents) (searched who result X n-neighbors mode resources))
+  (deposit->device-csr-matrix out #:shape extents))

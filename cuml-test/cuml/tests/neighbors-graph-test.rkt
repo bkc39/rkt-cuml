@@ -4,10 +4,17 @@
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
                   nearest-neighbors-kneighbors-graph)
-         (only-in racket/list take)
+         (only-in racket/list make-list take)
          (only-in racket/match match-define)
          (only-in rackunit check-equal? check-false check-true)
-         (only-in raft csr-indices csr-indptr device-matrix->list* dtype list*->device-matrix nnz shape)
+         (only-in raft
+                  csr-indices
+                  csr-indptr
+                  device-matrix->list*
+                  dtype
+                  list*->device-matrix
+                  nnz
+                  shape)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" law-case)
          (only-in "private/neighbors-data.rkt" all-metrics grid-rows seeded uniform-rows usable)
@@ -84,7 +91,9 @@
   (match-define (list d₀ _ _ _ d₄ _ ...) data₀)
   (check-equal? (list i₀ d₀ i₄ d₄) '(4 0.0 0 0.0))
   (define-values (_p _i data₁)
-    (graph-parts (nearest-neighbors-kneighbors-graph doubled (on (list x₀ x₁ x₂)) #:n-neighbors 2
+    (graph-parts (nearest-neighbors-kneighbors-graph doubled
+                                                     (on (list x₀ x₁ x₂))
+                                                     #:n-neighbors 2
                                                      #:mode 'distance)))
   (match-define (list e₀ _ e₁ _ e₂ _) data₁)
   (check-equal? (list e₀ e₁ e₂) '(0.0 0.0 0.0)))

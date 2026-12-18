@@ -160,12 +160,13 @@
     ("X: expected 3 columns, got 2" #f ,(on '((1.0 2.0)) dt))
     ("X: expected 3 columns, got 2" #f ,(device-matrix 0 2 #:dtype dt))
     ("X: expected at least 1 row, got 0" #f ,(device-matrix 0 3 #:dtype dt))
-    ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
-     #f
-     ,(on rows dt)
-     (#:n-neighbors . 0))
+    ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" #f
+                                                                          ,(on rows dt)
+                                                                          (#:n-neighbors . 0))
     ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" #f (#:n-neighbors . 0))
-    ("n-neighbors: expected at most 12 (the fitted rows), got 13" #f ,(on rows dt) (#:n-neighbors . 13))
+    ("n-neighbors: expected at most 12 (the fitted rows), got 13" #f
+                                                                  ,(on rows dt)
+                                                                  (#:n-neighbors . 13))
     ("n-neighbors: expected at most 11 (the fitted rows less one, without X), got 12"
      #f
      (#:n-neighbors . 12))
@@ -206,7 +207,9 @@
     (refused (string-append "nearest-neighbors-kneighbors-graph: " message)
              (search-call nearest-neighbors-kneighbors-graph
                           (cons r positional)
-                          (if (null? named) '((#:mode . weights)) named)))))
+                          (if (null? named)
+                              '((#:mode . weights))
+                              named)))))
 
 (test-gpu "a one-row fit has no self-mode neighbours"
   (define r (nearest-neighbors-fit (on '((1.0 2.0 3.0)) 'float32)))

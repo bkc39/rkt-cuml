@@ -3501,3 +3501,58 @@ copy, so kneighbors never refuses a result fit accepted):
   replaces a Jensen–Shannon NaN distance with 0 after the search (`zero_nan`) and keeps cuVS's
   index order. The exact J there is within ε of 0, so R0 and R1 hold as written. TC compares D
   bitwise except where Python's D is NaN under jensenshannon; there ours must be exactly 0.
+
+## Decisions recorded in leg N1 (#119): neighbour graphs and approximate search
+
+Upstream is libcuml 26.8.0 with cuVS 26.8.1, Python cuML 26.08.00, sklearn 1.8.0 and rkt-raft
+v0.3 (c2bc450), probed on the 3090 Ti. N1-a..N1-p were ruled as recommended. The leg is split
+(N1-p): N1a is raft 0.3 and `kneighbors-graph` over brute force; N1b, stacked on it, adds the
+ivfflat, ivfpq and rbc indexes, the native model and the `'auto` rule. This section records N1a.
+
+### 0. Probe results (N1a)
+
+**Q4. The graph in Python and sklearn.**
+
+- Python's `kneighbors_graph` returns a CSR of shape (m, n_samples_fit): indptr is
+  `arange(0, m·k+1, k)`, indices are I raveled in neighbour order (`has_sorted_indices`
+  false), and data is D raveled, or ones. Data are float32, indices and indptr int32 (cupy
+  downcasts; numpy input gives the same dtypes).
+- Self mode (X = None) goes through `kneighbors()`: self is excluded and each row holds k
+  entries.
+- sklearn has the same layout with float64 data and int32 indices.
+- raft 0.3's CSR takes int32 or int64 indptr and indices and float32 or float64 data; it needs
+  neither sorted nor unique indices, and it keeps explicit zeros.
+
+**Q5. raft 0.3 against the 0.2 pin (36b118d, an ancestor of v0.3).** The ABI stays 1 and every
+change is additive. The one change in behaviour is raft #69: a native message is cut to its
+first non-blank line. The python-twins environment is unchanged. cuml-lib is not on the
+catalog, so `#:version "0.3"` has no catalog consequence.
+
+### 1. Decisions (N1a)
+
+| id | question | decision |
+|---|---|---|
+| N1-b | `struct-out` | Kept, with kneighbors' O(n·d) re-scan of the fitted rows. raft 0.3's `raft/unsafe` `with-array-views` binds an `rr_view` whose `void* data` is the array's device memory (`shim/include/raftrkt/array.h`, `rr_view`; `raft/unsafe.rkt`), so any native call can rewrite a result's X in place through `nearest-neighbors-result-X`, constructor or not. |
+| N1-l | Graph layout | A `device-csr-matrix` of int32 indptr and indices and float32 data, rows in neighbour order, explicit zeros kept, nnz = m·k: Python's dtypes, bitwise. N0-i already bounds m·(k+1) and n·d by 2³¹−1. |
+| N1-m | Entry point | `nearest-neighbors-kneighbors-graph`, and `kneighbors-graph` in `gen:neighbors` (optional). The kneighbors job gains an int32 `layout` (0 matrices, 1 connectivity, 2 distance; `graph-layout` in Racket); the graph layouts deposit through `raftrkt::deposit_csr` after `graph_of` range-checks the int64 indices and narrows them. |
+| N1-n | raft 0.3 scope | The flake pin moves to c2bc450; cuml-neighbors-lib, cuml-lib, cuml-test and cuml-doc declare `("raft" #:version "0.3")`. #138's deletions stay in #138. |
+
+### 2. Refusals (graph)
+
+The graph refuses what kneighbors refuses, in the same order and under its own name, with
+`mode: expected 'connectivity or 'distance, got ~e` after X's type. The shim refuses a layout
+outside 0..2 before anything else.
+
+### 3. Laws (N1a)
+
+- **G1.** The graph equals kneighbors on the same result, X and k: indptr (0, k, …, mk), data
+  bitwise D or 1.0, indices bitwise on uniform rows and up to ties on a grid; every metric, with
+  and without X, both modes (`neighbors-graph-test`).
+- **G2.** Shape (m, n) or (n, n), nnz m·k, float32/int32/int32, no self entry, a stored 0.0.
+- **G3.** Python cuML's `kneighbors_graph(algorithm='brute')`: shape, dtypes, indptr and data
+  bitwise, indices up to ties (Jensen–Shannon NaN as nn-twin); sklearn's distance graph
+  referees ours by R0–R3 (`neighbors-graph-twin-test`, on the d = 3 seed-1 referee cases).
+- **G4.** Every kneighbors refusal under the graph's name, and the mode rows
+  (`neighbors-refusal-test`).
+- **G5.** A graph call and a refused graph in the memory rounds (`neighbors-memory-test`).
+- **G6.** `(kneighbors-graph e X)` equals the procedure (`nearest-neighbors-estimator-test`).

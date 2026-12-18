@@ -3,10 +3,12 @@
 (require (only-in cuml/neighbors
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
+                  nearest-neighbors-kneighbors-graph
                   nearest-neighbors-result-effective-metric
                   nearest-neighbors-result-effective-p)
          (only-in cuml/neighbors/private/native libcuml-version)
          (only-in json json-null)
+         (only-in racket/list take)
          (only-in racket/match match-define)
          (only-in racket/math nan?)
          racket/runtime-path
@@ -14,7 +16,14 @@
          (only-in racket/string string-replace)
          (only-in rackunit check-equal? check-true test-case)
          (only-in raft csr-indices csr-indptr device-matrix->list* dtype list*->device-matrix shape)
-         (only-in "neighbors-data.rkt" all-metrics case-rows ncase-n ncase-name)
+         (only-in "neighbors-data.rkt"
+                  all-metrics
+                  case-rows
+                  ncase-d
+                  ncase-n
+                  ncase-name
+                  ncase-seed
+                  referee-cases)
          (only-in "neighbors-graph-data.rkt" graph-parts graph-rows)
          (only-in "neighbors-oracle.rkt" check-rows exact-terms tie-equal?)
          (only-in "python-env.rkt"
@@ -28,6 +37,7 @@
 (provide (struct-out twin)
          check-cuml-graph-twins
          check-cuml-twins
+         graph-twins
          check-sklearn-twins
          neighbors-twin-params
          sklearn-metrics
@@ -151,6 +161,25 @@
       (define-values (_r D I) ((if graph? graph-search ours) t))
       (check-rows metric terms D I k #:self self #:name "TS"))))
 
+(define self-dropping-metrics '(cosine correlation inner-product))
+
+(define (graph-twins query?)
+  (for*/list ([c (in-list (referee-cases))]
+              #:when (and (= (ncase-seed c) 1) (= (ncase-d c) 3))
+              [config (in-list (twin-configs))]
+              #:unless (and (not query?) (memq (car config) self-dropping-metrics)))
+    (match-define (cons metric p) config)
+    (define-values (X Q) (case-rows c metric))
+    (twin (format "~a p ~a ~a ~a" metric p (ncase-name c) (if query? "query" "self"))
+          (if query?
+              X
+              (take X 120))
+          (and query? Q)
+          metric
+          p
+          7
+          'float32)))
+
 (define (check-cuml-graph-twins cases)
   (define twins (map car cases))
   (for ([t (in-list twins)]
@@ -164,11 +193,13 @@
         (clamped (twin-metric t) (list (bits->floats 'float32 (hash-ref theirs 'data_bits)))))
       (define-values (_r D _I) (ours t))
       (check-equal? (shape G) (hash-ref theirs 'shape))
-      (check-equal? (map symbol->string (list (dtype G) (dtype (csr-indices G)) (dtype (csr-indptr G))))
+      (check-equal? (map symbol->string
+                         (list (dtype G) (dtype (csr-indices G)) (dtype (csr-indptr G))))
                     (hash-ref theirs 'dtypes))
       (check-equal? indptr (hash-ref theirs 'indptr))
       (check-equal? (floats->bits 'float32 data) (floats->bits 'float32 data*))
-      (check-true (tie-equal? D (graph-rows k indices) D (graph-rows k (hash-ref theirs 'indices)))))))
+      (check-true
+       (tie-equal? D (graph-rows k indices) D (graph-rows k (hash-ref theirs 'indices)))))))
 
 (define (neighbors-twin-params #:unbound unbound)
   (twin-default-params script
