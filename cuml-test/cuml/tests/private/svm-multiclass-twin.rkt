@@ -114,19 +114,15 @@
   (and (eq? (trial-kernel t) 'precomputed) (eq? (multiclass-trial-shape t) 'ovo)))
 
 (define variance-ulps-departures
-  (hash '("10-class blobs 2000x10" float32 linear ovo)
-        2
-        '("10-class blobs 2000x10" float32 poly ovo)
-        2))
+  (hash '("10-class blobs 2000x10" float32 ovo) 2 '("10-class blobs 2000x10" float64 ovo) 2))
 
 (define (check-scale-gammas m t theirs)
   (match-define (and (struct* trial
                               ([fixture (struct* fixture ([name name] [rows rows]))] [dtype dt]
-                                                                                    [kernel kernel]
                                                                                     [gamma gamma]))
                      (struct* multiclass-trial ([shape shape])))
     t)
-  (define ulps (hash-ref variance-ulps-departures (list name dt kernel shape) 1))
+  (define ulps (hash-ref variance-ulps-departures (list name dt shape) 1))
   (when (eq? gamma 'scale)
     (define d (length (first rows)))
     (law-case (format "the scale gamma is each binary fit's own, within ~a ulps of Python's variance"

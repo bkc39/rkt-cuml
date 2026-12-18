@@ -46,27 +46,9 @@
                   svc-multiclass-result-estimators
                   svc-multiclass-result?)
          (only-in "native.rkt" cuml-svm-svc-fit-job svm-label-jobs)
-         (only-in "svc-result.rkt"
-                  struct:svc-result
-                  svc-result
-                  svc-result-cache-size
-                  svc-result-classes
-                  svc-result-coef0
-                  svc-result-degree
-                  svc-result-dual-coef
-                  svc-result-gamma
-                  svc-result-intercept
-                  svc-result-kernel
-                  svc-result-label-kind
-                  svc-result-n-features-in
-                  svc-result-n-iter
-                  svc-result-n-support
-                  svc-result-support
-                  svc-result-support-vectors
-                  svc-result?))
+         (only-in "svc-result.rkt" svc-result svc-result?))
 
-(provide (struct-out svc-result)
-         svc-decision-function
+(provide svc-decision-function
          svc-decision-function/who
          svc-fit
          svc-fit/who
