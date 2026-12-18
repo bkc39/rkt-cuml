@@ -22,7 +22,7 @@
                  "datasets"
                  "math-lib"
                  "pict-lib"
-                 ("raft" #:version "0.2")
+                 ("raft" #:version "0.3")
                  "rackunit-lib"
                  "sandbox-lib"
                  "threading-lib"))

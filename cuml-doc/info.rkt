@@ -14,7 +14,7 @@
                "cuml-svm-lib"
                ("datasets-core" #:version "0.2")
                "datasets"
-               ("raft" #:version "0.2")
+               ("raft" #:version "0.3")
                "pict-doc"
                "pict-lib"
                "plot-doc"
