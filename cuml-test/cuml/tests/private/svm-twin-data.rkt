@@ -24,9 +24,16 @@
                   twin-default-params
                   twin-results)
          (only-in "real-logistic-data.rkt" labelled-case labelled-set)
-         (only-in "svm-data.rkt" dyadic-blobs result->svm-fit svm-fit svm-fit-gamma))
+         (only-in "svm-data.rkt"
+                  dyadic-blobs
+                  gram-rows
+                  gram-source
+                  result->svm-fit
+                  svm-fit
+                  svm-fit-gamma))
 
 (provide (struct-out fixture)
+         (struct-out gram-fixture)
          (struct-out trial)
          (struct-out twin)
          breast-cancer
@@ -36,8 +43,10 @@
          differs-only-on?
          fitted-trials
          one-rounding?
+         precomputed-trials
          resolved
          separable-blobs
+         sklearn-bound
          sklearn-trials
          svc-twin
          trial-fit
@@ -64,6 +73,26 @@
 (struct fixture (name rows labels))
 
 (struct trial (fixture dtype kernel gamma))
+
+(struct gram-fixture fixture (kernel))
+
+(define gram-gamma 0.25)
+
+(define (gram-of fx kernel)
+  (match-define (struct* fixture ([name name] [rows rows] [labels labels])) fx)
+  (define source (gram-source rows kernel gram-gamma 3 0))
+  (gram-fixture (format "~a ~a gram" name kernel) (gram-rows source rows) labels kernel))
+
+(define (precomputed-trials fx dt)
+  (for/list ([kernel (in-list '(linear rbf))])
+    (trial (gram-of fx kernel) dt 'precomputed gram-gamma)))
+
+(define (sklearn-bound family t)
+  (match-define (struct* trial ([fixture fx] [kernel kernel])) t)
+  (hash-ref (twin-sklearn-bounds family)
+            (if (gram-fixture? fx)
+                (gram-fixture-kernel fx)
+                kernel)))
 
 (define (blobs n d seed #:sep [sep 3/2] #:flip [flip 1/20])
   (define-values (rows labels) (dyadic-blobs n d seed #:sep sep #:flip flip))
@@ -141,15 +170,17 @@
 (define (as-given t _r)
   (trial-gamma t))
 
-(define (resolved _t r)
-  (svm-fit-gamma (result->svm-fit r)))
+(define (resolved t r)
+  (or (svm-fit-gamma (result->svm-fit r)) (trial-gamma t)))
 
 (define (result->hash family r rows dt)
   (match-define (struct* svm-fit ([sv sv] [support support] [dual dual] [b b] [n-iter n-iter]))
     (result->svm-fit r))
   (hash-union (hasheq 'support support
                       'n_iter n-iter
-                      'support_vectors_bits (matrix->bits dt sv)
+                      'support_vectors_bits (if sv
+                                                (matrix->bits dt sv)
+                                                '())
                       'dual_coef_bits (floats->bits dt dual)
                       'intercept_bits (floats->bits dt (list b)))
               ((twin-outputs family) r (on-matrix rows dt) dt)
@@ -241,9 +272,7 @@
                                          ours
                                          their-decisions)))]
         [else
-         (check-law-case "S1"
-                         (worst ours their-decisions)
-                         (hash-ref (twin-sklearn-bounds svc-twin) kernel))
+         (check-law-case "S1" (worst ours their-decisions) (sklearn-bound svc-twin t))
          (law-case "S2"
            (for ([l (in-list labels)]
                  [l-sk (in-list their-labels)]

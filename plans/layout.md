@@ -3387,3 +3387,148 @@ After the fit (backstops):
 2. X's dtype must be the fit's (V0-l).
 3. The column count.
 4. The shim's apply checks P1/P2 and the predict bounds (V0, unchanged).
+
+## Decisions recorded in leg V2 (#170): precomputed kernels
+
+Probed on the 3090 Ti against libcuml 26.8.0, Python cuML 26.08.00 and sklearn 1.8.0, base a94cc7a. V2-a..V2-i were ruled as recommended on #170. Upstream supports precomputed kernels natively: kernel code 4 takes the V0/V1 path, with no custom Gram matrix and no linear-kernel trick.
+
+### The probes the decisions rest on
+
+**Q1. Upstream support (source references).**
+- **C++:** `ML::matrix::KernelType` is `{LINEAR, POLYNOMIAL, RBF, TANH, PRECOMPUTED}` (`include/cuml/matrix/kernel_params.hpp`).
+- **Fit:** `svcFitX` and `svrFitX` (`svc_impl.cuh:160-169`, `svr_impl.cuh:58-67`) skip the cuVS kernel when the kernel is PRECOMPUTED. They build `SmoSolver(..., is_precomputed)`.
+  - `KernelCache` reads tiles straight from X, which must be the n×n matrix (`kernelcache.cuh:560-566`, `702-724`).
+  - The square tile is K[ws, ws]. The batch tile is K[i, ws_j], where row i is the f-index.
+  - `Results::CollectSupportVectorMatrix` stores no support vectors (`results.cuh:149-152`). The result has `support_matrix.data = nullptr`, `nnz = -1` and `n_cols = n`.
+- **Predict:** `svcPredictX` (`svc_impl.cuh:237-310`) skips the `n_cols` assert. It gathers K[test, support_idx[j]] from the m×n rows, then runs the same gemv.
+- **Python:** `svm_base.pyx:332` maps `'precomputed'` to PRECOMPUTED, and `:103-107` gives `support_vectors_` shape (0, 0). `svc.py:378`/`svr.py:156` refuse a non-square matrix ("Precomputed kernel matrix must be square, got shape (50, 40)"). Predict checks `n_features_in_` (= n): "X has 40 features, but SVC is expecting 50".
+- **sklearn:** the same contract. `support_vectors_` is (0, 0), and the messages are "Precomputed matrix must be a square matrix…" and "X has 50 features, but SVC is expecting 80".
+
+**Q2. Fit semantics.** Upstream stores no support vectors. Predict needs **all n columns**: it indexes them by `support_idx`, as sklearn does. We match that m×n contract.
+
+**Q3. γ, degree, coef0.**
+- Python ignores them in the fit, but computes `'scale'` on the kernel matrix (`_gamma` = 1/(n·Var K)). A constant matrix raises ZeroDivisionError.
+- Python accepts γ −1, degree −2, degree 2.5 and coef0 NaN with precomputed. sklearn refuses all four (parameter validation is independent of the kernel) and accepts the constant matrix (`_gamma` 0.0).
+
+**Q4. Ownership.** Probe p1: svc and svr × 2 dtypes × (200, 3000) rows of dyadic X·Xᵀ.
+- After the fit: `support_matrix.data` is null, `nnz` −1, `n_cols` n, and `support_idx` is set. svr has `n_classes` 0 and null labels.
+- A struct rebuilt from copies of `dual` and `support_idx`, with data null and the original already freed, predicts **bit-identically to cuML's own in 8/8**. It still does with `n_cols = 0` (8/8): predict never reads `n_cols` for kernel 4.
+- Python cuML equals the raw fit bitwise in 8/8: dual, support, b, n_iter and decisions.
+
+**Q5. Edge cases.** Probe p3: 300×4, a subprocess per case, 240 s timeout.
+
+| case | upstream |
+|---|---|
+| NaN off the diagonal | silent: same n_s and b, non-finite predictions (svc). Python and sklearn refuse ("Input X contains NaN") |
+| NaN on the diagonal; ±inf | silent: another fit, non-finite predictions |
+| one entry asymmetric (+1) | fits silently |
+| strongly asymmetric (K + ½·N(0,1)) | f32 svc and svr: **no return in 240 s**. f64 svc: silent fit (53,726 it). f64 svr: **abort** (status 134, U1's "Working set has already been initialized!"). In-process f32 svc also hit U1 |
+| −X·Xᵀ (negative definite); a random symmetric indefinite matrix | fits (n_s 244 / 180, finite). One stationary point, as sigmoid is (V0-m) |
+| K·1e36 (f32) or K·1e306 (f64) | no return in 240 s |
+| **K·1e30** (passes the overflow bound) | **no return in 240 s, both dtypes**: tol is absolute, and f ~1e31 cannot resolve 1e-3 |
+| constant matrix, zero matrix | fit: svc n_s 284, b 1.0; svr n_s 276 |
+| cache 100 MiB and 4096 MiB | bitwise the 1024 MiB fit |
+| cache 1 MiB | another path (it 467 against 446): U8 holds |
+
+- **Symmetry check cost (p6).** An unfused CuPy `K != K.T` takes 64 ms at n = 10⁴ and 92 ms at n = 3·10⁴; max\|K\| takes 11 ms and 46 ms. A precomputed fit at n = 10⁴ takes 1.6 s, so an O(n²) check is negligible.
+- **GEMM Grams are symmetric.** Every Gram in p2 was bitwise symmetric (40/40), including CuPy GEMM X·Xᵀ of non-dyadic data at 300 and 2000 rows.
+- **Predict index overflow (p5, U14).** With a 64-row training matrix and predict rows m = 4·10⁷ (m·64 > 2³¹ − 1), raw `svcPredict` dies with cudaErrorIllegalAddress. The control at m = 10⁶ is correct. The fit tile (`kernelcache.cuh:723`) uses the same int index (`src_row + src_col·n_rows`), so n ≥ 46341 overflows it too; that is from reading the source, not run.
+
+**Q5, which V0/V1 refusals still apply:**
+
+| V0/V1 refusal | with `'precomputed` |
+|---|---|
+| C, tol, coef0 and numeric γ narrowed to T; degree | applies (V2-b) |
+| `require_index`, rows, columns | applies; n·n ≤ 2³¹−1 also keeps U14 out of the fit |
+| codes, two classes, empty class, weights, C·w overflow | applies |
+| X finite | applies (U16) |
+| row squared norms; `'scale` zero variance and γ narrowing; the kernel bound | **replaced** by the symmetry check and the matrix bound (V2-c, V2-e); γ is not resolved |
+| `require_cache(cache, n)` | applies: `KernelCache` is still built (`kernelcache.cuh:385-398`) |
+| svr: y finite, y bound, ε | applies |
+| **Z, the no-support predicate** | **holds exactly: 108/108** (p4: 2 dtypes × 6 seeds × ±4 ulps at ε = (range − tol)/2). f's initialisation and the first gap never read K |
+| the no-SV backstop; U1 rewrite | applies |
+| predict: cache P1, tile P2 (`require_predict_tile`) | applies: the tile is n_batch × n_s, and thrust's `n_elems` is int |
+| predict: row norms and kernel bound | **replaced** by the kernel-rows bound |
+
+**Q6. Laws (p2: 160 fits; p4; p7).**
+
+Precomputed fit compared with the native kernel at the same γ (2 seeds × {300×4, 2000×10} × svc/svr):
+
+| Gram | f32 bitwise | f64 bitwise | max \|Δpred\| |
+|---|---|---|---|
+| linear, dyadic X, host Gram (exact) | **8/8** | **8/8** | 0 |
+| linear, dyadic X, CuPy GEMM | **8/8** | **8/8** | 0 |
+| linear, N(0,1) X, GEMM | 6/8 | 6/8 | 1.1e-3 / 5.7e-14 |
+| poly (γ ¼, degree 2, coef0 1), host | 3/8 | 0/8 | 0.010 / 0.011 |
+| rbf (γ ⅛), host | 8/8 (dyadic) | 0/8 | 6e-4 / 1.1e-3 |
+| sigmoid | 0/8 | 0/8 | 1.1 / 2.7 (not PSD, V0-m) |
+
+- The supports differ in 4/8 poly cases, so for poly and rbf **duals are not comparable; decisions are**.
+- **KKT on precomputed Grams (p7).** 288 fits: 4 Gram kinds × {120×3, 300×4} × 3 seeds × C ∈ {0.1, 1, 10} × svc/svr(ε 0.1) × 2 dtypes, checked against the matrix as given.
+
+  | dtype | max gap/tol | max violation/tol |
+  |---|---|---|
+  | f32 | 1.011 | 0.684 |
+  | f64 | 0.9993 | 0.738 |
+
+  This is V0/V1's envelope.
+- **sklearn `kernel='precomputed'`** on the same matrix in f64 (p4), max \|Δpred\| on the training rows:
+
+  | fixture | svc linear | svc rbf | svr linear | svr rbf |
+  |---|---|---|---|---|
+  | 300×4 | 3.6e-3 | 1.6e-3 | 5.7e-4 | 8.3e-4 |
+  | 2000×10 | 8.0e-3 | 9.3e-4 | 2.4e-3 | 9.1e-4 |
+
+  Support sets differ by ≤ 4 rows, and svc labels agree 16/16.
+
+### The refusals
+
+`exn:fail:cuml`, prefixed `svc-fit: ` or `svr-fit: `, in this order.
+
+Racket, before any native call (V0/V1's steps, with one insertion):
+1–4. Unchanged. `'precomputed` passes step 3; degree, γ and coef0 are still checked there (V2-b).
+5. `X: expected at least 1 row, got 0`, then, for `'precomputed` only, **`X: expected a square kernel matrix, got ~ax~a`**, then `y-rows/who`.
+6. svc: two classes.
+
+Shim, before `svcFit`/`svrFit` allocates (`require_gram_bounds` for kernel 4):
+
+7. Narrowing (V0, unchanged); `require_index("X", n, d)`; rows and columns; **the same square message** (memory backstop: upstream reads n columns).
+8. svc codes and empty class, or svr ε and y finite; then the weight steps (V0/V1, unchanged).
+9. `require_finite("X")` (V0's message, U16).
+10. **`X: element (i, j) is a but element (j, i) is b; a kernel matrix must be symmetric`**: the first i < j in row-major order (`first_asymmetric`; values compared with `!=`, so −0 equals 0) (V2-c, U17).
+11. svr: V1's y bound (unchanged).
+12. **`X: the kernel matrix can overflow T (bound B); rescale X or lower #:C`**, when B = max\|Kᵢⱼ\| · W > `most_kernel_value<T>`. W is V0's weight term: n·fl_T(C), or `penalty_total`. No γ is resolved, so a constant matrix is accepted (V2-e).
+13. `require_cache(cache, n)` (unchanged).
+14. svr: the exact no-support predicate Z (unchanged).
+15. After the fit, the backstops: no support vectors; the U1 rewrite (unchanged).
+
+Predict (`svc-predict`, `svc-decision-function`, `svr-predict`):
+1. The result type.
+2. X's dtype is the fit's (read from `dual-coef`).
+3. `X: expected ~a columns, got ~a` against `n-features-in`: V0's message, now for every kernel.
+
+Shim, kernel 4:
+- **Views:**
+  - `support-vectors: expected none for kernel 4`, when it is given;
+  - for kernels 0-3, `support: expected none for kernel 0..3`;
+  - `support` is int32 of `dual-coef`'s length n_s ≥ 1.
+- P1 (cache), then `require_index("X", m, n)` (U14), then P2 (tile).
+- `require_finite("X")`.
+- **`support: element k: expected an index below n, got v`** (`first_outside`; U15).
+- **`X: the kernel rows can overflow T (bound B); rescale X`**, when max\|K_test\|·Σ\|dualⱼ\| > `most_kernel_value<T>`.
+
+### The decisions
+
+| id | question | recommendation | alternative |
+|---|---|---|---|
+| V2-a | Predict needs n, which no field holds when `support-vectors` is #f | Add a last field **`n-features-in`** to `svc-result` and `svr-result` (Python's and sklearn's `n_features_in_`). It is set for every kernel, and `checked-columns/who` reads it, with the same message. This breaks V0's struct arity; V0 is on master, and the repo has no release tags | `shape-fit` (n, d) as Python's `shape_fit_`; or a field set only for `'precomputed` |
+| V2-b | degree, γ, coef0 with `'precomputed` | Validate as given (V0-i; sklearn does), never resolve or use. `gamma` is `#f`; degree and coef0 are stored as given. A constant matrix is accepted | Python's: compute `'scale` on the matrix and record it. It refuses a constant matrix (ZeroDivisionError) and records a meaningless γ |
+| V2-c | A non-symmetric matrix | **Refuse it exactly** (step 10, O(n²), about 0.1 s at n = 3·10⁴ against a 1.6 s fit at 10⁴). Upstream stalls or aborts on a strong asymmetry (U17); GEMM Grams were bitwise symmetric in 40/40 | Document it as Python and sklearn do (and then keep the column copy), or refuse beyond a tolerance |
+| V2-d | Column-major copy of the n×n matrix | **None**: by V2-c, the row-major matrix is its own column-major reading, which saves n²·sizeof(T) (8.6 GB at n = 46340 f32). H3 pins that upstream does not write it | Copy as for X (twice the memory), which keeps the fit independent of V2-c |
+| V2-e | The overflow bound | Fit: max\|Kᵢⱼ\|·ΣCᵢ ≤ `most_kernel_value<T>`. Predict: max\|K_test\|·Σ\|dual\| ≤ the same. This is the linear bound, with \|⟨x, x′⟩\| replaced by max\|K\| | Finite only (K·1e36 then spins) |
+| V2-f | Deposit layout for kernel 4 | Three regions (support, dual, intercept), and `support-vectors` `#f` in Racket | A zero-row n_s×0 region as Python's (0, 0); V0-c avoided zero-extent regions |
+| V2-g | The predict entry | One `cuml_svm_apply` with a `support` view (V1-b's single entry); kernel 4 refuses support-vectors, kernels 0-3 refuse support | A separate `cuml_svm_apply_precomputed(_job)` |
+| V2-h | A matrix whose scale defeats the absolute tol (K·1e30 spins) | Document it, and file a follow-up for a convergence predicate (u_T·max\|K\|·ΣC vs tol), which would also cover V0's X scale | Refuse now with a heuristic bound (not exact, so not a law) |
+| V2-i | #170's law, "the same duals and intercept within tol" | Strengthen it to **bitwise** on matrices exact in the dtype (G1/G2, 16/16), and state the poly and rbf comparison on decisions (N), since their supports differ (4/8) | Duals within tol: false for poly and rbf, vacuous for exact linear |
+
+Non-PSD matrices are documented only (as V0-m for sigmoid); checking for them needs an eigendecomposition.

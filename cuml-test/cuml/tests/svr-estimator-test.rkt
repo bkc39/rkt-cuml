@@ -9,7 +9,8 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" on-vector)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" alternating-weights dyadic-regression result->svm-fit))
+         (only-in "private/svm-data.rkt" alternating-weights dyadic-regression result->svm-fit)
+         (only-in "private/svm-precomputed.rkt" linear-gram))
 
 (test-case "parameters round-trip and print"
   (define e (svr #:C 2.5 #:kernel 'poly #:degree 2 #:gamma 'auto #:epsilon 0.25))
@@ -42,3 +43,13 @@
       (check-equal? (result->svm-fit
                      (svr-model (fit (svr) X y #:sample-weight (on-vector (make-list 120 1.0) dt))))
                     (result->svm-fit (svr-model (fit (svr) X y)))))))
+
+(test-gpu "E: a precomputed estimator predicts and scores on kernel rows"
+  (for ([dt (in-list dtypes)])
+    (test-case (format "~a" dt)
+      (define G (on-matrix (linear-gram rows) dt))
+      (define y (on-vector targets dt))
+      (define e (fit (svr #:kernel 'precomputed) G y))
+      (define r (svr-fit G y #:kernel 'precomputed))
+      (check-equal? (device-vector->list (predict e G)) (device-vector->list (svr-predict r G)))
+      (check-equal? (score e G y) (r2-score y (svr-predict r G))))))

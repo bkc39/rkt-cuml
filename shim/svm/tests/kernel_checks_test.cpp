@@ -32,6 +32,47 @@ double above(double v) {
   return std::nextafter(v, inf);
 }
 
+template <typename T>
+bool gram_accepted(double magnitude, double weight) {
+  try {
+    require_gram<T>("kernel matrix", magnitude, weight, "rescale X");
+    return true;
+  } catch (const logic_error&) {
+    return false;
+  }
+}
+
+template <typename T>
+void expect_gram_bound() {
+  const double most = most_kernel_value<T>;
+  constexpr double weight = 0x1p10;
+  EXPECT_TRUE(gram_accepted<T>(most / weight, weight));
+  EXPECT_FALSE(gram_accepted<T>(above(most / weight), weight));
+  EXPECT_FALSE(gram_accepted<T>(most, above(1.0)));
+  EXPECT_TRUE(gram_accepted<T>(0.0, 1.0));
+  EXPECT_FALSE(gram_accepted<T>(inf, 1.0));
+  EXPECT_FALSE(gram_accepted<T>(std::nan(""), 1.0));
+}
+
+TEST(kernel_checks, the_gram_bound_is_the_largest_entry_times_the_weight) {
+  expect_gram_bound<float>();
+  expect_gram_bound<double>();
+}
+
+constexpr double above_float_kernel_bound = 4e38;
+
+TEST(kernel_checks, the_gram_refusal_names_its_bound_and_remedy) {
+  try {
+    require_gram<float>("kernel rows", above_float_kernel_bound, 1.0,
+                        "rescale X");
+    FAIL() << "accepted";
+  } catch (const logic_error& e) {
+    EXPECT_EQ(std::string(e.what()),
+              "X: the kernel rows can overflow float32 (bound 4e+38); "
+              "rescale X");
+  }
+}
+
 TEST(kernel_checks, the_limits_are_pinned) {
   EXPECT_EQ(most_kernel_exponent<float>, 0x1p20);
   EXPECT_EQ(most_kernel_exponent<double>, 0x1p49);
@@ -67,6 +108,64 @@ TEST(kernel_checks, poly_bounds_the_power_times_the_weight) {
   EXPECT_TRUE(accepted<double>(steep, 20.0, 300.0));
   const kernel_shape flat{CUML_SVM_KERNEL_POLY, 0, 1.0, 1e300};
   EXPECT_TRUE(accepted<double>(flat, 1e300, 1.0));
+}
+
+TEST(kernel_checks, the_decision_bound_is_the_weight_for_bounded_kernels) {
+  for (const int32_t kernel : {CUML_SVM_KERNEL_RBF, CUML_SVM_KERNEL_SIGMOID}) {
+    EXPECT_EQ(decision_bound<float>({kernel, 3, 0.5, 1.0}, 0x1p21, 5.0), 5.0);
+  }
+  EXPECT_EQ(
+      decision_bound<float>({CUML_SVM_KERNEL_LINEAR, 3, 1.0, 0.0}, 3.0, 5.0),
+      15.0);
+  EXPECT_EQ(
+      decision_bound<float>({CUML_SVM_KERNEL_POLY, 2, 1.0, 1.0}, 3.0, 5.0),
+      80.0);
+}
+
+template <typename T>
+bool intercept_accepted(double b, double bound) {
+  try {
+    require_intercept<T>(b, bound);
+    return true;
+  } catch (const logic_error&) {
+    return false;
+  }
+}
+
+template <typename T>
+void expect_intercept_bound() {
+  const double most = most_kernel_value<T>;
+  EXPECT_TRUE(intercept_accepted<T>(most / 2, most / 2));
+  EXPECT_TRUE(intercept_accepted<T>(-most, 0.0));
+  EXPECT_FALSE(intercept_accepted<T>((most / 2) + (most * 0x1p-40), most / 2));
+  EXPECT_FALSE(intercept_accepted<T>(-most, most * 0x1p-40));
+}
+
+template <typename T>
+void expect_non_finite_refused() {
+  EXPECT_FALSE(intercept_accepted<T>(std::nan(""), 0.0));
+  EXPECT_FALSE(intercept_accepted<T>(inf, 0.0));
+  EXPECT_FALSE(intercept_accepted<T>(-inf, 0.0));
+  EXPECT_FALSE(intercept_accepted<T>(0.0, std::nan("")));
+}
+
+TEST(kernel_checks,
+     the_intercept_and_the_decision_bound_stay_within_the_kernel_value) {
+  expect_intercept_bound<float>();
+  expect_intercept_bound<double>();
+  expect_non_finite_refused<float>();
+  expect_non_finite_refused<double>();
+}
+
+TEST(kernel_checks, the_intercept_refusal_names_its_bound) {
+  try {
+    require_intercept<float>(std::nan(""), 1.0);
+    FAIL() << "accepted";
+  } catch (const logic_error& e) {
+    EXPECT_EQ(std::string(e.what()),
+              "intercept: expected a finite value with |b| + 1 at most "
+              "8.5070586659632215e+37, got nan");
+  }
 }
 
 TEST(kernel_checks, the_refusal_names_its_remedy) {

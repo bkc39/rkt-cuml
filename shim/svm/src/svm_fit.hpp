@@ -40,8 +40,9 @@ struct fit_settings {
 };
 
 inline void require_codes(const fit_settings& s) {
-  if (s.kernel < CUML_SVM_KERNEL_LINEAR || s.kernel > CUML_SVM_KERNEL_SIGMOID) {
-    throw logic_error("kernel: expected a code from 0 to 3");
+  if (s.kernel < CUML_SVM_KERNEL_LINEAR ||
+      s.kernel > CUML_SVM_KERNEL_PRECOMPUTED) {
+    throw logic_error("kernel: expected a code from 0 to 4");
   }
   if (s.gamma_mode < CUML_SVM_GAMMA_NUMBER ||
       s.gamma_mode > CUML_SVM_GAMMA_AUTO) {
@@ -59,13 +60,21 @@ void require_settings(const fit_settings& s) {
   }
 }
 
+inline bool precomputed(const fit_settings& s) {
+  return s.kernel == CUML_SVM_KERNEL_PRECOMPUTED;
+}
+
 template <typename T>
-matrix<T, int64_t> fit_rows(const rr_view* view) {
+matrix<T, int64_t> fit_rows(const rr_view* view, const fit_settings& s) {
   const matrix<T, int64_t> x =
       rows_of<T, int64_t>(view, "X", raftrkt::any_extent, raftrkt::any_extent);
   require_index("X", x.n, x.d);
   require_some("X", "row", x.n);
   require_some("X", "column", x.d);
+  if (precomputed(s) && x.n != x.d) {
+    throw logic_error(
+        std::format("X: expected a square kernel matrix, got {}x{}", x.n, x.d));
+  }
   return x;
 }
 
@@ -117,6 +126,14 @@ double resolved_gamma(const fit_settings& s, const matrix<T, int64_t>& x,
   }
 }
 
+template <typename T>
+double penalty_weight(const fit_settings& s, int64_t n, const T* w,
+                      rmm::cuda_stream_view stream) {
+  return w == nullptr
+             ? static_cast<double>(n) * static_cast<double>(static_cast<T>(s.C))
+             : penalty_total(w, n, s.C, stream);
+}
+
 template <typename T, typename Between>
 double require_fit_bounds(const fit_settings& s, const matrix<T, int64_t>& x,
                           const T* w, rmm::cuda_stream_view stream,
@@ -127,13 +144,49 @@ double require_fit_bounds(const fit_settings& s, const matrix<T, int64_t>& x,
   std::forward<Between>(between)();
   const double gamma = resolved_gamma(s, x, stream);
   require_narrowed<T>("gamma", gamma, false);
-  const double weight =
-      w == nullptr
-          ? static_cast<double>(x.n) * static_cast<double>(static_cast<T>(s.C))
-          : penalty_total(w, x.n, s.C, stream);
-  require_kernel<T>({s.kernel, s.degree, gamma, s.coef0}, largest, weight);
+  require_kernel<T>({s.kernel, s.degree, gamma, s.coef0}, largest,
+                    penalty_weight(s, x.n, w, stream));
   require_cache<T>(s.cache_size, x.n);
   return gamma;
+}
+
+template <typename T>
+void require_symmetric(const matrix<T, int64_t>& x,
+                       rmm::cuda_stream_view stream) {
+  const int64_t k = first_asymmetric(x.data, x.n, stream);
+  if (k >= 0) {
+    const int64_t i = k / x.n;
+    const int64_t j = k % x.n;
+    throw logic_error(std::format(
+        "X: element ({}, {}) is {} but element ({}, {}) is {}; a kernel "
+        "matrix must be symmetric",
+        i, j, printed<T>(read_one(x.data, k, stream)), j, i,
+        printed<T>(read_one(x.data, (j * x.n) + i, stream))));
+  }
+}
+
+// Kernel 4: no γ is resolved, so the result's gamma_used is 0.
+template <typename T, typename Between>
+double require_gram_bounds(const fit_settings& s, const matrix<T, int64_t>& x,
+                           const T* w, rmm::cuda_stream_view stream,
+                           Between&& between) {
+  require_finite("X", x, stream);
+  require_symmetric(x, stream);
+  std::forward<Between>(between)();
+  require_gram<T>("kernel matrix", largest_magnitude(x.data, x.n * x.d, stream),
+                  penalty_weight(s, x.n, w, stream), "rescale X or lower #:C");
+  require_cache<T>(s.cache_size, x.n);
+  return 0.0;
+}
+
+template <typename T, typename Between>
+double require_bounds(const fit_settings& s, const matrix<T, int64_t>& x,
+                      const T* w, rmm::cuda_stream_view stream,
+                      Between&& between) {
+  return precomputed(s) ? require_gram_bounds(s, x, w, stream,
+                                              std::forward<Between>(between))
+                        : require_fit_bounds(s, x, w, stream,
+                                             std::forward<Between>(between));
 }
 
 inline ML::SVM::SvmParameter solver_of(const fit_settings& s,
@@ -158,9 +211,13 @@ std::pair<svm_parts<T>, int> fitted_parts(const raft::handle_t& handle,
                                           ML::SVM::SvmType type, double gamma,
                                           Fit&& fit) {
   const rmm::cuda_stream_view stream = stream_of(handle);
-  buffer<T> columns = scratch<T>(x.n * x.d, stream);
-  to_columns(handle, x.data, x.n, x.d, static_cast<const T*>(nullptr),
-             columns.data(), 0);
+  // A symmetric kernel matrix is its own column-major reading.
+  buffer<T> columns = scratch<T>(precomputed(s) ? 0 : x.n * x.d, stream);
+  if (!precomputed(s)) {
+    to_columns(handle, x.data, x.n, x.d, static_cast<const T*>(nullptr),
+               columns.data(), 0);
+  }
+  T* const fitted = precomputed(s) ? x.data : columns.data();
   const ML::SVM::SvmParameter param = solver_of(s, type);
   ML::matrix::KernelParams kernel{static_cast<ML::matrix::KernelType>(s.kernel),
                                   s.degree, gamma, s.coef0};
@@ -168,8 +225,7 @@ std::pair<svm_parts<T>, int> fitted_parts(const raft::handle_t& handle,
   model.support_matrix.nnz = -1;
   const model_guard<T> guard{handle, model};
   const int n_iter = stall_translated([&] {
-    return std::forward<Fit>(fit)(columns.data(), targets, param, kernel,
-                                  model);
+    return std::forward<Fit>(fit)(fitted, targets, param, kernel, model);
   });
   settle(handle);
   if (model.n_support == 0) {
@@ -181,16 +237,21 @@ std::pair<svm_parts<T>, int> fitted_parts(const raft::handle_t& handle,
 
 template <typename T>
 void deposit_parts(const raft::handle_t& handle, svm_parts<T> parts, int64_t d,
-                   rr_deposit* out) {
+                   const fit_settings& s, rr_deposit* out) {
   auto owned = std::make_unique<svm_parts<T>>(std::move(parts));
   const int64_t ns = owned->n_support;
-  const rr_view sv = raftrkt::region(owned->support_vectors.data(), ns, d,
-                                     raftrkt::layout::row_major);
   const rr_view support = raftrkt::region(owned->support);
   const rr_view dual =
       raftrkt::region(owned->dual.data(), 1, ns, raftrkt::layout::row_major);
   const rr_view intercept = raftrkt::region(owned->intercept);
   settle(handle);
+  if (precomputed(s)) {
+    raftrkt::deposit(out, "out", handle, std::move(owned),
+                     {support, dual, intercept});
+    return;
+  }
+  const rr_view sv = raftrkt::region(owned->support_vectors.data(), ns, d,
+                                     raftrkt::layout::row_major);
   raftrkt::deposit(out, "out", handle, std::move(owned),
                    {sv, support, dual, intercept});
 }

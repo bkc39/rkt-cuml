@@ -6,18 +6,27 @@
                   svc-predict
                   svc-result
                   svc-result?
+                  svc-result-dual-coef
+                  svc-result-intercept
+                  svc-result-kernel
+                  svc-result-support
                   svc-result-support-vectors)
+         (only-in cuml/svm/private/kernel precomputed?)
          (only-in math/flonum flprev)
          (only-in racket/list make-list)
          (only-in racket/match match match-define)
-         (only-in rackunit check-equal? check-pred check-true test-case)
+         (only-in rackunit check-equal? check-not-exn check-pred check-true test-case)
          (only-in raft device-matrix device-vector->list dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
+         (only-in "private/linear-refusal-rows.rkt" [with-cell gram-with])
          (only-in "private/svm-data.rkt" check-refused dyadic-blobs refusal-rows result->svm-fit)
-         (only-in "private/svm-oracle.rkt" decision-bound))
+         (only-in "private/svm-oracle.rkt" decision-bound)
+         (only-in "private/svm-precomputed.rkt" gram-asymmetric gram-noisy gram-scaled linear-gram))
 
 (define-values (rows labels) (dyadic-blobs 40 3 17))
+
+(define gram (linear-gram rows))
 
 (define (scaled by)
   (for/list ([row (in-list rows)])
@@ -26,6 +35,14 @@
 (define (with-cell v)
   (match-define (cons (cons _ rest) more) rows)
   (cons (cons v rest) more))
+
+(define huge (hasheq 'float32 3e38 'float64 1e308))
+
+(define (with-intercept result b)
+  (struct-copy svc-result
+               result
+               [intercept
+                (list->device-vector (list b) #:dtype (dtype (svc-result-intercept result)))]))
 
 (define (weights at-zero)
   (for/list ([l (in-list labels)])
@@ -47,9 +64,33 @@
 
 (define fit-rows
   (refusal-rows
-   `(["svc-fit: kernel: 'precomputed is not supported; pass X with 'linear, 'poly, 'rbf or 'sigmoid"
-      (#:kernel . precomputed)]
-     ["svc-fit: kernel: expected 'linear, 'poly, 'rbf or 'sigmoid, got 'cubic" (#:kernel . cubic)]
+   `(["svc-fit: kernel: expected 'linear, 'poly, 'rbf, 'sigmoid or 'precomputed, got 'cubic"
+      (#:kernel . cubic)]
+     ["svc-fit: X: expected a square kernel matrix, got 40x3" (#:kernel . precomputed)]
+     ["svc-fit: X: expected a square kernel matrix, got 40x3"
+      (#:kernel . precomputed)
+      (y . ,(make-list 40 0))]
+     ["svc-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0"
+      (#:kernel . precomputed)
+      (#:gamma . -1.0)
+      (X . ,gram)]
+     ["svc-fit: degree: expected an exact integer from 0 to 2147483647, got 2.5"
+      (#:kernel . precomputed)
+      (#:degree . 2.5)
+      (X . ,gram)]
+     ["svc-fit: coef0: expected a finite real, got +nan.0"
+      (#:kernel . precomputed)
+      (#:coef0 . +nan.0)
+      (X . ,gram)]
+     ["svc-fit: X: row 0, column 1: expected a finite value, got nan"
+      (#:kernel . precomputed)
+      (X . ,(gram-with gram 0 1 +nan.0))]
+     ["svc-fit: X: element (0, 1) is " (#:kernel . precomputed) (X . ,(gram-asymmetric gram))]
+     ["svc-fit: X: element (0, 1) is " (#:kernel . precomputed) (X . ,(gram-noisy gram 23))]
+     ["svc-fit: cache-size: 1e+06 MiB overflows the kernel cache's index for 40 rows; pass at most "
+      (#:kernel . precomputed)
+      (#:cache-size . 1e6)
+      (X . ,gram)]
      ["svc-fit: degree: expected an exact integer from 0 to 2147483647, got -1" (#:degree . -1)]
      ["svc-fit: degree: expected an exact integer from 0 to 2147483647, got 2.5" (#:degree . 2.5)]
      ["svc-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0" (#:gamma . -1.0)]
@@ -121,13 +162,22 @@
       (#:kernel . poly)
       (#:degree . 40)
       (#:coef0 . 1)
-      (#:gamma . 1)])))
+      (#:gamma . 1)]
+     ["svc-fit: X: the kernel matrix can overflow float32 (bound "
+      (#:kernel . precomputed)
+      (X . ,(gram-scaled gram 1e36))]
+     ["svc-fit: X: element (0, 1) is "
+      (#:kernel . precomputed)
+      (X . ,(gram-with (gram-scaled gram 1e36) 0 1 0.5))])))
 
 (define float64-rows
   (refusal-rows
    `(["svc-fit: sample-weight: row 0: C*w overflows float64; lower #:C or rescale the weights"
       (#:C . 1e300)
-      (host-weights . ,heavy-weights)])))
+      (host-weights . ,heavy-weights)]
+     ["svc-fit: X: the kernel matrix can overflow float64 (bound "
+      (#:kernel . precomputed)
+      (X . ,(gram-scaled gram 1e306))])))
 
 (define (fit-call dt row)
   (define X (on-matrix (hash-ref row 'X rows) dt))
@@ -177,15 +227,32 @@
   (define r64 (svc-fit (on-matrix rows 'float64) labels))
   (define r32 (svc-fit (on-matrix rows 'float32) labels))
   (define r32-sigmoid (svc-fit (on-matrix rows 'float32) labels #:kernel 'sigmoid))
+  (define p32 (svc-fit (on-matrix gram 'float32) labels #:kernel 'precomputed))
+  (define p64 (svc-fit (on-matrix gram 'float64) labels #:kernel 'precomputed))
   (define forged
     `((,(struct-copy svc-result r32-sigmoid [coef0 1e39]) "coef0: expected a value finite in float32")
+      (,(struct-copy svc-result p32 [coef0 1e39]) "coef0: expected a value finite in float32")
       (,(struct-copy svc-result r32 [gamma 1e39]) "gamma: expected a value finite in float32")
       (,(struct-copy svc-result r32 [cache-size 1e39])
+       "cache-size: expected a value finite in float32")
+      (,(struct-copy svc-result p32 [cache-size 1e39])
        "cache-size: expected a value finite in float32")
       (,(struct-copy svc-result r32 [cache-size -1.0])
        "cache-size: expected a positive value, got -1")
       (,(struct-copy svc-result r64 [cache-size -1.0])
-       "cache-size: expected a positive value, got -1")))
+       "cache-size: expected a positive value, got -1")
+      (,(struct-copy svc-result p64 [cache-size -1.0])
+       "cache-size: expected a positive value, got -1")
+      (,(struct-copy svc-result r64 [n-features-in #f])
+       "n-features-in: expected an exact positive integer, got #f")
+      (,(struct-copy svc-result p32 [n-features-in #f])
+       "n-features-in: expected an exact positive integer, got #f")
+      (,(struct-copy svc-result r32 [gamma #f]) "gamma: expected a flonum for kernel rbf, got #f")
+      (,(struct-copy svc-result p32 [kernel 'rbf] [support-vectors (on-matrix gram 'float32)])
+       "gamma: expected a flonum for kernel rbf, got #f")
+      ,@(for*/list ([result (in-list (list r32 r64 p32 p64))]
+                    [b (in-list (list +nan.0 (hash-ref huge (dtype (svc-result-intercept result)))))])
+          (list (with-intercept result b) "intercept: expected a finite value with |b| + "))))
   (for ([apply-svc (in-list (list svc-predict svc-decision-function))]
         [who (in-list '(svc-predict svc-decision-function))])
     (check-refused (format "~a: result: expected an svc-result, got 'r" who)
@@ -202,8 +269,10 @@
                    (lambda () (apply-svc r32 (on-matrix (scaled 1e19) 'float32))))
     (for ([f (in-list forged)])
       (match-define (list result message) f)
-      (define X (on-matrix rows (dtype (svc-result-support-vectors result))))
-      (check-refused (format "~a: ~a" who message) (lambda () (apply-svc result X))))))
+      (define dt (dtype (svc-result-dual-coef result)))
+      (define X (on-matrix (if (precomputed? (svc-result-kernel result)) gram rows) dt))
+      (test-case (format "~a ~a ~a ~a" who (svc-result-kernel result) dt message)
+        (check-refused (format "~a: ~a" who message) (lambda () (apply-svc result X)))))))
 
 (test-gpu "cache-size only batches predict: the same labels, decisions within twice R1's bound"
   (define r64 (svc-fit (on-matrix rows 'float64) labels))
@@ -225,3 +294,35 @@
         [whole (in-list whole-decisions)])
     (check-true (<= (abs (- (inexact->exact batched) (inexact->exact whole)))
                     (* 2 (decision-bound fit 'float32 x))))))
+
+(test-gpu "precomputed predict and decision refusals"
+  (for ([dt (in-list dtypes)])
+    (define G (on-matrix gram dt))
+    (define p (svc-fit G labels #:kernel 'precomputed))
+    (define support (device-vector->list (svc-result-support p)))
+    (define (outside index)
+      (struct-copy svc-result
+                   p
+                   [support
+                    (list->device-vector (append (cdr support) (list index)) #:dtype 'int32)]))
+    (for ([apply-svc (in-list (list svc-predict svc-decision-function))]
+          [who (in-list '(svc-predict svc-decision-function))])
+      (test-case (format "~a ~a" dt who)
+        (check-refused (format "~a: X: expected 40 columns, got 39" who)
+                       (lambda () (apply-svc p (on-matrix (map cdr gram) dt))))
+        (check-refused (format "~a: X: row 0, column 1: expected a finite value, got nan" who)
+                       (lambda () (apply-svc p (on-matrix (gram-with gram 0 1 +nan.0) dt))))
+        (for ([index (in-list '(40 -1))])
+          (check-refused (format "~a: support: element ~a: expected an index below 40, got ~a"
+                                 who
+                                 (- (length support) 1)
+                                 index)
+                         (lambda () (apply-svc (outside index) G))))
+        (for ([g (in-list '(1e39 scale))])
+          (check-not-exn (lambda () (apply-svc (struct-copy svc-result p [gamma g]) G))))
+        (check-refused
+         (format "~a: support-vectors: expected none for kernel 4" who)
+         (lambda () (apply-svc (struct-copy svc-result p [support-vectors (on-matrix rows dt)]) G)))
+        (when (eq? dt 'float32)
+          (check-refused (format "~a: X: the kernel rows can overflow float32 (bound " who)
+                         (lambda () (apply-svc p (on-matrix (gram-scaled gram 1e36) dt)))))))))

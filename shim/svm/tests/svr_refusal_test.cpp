@@ -5,6 +5,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "cumlrkt/svm.h"
@@ -46,6 +47,8 @@ struct fit_case {
   double C = 1.0;
   double tol = default_tol;
   double epsilon = default_epsilon;
+  int32_t kernel = CUML_SVM_KERNEL_RBF;
+  int64_t columns = cols;
 };
 
 std::vector<double> grid() {
@@ -74,7 +77,7 @@ std::vector<T> narrowed(const std::vector<double>& v) {
 
 template <typename T>
 std::string fitted(const resources& res, const fit_case& c) {
-  const filled<T> x(res, narrowed<T>(c.x), {rows, cols});
+  const filled<T> x(res, narrowed<T>(c.x), {rows, c.columns});
   const filled<T> y(res, narrowed<T>(c.y), {rows});
   std::optional<filled<T>> w;
   if (c.weight) {
@@ -85,9 +88,9 @@ std::string fitted(const resources& res, const fit_case& c) {
   int32_t n_iter = 0;
   int32_t n_support = 0;
   const int status = cuml_svm_svr_fit(
-      res.handle, x.view(), y.view(), w ? w->view() : nullptr, &out.r,
-      CUML_SVM_KERNEL_RBF, 3, c.gamma_mode, c.gamma, c.coef0, c.C, c.tol,
-      c.epsilon, 1024.0, -1, 1000, &gamma, &n_iter, &n_support);
+      res.handle, x.view(), y.view(), w ? w->view() : nullptr, &out.r, c.kernel,
+      3, c.gamma_mode, c.gamma, c.coef0, c.C, c.tol, c.epsilon, 1024.0, -1,
+      1000, &gamma, &n_iter, &n_support);
   if (status != RR_OK) {
     expect_untouched(out);
   }
@@ -256,6 +259,88 @@ TEST(svr_refusal, F_a_zero_weight_extreme_is_left_out_of_the_span) {
             0U);
   c.weight = std::nullopt;
   EXPECT_EQ(fitted<double>(res, c), "accepted");
+}
+
+fit_case gram() {
+  const std::vector<double> x = grid();
+  fit_case c = base();
+  c.kernel = CUML_SVM_KERNEL_PRECOMPUTED;
+  c.columns = rows;
+  c.x.assign(static_cast<std::size_t>(rows * rows), 0.0);
+  for (int64_t i = 0; i < rows; ++i) {
+    for (int64_t j = 0; j < rows; ++j) {
+      double s = 0.0;
+      for (int64_t k = 0; k < cols; ++k) {
+        s += x[(i * cols) + k] * x[(j * cols) + k];
+      }
+      c.x[(i * rows) + j] = s;
+    }
+  }
+  return c;
+}
+
+fit_case gram_at(int64_t i, int64_t j, double v) {
+  fit_case c = gram();
+  c.x[(i * rows) + j] = v;
+  return c;
+}
+
+constexpr double asymmetric_value = 2.5;
+constexpr double mirrored_value = 1.5;
+constexpr double float_overflowing_scale = 1e36;
+constexpr double wide_epsilon = 100.0;
+
+std::vector<std::pair<fit_case, std::string>> precomputed_refusals() {
+  fit_case narrow = base();
+  narrow.kernel = CUML_SVM_KERNEL_PRECOMPUTED;
+  fit_case undefined_y = gram_at(0, 1, nan);
+  undefined_y.y[0] = nan;
+  fit_case asymmetric = gram_at(0, 1, asymmetric_value);
+  asymmetric.x[rows] = mirrored_value;
+  fit_case asymmetric_large_y = asymmetric;
+  asymmetric_large_y.y[large_row] = float_large_target;
+  fit_case large_y = gram();
+  large_y.y[large_row] = float_large_target;
+  fit_case wide = gram();
+  wide.epsilon = wide_epsilon;
+  return {
+      {narrow, "X: expected a square kernel matrix, got 8x2"},
+      {undefined_y, "y: element 0: expected a finite value"},
+      {gram_at(0, 1, nan), "X: row 0, column 1: expected a finite value"},
+      {asymmetric,
+       "X: element (0, 1) is 2.5 but element (1, 0) is 1.5; a kernel matrix "
+       "must be symmetric"},
+      {asymmetric_large_y, "X: element (0, 1) is 2.5"},
+      {large_y, "y: element 2: |y| + epsilon can overflow float32"},
+      {wide, "y: the targets of positive weight span less than"},
+  };
+}
+
+TEST(svr_refusal, F_precomputed_refusals_come_before_the_fit) {
+  CUMLRKT_REQUIRE_GPU();
+  const allocation_meter meter;
+  const resources res;
+  for (const auto& [c, prefix] : precomputed_refusals()) {
+    const int64_t before = meter.peak();
+    const std::string got = fitted<float>(res, c);
+    EXPECT_EQ(got.rfind(prefix, 0), 0U) << got;
+    EXPECT_LT(meter.peak() - before, quiet_peak) << prefix;
+  }
+}
+
+TEST(svr_refusal, F_precomputed_overflow_is_refused_and_order_one_accepted) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  fit_case scaled = gram();
+  for (double& v : scaled.x) {
+    v *= float_overflowing_scale;
+  }
+  const std::string got = fitted<float>(res, scaled);
+  EXPECT_EQ(got.rfind("X: the kernel matrix can overflow float32 (bound ", 0),
+            0U)
+      << got;
+  EXPECT_EQ(fitted<float>(res, gram()), "accepted");
+  EXPECT_EQ(fitted<double>(res, gram()), "accepted");
 }
 
 }  // namespace

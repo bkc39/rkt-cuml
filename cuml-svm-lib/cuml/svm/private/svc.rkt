@@ -15,14 +15,15 @@
          (only-in cuml/core/private/logic-error logic-error)
          (only-in racket/match match match* match-define struct*)
          (only-in raft current-device-resources)
-         (only-in raft/unsafe deposit->list)
          (only-in "apply.rkt"
                   checked-columns/who
+                  columns-of
                   decision-values/who
+                  fit-regions
                   fit-settings/who
                   float-matrix/who
-                  svm-kernel-fit)
-         (only-in "kernel.rkt" svm-kernel svm-solver)
+                  result->kernel-fit)
+         (only-in "kernel.rkt" precomputed? svm-kernel svm-solver)
          (only-in "native.rkt" cuml-svm-svc-fit-job svm-label-jobs))
 
 (provide (struct-out svc-result)
@@ -46,11 +47,12 @@
                          degree
                          gamma
                          coef0
-                         cache-size)
+                         cache-size
+                         n-features-in)
   #:guard
-  (lambda (sv s dual b n-support classes kind n-iter kernel degree gamma coef0 cache-size name)
+  (lambda (sv s dual b n-support classes kind n-iter kernel degree gamma coef0 cache-size d name)
     (if (label-kind? kind)
-        (values sv s dual b n-support classes kind n-iter kernel degree gamma coef0 cache-size)
+        (values sv s dual b n-support classes kind n-iter kernel degree gamma coef0 cache-size d)
         (logic-error "~a: label-kind: expected the label kind of a fitted result, got ~e" name kind)))
   #:property prop:label-codes
   (lambda (who result y resources)
@@ -118,7 +120,7 @@
     [(-1 _) (void)]
     [(0 (list negative _)) (empty-class who negative)]
     [(1 (list _ positive)) (empty-class who positive)])
-  (match-define (list support-vectors support dual intercept) (deposit->list out))
+  (match-define (list support-vectors support dual intercept) (fit-regions out kernel))
   (svc-result support-vectors
               support
               dual
@@ -129,27 +131,19 @@
               n-iter
               kernel
               degree₀
-              resolved
+              (and (not (precomputed? kernel)) resolved)
               coef0₀
-              cache))
+              cache
+              (columns-of X)))
 
 (define (applied who result X mode resources)
   (unless (svc-result? result)
     (logic-error "~a: result: expected an svc-result, got ~e" who result))
-  (match-define (struct* svc-result
-                         ([support-vectors sv] [dual-coef dual]
-                                               [intercept intercept]
-                                               [classes classes]
-                                               [label-kind kind]
-                                               [kernel kernel]
-                                               [degree degree]
-                                               [gamma gamma]
-                                               [coef0 coef0]
-                                               [cache-size cache]))
-    result)
-  (checked-columns/who who sv X)
+  (match-define (struct* svc-result ([classes classes] [label-kind kind])) result)
+  (define fit (result->kernel-fit svc-result result))
+  (checked-columns/who who fit X)
   (decision-values/who who
-                       (svm-kernel-fit sv dual intercept kernel degree gamma coef0 cache)
+                       fit
                        X
                        resources
                        #:classes (and (eq? mode 'labels) (class-view kind classes resources))

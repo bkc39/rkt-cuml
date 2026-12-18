@@ -18,6 +18,7 @@ extern "C" {
 #define CUML_SVM_KERNEL_POLY 1
 #define CUML_SVM_KERNEL_RBF 2
 #define CUML_SVM_KERNEL_SIGMOID 3
+#define CUML_SVM_KERNEL_PRECOMPUTED 4
 
 #define CUML_SVM_GAMMA_NUMBER 0
 #define CUML_SVM_GAMMA_SCALE 1
@@ -36,7 +37,11 @@ CUMLRKT_API const char* cuml_svm_libcuml_version(void);
    vectors, row-major; region 1 their int32 row indices, ascending; region 2
    the 1 x n_s dual coefficients y*alpha; region 3 the intercept.
    empty_class: -1, or the code of a class whose rows all have weight 0, in
-   which case nothing is fitted or deposited. */
+   which case nothing is fitted or deposited.
+   With kernel CUML_SVM_KERNEL_PRECOMPUTED, x is the n x n kernel matrix,
+   row-major, finite and symmetric, x[i][j] = k(x_i, x_j); out gets three
+   regions: int32 support ascending, 1 x n_s dual, intercept; gamma_mode,
+   gamma, degree and coef0 are validated, not used; *gamma_used = 0. */
 CUMLRKT_API int cuml_svm_svc_fit(
     void* handle, const rr_view* x, const rr_view* codes,
     const rr_view* sample_weight, rr_deposit* out, int32_t kernel,
@@ -49,7 +54,7 @@ CUMLRKT_API void cuml_svm_svc_fit_job(void* args, size_t args_len,
 
 /* y: one per row of x, in x's dtype. Deposits in out as cuml_svm_svc_fit's
    regions 0-3: support vectors row-major, int32 support ascending, 1 x n_s
-   dual (alpha - alpha*), intercept. */
+   dual (alpha - alpha*), intercept; kernel 4 as for cuml_svm_svc_fit. */
 CUMLRKT_API int cuml_svm_svr_fit(void* handle, const rr_view* x,
                                  const rr_view* y, const rr_view* sample_weight,
                                  rr_deposit* out, int32_t kernel,
@@ -64,10 +69,12 @@ CUMLRKT_API void cuml_svm_svr_fit_job(void* args, size_t args_len,
 
 /* Deposits in out one value per row of x: the decision function in x's
    dtype (mode 0), or classes[decision >= 0] in classes' dtype (mode 1;
-   int32 0/1 when classes is NULL). */
+   int32 0/1 when classes is NULL). Kernels 0-3: support_vectors n_s x d,
+   support NULL. Kernel 4: support_vectors NULL, support int32 n_s (each
+   index below x's columns), x m x n. */
 CUMLRKT_API int cuml_svm_apply(void* handle, const rr_view* x,
                                const rr_view* support_vectors,
-                               const rr_view* dual_coef,
+                               const rr_view* support, const rr_view* dual_coef,
                                const rr_view* intercept, const rr_view* classes,
                                rr_deposit* out, int32_t kernel, int32_t degree,
                                double gamma, double coef0, double cache_size,

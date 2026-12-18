@@ -21,7 +21,7 @@
   (for* ([dt (in-list dtypes)]
          [kernel (in-list '(linear rbf))])
     (check-kkt
-     (svm-case (format "breast cancer ~a ~a" dt kernel) rows labels #f 1 kernel dt 'scale))))
+     (svm-case (format "breast cancer ~a ~a" dt kernel) rows labels #f 1 kernel dt 'scale #f))))
 
 (test-twin "standardised breast cancer: T1, T2 against Python cuML"
   (check-cuml-twins svc-twin

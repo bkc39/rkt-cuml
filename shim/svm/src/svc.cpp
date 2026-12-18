@@ -51,7 +51,7 @@ fit_report fit_into(const raft::handle_t& handle, const fit_views& views,
                     const fit_settings& s, rr_deposit* out) {
   require_settings<T>(s);
   const rmm::cuda_stream_view stream = stream_of(handle);
-  const matrix<T, int64_t> x = fit_rows<T>(views.x);
+  const matrix<T, int64_t> x = fit_rows<T>(views.x, s);
   const int32_t* codes =
       raftrkt::vector_data<int32_t, int32_t>(views.codes, "y", x.n);
   const int64_t bad = first_bad_code(codes, x.n, stream);
@@ -65,7 +65,7 @@ fit_report fit_into(const raft::handle_t& handle, const fit_views& views,
     return {.empty_class = empty};
   }
   require_finite_penalties(w, x.n, s.C, stream);
-  const double gamma = require_fit_bounds(s, x, w, stream, [] {});
+  const double gamma = require_bounds(s, x, w, stream, [] {});
 
   buffer<T> labels = scratch<T>(x.n, stream);
   codes_to(codes, x.n, labels.data(), stream);
@@ -78,7 +78,7 @@ fit_report fit_into(const raft::handle_t& handle, const fit_views& views,
                                model, w);
       });
   const fit_report report{gamma, n_iter, parts.n_negative, parts.n_positive};
-  deposit_parts(handle, std::move(parts), x.d, out);
+  deposit_parts(handle, std::move(parts), x.d, s, out);
   return report;
 }
 
