@@ -84,7 +84,7 @@
                 #:expected-sklearn python-sklearn-version))
 
 (define (fitted t)
-  (match-define (twin _ X Q metric p k dt) t)
+  (match-define (twin _ X Q metric p _ dt) t)
   (values (nearest-neighbors-fit (list*->device-matrix X #:dtype dt) #:metric metric #:p p)
           (and Q (list*->device-matrix Q #:dtype dt))))
 
