@@ -136,26 +136,26 @@
   (define suffix (problem-suffix classes problem))
   (define-values (resolved n-iter negatives positives empty)
     (with-handlers ([(lambda (e) (and suffix (exn:fail:cuml? e))) (lambda (e) (suffixed e suffix))])
-     (cuml-svm-svc-fit-job who
-                          resources
-                          X
-                          codes
-                          w
-                          cw-view
-                          out
-                          k
-                          negative
-                          positive
-                          code
-                          degree₀
-                          mode
-                          gamma₀
-                          coef0₀
-                          C₀
-                          tol₀
-                          cache
-                          max-iter₀
-                          nochange)))
+      (cuml-svm-svc-fit-job who
+                            resources
+                            X
+                            codes
+                            w
+                            cw-view
+                            out
+                            k
+                            negative
+                            positive
+                            code
+                            degree₀
+                            mode
+                            gamma₀
+                            coef0₀
+                            C₀
+                            tol₀
+                            cache
+                            max-iter₀
+                            nochange)))
   (unless (= empty -1)
     (empty-class who (empty-label classes problem empty)))
   (match-define (list support-vectors support dual intercept) (fit-regions out kernel))
@@ -250,7 +250,8 @@
     [(? svc-result?) (applied who result X 'decision resources)]
     [(? svc-multiclass-result?)
      (list*->device-matrix (for/list ([row (in-list (multiclass-rows who result X resources))])
-                             (for/list ([v (in-flvector row)]) v))
+                             (for/list ([v (in-flvector row)])
+                               v))
                            #:dtype (multiclass-dtype result X)
                            #:resources resources)]
     [_ (result-refusal who result)]))

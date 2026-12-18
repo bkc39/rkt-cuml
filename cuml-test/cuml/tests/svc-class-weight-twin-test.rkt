@@ -28,10 +28,12 @@
     (match-define (list rows labels) s)
     (test-case (format "~a rows" (length rows))
       (law-case "'balanced weights match scikit-learn's compute_class_weight"
-        (check-equal? (floats->bits 'float64
-                                    (svc-multiclass-result-class-weight
-                                     (svc-fit (on-matrix rows 'float64) labels #:kernel 'linear #:class-weight 'balanced)))
-                      (hash-ref theirs 'class_weight_bits))))))
+        (check-equal?
+         (floats->bits
+          'float64
+          (svc-multiclass-result-class-weight
+           (svc-fit (on-matrix rows 'float64) labels #:kernel 'linear #:class-weight 'balanced)))
+         (hash-ref theirs 'class_weight_bits))))))
 
 (test-twin "binary class-weighted float32 fits are Python cuML's, bit for bit"
   (check-class-weight-twins 'float32))

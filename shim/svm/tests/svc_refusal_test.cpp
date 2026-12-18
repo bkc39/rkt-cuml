@@ -85,8 +85,8 @@ std::string fitted(const resources& res, const fit_case& c) {
   int32_t empty = 2;
   const int status = cuml_svm_svc_fit(
       res.handle, x.view(), codes.view(), w ? w->view() : nullptr, nullptr,
-      &out.r, 2, 0, 1, c.kernel, 3, c.gamma_mode, c.gamma, c.coef0, c.C, c.tol, 1024.0, -1, 1000,
-      &gamma, &n_iter, &negative, &positive, &empty);
+      &out.r, 2, 0, 1, c.kernel, 3, c.gamma_mode, c.gamma, c.coef0, c.C, c.tol,
+      1024.0, -1, 1000, &gamma, &n_iter, &negative, &positive, &empty);
   if (status != RR_OK || empty >= 0) {
     expect_untouched(out);
   }
@@ -281,9 +281,8 @@ TEST(svc_refusal, F_an_index_overflow_is_refused) {
   int32_t empty = 2;
   const int status = cuml_svm_svc_fit(
       res.handle, &forged, codes.view(), nullptr, nullptr, &out.r, 2, 0, 1,
-      CUML_SVM_KERNEL_RBF,
-      3, CUML_SVM_GAMMA_SCALE, 0.0, 0.0, 1.0, 1e-3, 1024.0, -1, 1000, &gamma,
-      &n_iter, &negative, &positive, &empty);
+      CUML_SVM_KERNEL_RBF, 3, CUML_SVM_GAMMA_SCALE, 0.0, 0.0, 1.0, 1e-3, 1024.0,
+      -1, 1000, &gamma, &n_iter, &negative, &positive, &empty);
   expect_untouched(out);
   EXPECT_EQ(outcome(status),
             "X: 46341x46341 elements do not fit the index type");

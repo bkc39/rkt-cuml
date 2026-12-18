@@ -50,7 +50,8 @@ void require_problem(const problem& p) {
   }
   if (p.negative < -1 || p.negative >= p.n_classes ||
       p.negative == p.positive) {
-    throw logic_error("negative: expected -1 or a class code other than positive");
+    throw logic_error(
+        "negative: expected -1 or a class code other than positive");
   }
 }
 
@@ -104,8 +105,8 @@ int32_t empty_class(const int32_t* codes, const int32_t* rows, const T* w,
     return -1;
   }
   const bool rest = p.negative < 0;
-  const double first = side_penalty(codes, rows, w, n, C,
-                                    rest ? p.positive : p.negative, rest, stream);
+  const double first = side_penalty(
+      codes, rows, w, n, C, rest ? p.positive : p.negative, rest, stream);
   if (!(first > 0.0)) {
     return rest ? -2 : p.negative;
   }
@@ -124,10 +125,10 @@ fit_report fit_into(const raft::handle_t& handle, const fit_views& views,
       raftrkt::vector_data<int32_t, int32_t>(views.codes, "y", x.n);
   require_class_codes(codes, x.n, p.n_classes, stream);
   const double* cw = class_weights(views.class_weight, p.n_classes, stream);
-  const T* given =
-      views.weight == nullptr
-          ? nullptr
-          : raftrkt::vector_data<T, int32_t>(views.weight, "sample-weight", x.n);
+  const T* given = views.weight == nullptr
+                       ? nullptr
+                       : raftrkt::vector_data<T, int32_t>(views.weight,
+                                                          "sample-weight", x.n);
 
   const bool subset = p.negative >= 0 && p.n_classes > 2;
   const int64_t n =

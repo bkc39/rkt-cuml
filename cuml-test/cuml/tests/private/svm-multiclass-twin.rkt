@@ -67,7 +67,12 @@
             (multiclass-trial fx dt kernel gamma shape))))
 
 (define (multiclass-fit t)
-  (match-define (and (struct* trial ([fixture (struct* fixture ([rows rows] [labels labels]))] [dtype dt] [kernel kernel] [gamma gamma])) (struct* multiclass-trial ([shape shape])))
+  (match-define (and
+                 (struct* trial
+                          ([fixture (struct* fixture ([rows rows] [labels labels]))] [dtype dt]
+                                                                                     [kernel kernel]
+                                                                                     [gamma gamma]))
+                 (struct* multiclass-trial ([shape shape])))
     t)
   (svc-fit (on-matrix rows dt) labels #:kernel kernel #:gamma gamma #:decision-function-shape shape))
 
@@ -79,36 +84,30 @@
     (or (svc-result-gamma e) gram-gamma)))
 
 (define (multiclass-request op t m)
-  (match-define (and (struct* trial ([fixture (struct* fixture ([labels labels]))] [gamma gamma])) (struct* multiclass-trial ([shape shape])))
+  (match-define (and (struct* trial ([fixture (struct* fixture ([labels labels]))] [gamma gamma]))
+                     (struct* multiclass-trial ([shape shape])))
     t)
   (twin-request svc-twin
                 op
                 t
                 gamma
-                #:settings (hasheq 'shape
-                                   (symbol->string shape)
-                                   'k
-                                   (add1 (apply max labels))
-                                   'gammas
-                                   (our-gammas m))))
+                #:settings (hasheq 'shape (symbol->string shape)
+                                   'k (add1 (apply max labels))
+                                   'gammas (our-gammas m))))
 
 (define (multiclass-outputs m t)
-  (match-define (and (struct* trial ([fixture (struct* fixture ([rows rows]))] [dtype dt])) (struct* multiclass-trial ([shape shape])))
+  (match-define (and (struct* trial ([fixture (struct* fixture ([rows rows]))] [dtype dt]))
+                     (struct* multiclass-trial ([shape shape])))
     t)
   (define X (on-matrix rows dt))
   (define (joined get)
     (append* (map (lambda (e) (device-vector->list (get e))) (estimators-of m))))
-  (hasheq 'support
-          (joined svc-result-support)
-          'n_iter
-          (map svc-result-n-iter (estimators-of m))
-          'predict
-          (svc-predict m X)
-          'decision_bits
-          (matrix->bits (if (eq? shape 'ovo) 'float64 dt)
-                        (device-matrix->list* (svc-decision-function m X)))
-          'intercept_bits
-          (floats->bits dt (joined svc-result-intercept))))
+  (hasheq 'support (joined svc-result-support)
+          'n_iter (map svc-result-n-iter (estimators-of m))
+          'predict (svc-predict m X)
+          'decision_bits (matrix->bits (if (eq? shape 'ovo) 'float64 dt)
+                                       (device-matrix->list* (svc-decision-function m X)))
+          'intercept_bits (floats->bits dt (joined svc-result-intercept))))
 
 (define (gammas-depart? m theirs)
   (not (equal? (map gamma-bits (our-gammas m)) (hash-ref theirs 'gammas_bits))))
@@ -134,12 +133,11 @@
 (define (check-multiclass-twins trials)
   (define fits (map multiclass-fit trials))
   (define direct
-    (twin-answers svc-twin
-                  (for/list ([t (in-list trials)]
-                             [m (in-list fits)])
-                    (multiclass-request (if (pairs-only? t) "cuml-pairs-fit" "cuml-multiclass-fit")
-                                        t
-                                        m))))
+    (twin-answers
+     svc-twin
+     (for/list ([t (in-list trials)]
+                [m (in-list fits)])
+       (multiclass-request (if (pairs-only? t) "cuml-pairs-fit" "cuml-multiclass-fit") t m))))
   (define pinned?
     (for/list ([t (in-list trials)]
                [m (in-list fits)]
@@ -157,7 +155,11 @@
              [m (in-list fits)]
              [theirs (in-list direct)]
              [p? (in-list pinned?)])
-    (match-define (and (struct* trial ([fixture (struct* fixture ([name name]))] [dtype dt] [kernel kernel] [gamma gamma])) (struct* multiclass-trial ([shape shape])))
+    (match-define (and (struct* trial
+                                ([fixture (struct* fixture ([name name]))] [dtype dt]
+                                                                           [kernel kernel]
+                                                                           [gamma gamma]))
+                       (struct* multiclass-trial ([shape shape])))
       t)
     (define reference
       (if p?
@@ -204,7 +206,10 @@
                   (if cw
                       (hasheq 'class_weight (class-weight->json cw))
                       (hasheq))))
-    (match-define (list theirs) (twin-answers svc-twin (list (twin-request svc-twin "sklearn-multiclass-fit" t 'scale #:settings settings))))
+    (match-define (list theirs)
+      (twin-answers
+       svc-twin
+       (list (twin-request svc-twin "sklearn-multiclass-fit" t 'scale #:settings settings))))
     (define X (on-matrix train 'float64))
     (define probe (on-matrix test 'float64))
     (test-case (format "~a ~a class-weight ~a" name kernel cw)
@@ -212,7 +217,10 @@
         (define m (svc-fit X train-labels #:kernel kernel #:gamma gamma #:class-weight cw))
         (define agreement (labels-agreement (svc-predict m probe) (hash-ref theirs 'predict)))
         (law-case "labels agree with scikit-learn's SVC"
-          (check-true (>= agreement (if (symbol? gamma) (car least) (cdr least)))
+          (check-true (>= agreement
+                          (if (symbol? gamma)
+                              (car least)
+                              (cdr least)))
                       (format "agreement ~a at gamma ~a" (exact->inexact agreement) gamma)))
         (unless (symbol? gamma)
           (check-law-case "near scikit-learn's decision where the votes agree"
@@ -223,7 +231,9 @@
 (define (check-class-weight-twins dt)
   (define fx (first (twin-fixtures)))
   (match-define (struct* fixture ([rows rows] [labels labels])) fx)
-  (define w (for/list ([i (in-range (length labels))]) (if (even? i) 1.0 2.0)))
+  (define w
+    (for/list ([i (in-range (length labels))])
+      (if (even? i) 1.0 2.0)))
   (define X (on-matrix rows dt))
   (define grid
     (for*/list ([kernel (in-list '(linear rbf))]
@@ -238,12 +248,10 @@
                                   "cuml-fit"
                                   (trial fx dt kernel 'auto)
                                   'auto
-                                  #:settings (hasheq 'class_weight
-                                                     (class-weight->json cw)
-                                                     'w
-                                                     (if weighted?
-                                                         (floats->bits dt w)
-                                                         (json-null)))))))
+                                  #:settings (hasheq 'class_weight (class-weight->json cw)
+                                                     'w (if weighted?
+                                                            (floats->bits dt w)
+                                                            (json-null)))))))
   (for ([row (in-list grid)]
         [theirs (in-list answers)])
     (match-define (list kernel cw weighted?) row)

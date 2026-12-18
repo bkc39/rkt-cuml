@@ -68,12 +68,11 @@
       (check-equal? (dtype D) (if (eq? form 'ovo) 'float64 dt)))))
 
 (define encodings
-  `((reals (10 20 30 40) #f)
-    (strings ("a" "b" "c" "d") #f)
-    (symbols (w x y z) #f)
-    (int32 (0 1 2 3) int32)
-    (int64 (3 5 7 9) int64)
-    (float64 (-1.0 0.0 2.0 8.0) float64)))
+  `((reals (10 20 30 40) #f) (strings ("a" "b" "c" "d") #f)
+                             (symbols (w x y z) #f)
+                             (int32 (0 1 2 3) int32)
+                             (int64 (3 5 7 9) int64)
+                             (float64 (-1.0 0.0 2.0 8.0) float64)))
 
 (test-gpu "labels come back in y's kind"
   (define X (on-matrix rows 'float64))

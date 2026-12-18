@@ -74,9 +74,9 @@
   (check-equal? (length (svc-multiclass-result-estimators m)) 3)
   (check-equal? (svc-predict m (X3)) y3)
   (check-equal? (shape (svc-decision-function m (X3))) '(9 3))
-  (check-equal? (svc-multiclass-result-class-weight
-                 (svc-fit (X3) y3 #:kernel 'linear #:class-weight 'balanced))
-                '(0.75 1.5 1.0))
+  (check-equal?
+   (svc-multiclass-result-class-weight (svc-fit (X3) y3 #:kernel 'linear #:class-weight 'balanced))
+   '(0.75 1.5 1.0))
   (check-cuml-error
    'logic
    "svc-fit: class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got '#hash((a . 0))"

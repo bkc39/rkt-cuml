@@ -329,8 +329,7 @@ double side_penalty(const int32_t* codes, const int32_t* rows, const T* w,
                     int64_t n, double C, int32_t code, bool rest,
                     rmm::cuda_stream_view stream) {
   return total(
-      n,
-      side_penalty_at<T>{codes, rows, w, static_cast<T>(C), code, rest},
+      n, side_penalty_at<T>{codes, rows, w, static_cast<T>(C), code, rest},
       stream);
 }
 
@@ -421,8 +420,8 @@ void threshold_labels(const T* decision, int64_t n, const L* classes, L* out,
                                        rmm::cuda_stream_view);
 
 #define CUMLRKT_SVM_FLOAT(T)                                                   \
-  template void labels_to<T>(const int32_t*, const int32_t*, int64_t,         \
-                             int32_t, T*, rmm::cuda_stream_view);              \
+  template void labels_to<T>(const int32_t*, const int32_t*, int64_t, int32_t, \
+                             T*, rmm::cuda_stream_view);                       \
   template void gather_weights<T>(const T*, const int32_t*, int64_t, T*,       \
                                   rmm::cuda_stream_view);                      \
   template void fold_weights<T>(T*, const int32_t*, const int32_t*, int64_t,   \
@@ -432,8 +431,8 @@ void threshold_labels(const T* decision, int64_t n, const L* classes, L* out,
   template void gather_gram<T>(const T*, int64_t, const int32_t*, int64_t, T*, \
                                rmm::cuda_stream_view);                         \
   template double side_penalty<T>(const int32_t*, const int32_t*, const T*,    \
-                                   int64_t, double, int32_t, bool,             \
-                                   rmm::cuda_stream_view);                     \
+                                  int64_t, double, int32_t, bool,              \
+                                  rmm::cuda_stream_view);                      \
   template int64_t first_infinite_penalty<T>(const T*, int64_t, double,        \
                                              rmm::cuda_stream_view);           \
   template double penalty_total<T>(const T*, int64_t, double,                  \

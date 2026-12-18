@@ -30,7 +30,9 @@
 (define flat-pair
   (for/list ([r (in-list rows)]
              [l (in-list labels)])
-    (if (< l 2) '(1.5 1.5 1.5) r)))
+    (if (< l 2)
+        '(1.5 1.5 1.5)
+        r)))
 
 (define cw-refusal
   "svc-fit: class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got ")
@@ -64,11 +66,13 @@
       (host-weights . ,(zero-for '(2)))]
      ["svc-fit: gamma 'scale: X has zero variance; pass a numeric #:gamma; fitting class 0 against class 1"
       (X . ,flat-pair)]
-     [,(format "svc-fit: X: row ~a, column 0: expected a finite value, got nan; fitting class 0 against class 2"
-               first-two)
+     [,(format
+        "svc-fit: X: row ~a, column 0: expected a finite value, got nan; fitting class 0 against class 2"
+        first-two)
       (X . ,(with-row first-two '(+nan.0 0.0 0.0)))]
-     [,(format "svc-fit: X: row ~a, column 0: expected a finite value, got nan; fitting class 0 against the rest"
-               first-two)
+     [,(format
+        "svc-fit: X: row ~a, column 0: expected a finite value, got nan; fitting class 0 against the rest"
+        first-two)
       (#:decision-function-shape . ovr)
       (X . ,(with-row first-two '(+nan.0 0.0 0.0)))])))
 
@@ -80,8 +84,9 @@
       (#:class-weight . ,(hash 1 1e10))
       (host-weights . ,(for/list ([i (in-range (length labels))])
                          (if (= i first-one) 1e30 1.0)))]
-     [,(format "svc-fit: class-weight: row ~a: C*w overflows float32; lower #:C or rescale the weights; fitting class 0 against class 1"
-               first-one)
+     [,(format
+        "svc-fit: class-weight: row ~a: C*w overflows float32; lower #:C or rescale the weights; fitting class 0 against class 1"
+        first-one)
       (#:C . 1e10)
       (#:class-weight . ,(hash 1 1e30))])))
 

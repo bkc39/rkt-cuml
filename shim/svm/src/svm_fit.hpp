@@ -101,10 +101,10 @@ void require_weight_values(const T* w, int64_t n, const row_names& names,
   }
   const int64_t negative = first_negative(w, n, stream);
   if (negative >= 0) {
-    throw logic_error(std::format(
-        "sample-weight: negative weight {} at row {}",
-        printed(static_cast<double>(read_one(w, negative, stream))),
-        names(negative)));
+    throw logic_error(
+        std::format("sample-weight: negative weight {} at row {}",
+                    printed(static_cast<double>(read_one(w, negative, stream))),
+                    names(negative)));
   }
 }
 
@@ -143,9 +143,9 @@ void require_finite_rows(const matrix<T, int64_t>& x, const row_names& names,
   const int64_t i = first_non_finite(x.data, x.n * x.d, stream);
   if (i >= 0) {
     const T got = read_one(x.data, i, stream);
-    throw logic_error(
-        std::format("X: row {}, column {}: expected a finite value, got {}",
-                    names(i / x.d), i % x.d, printed(static_cast<double>(got))));
+    throw logic_error(std::format(
+        "X: row {}, column {}: expected a finite value, got {}", names(i / x.d),
+        i % x.d, printed(static_cast<double>(got))));
   }
 }
 

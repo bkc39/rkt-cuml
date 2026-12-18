@@ -72,7 +72,9 @@ def fit_recording_variances(model, X, y, w):
 
 def cuml_multiclass_fit(case):
     X, y, w = inputs(case)
-    model = CuSVC(**settings(case), decision_function_shape=case["shape"], output_type="numpy")
+    model = CuSVC(
+        **settings(case), decision_function_shape=case["shape"], output_type="numpy"
+    )
     m = fit_recording_variances(model, X, y, w)
     ests = estimators_of(m)
     out = {
@@ -94,18 +96,34 @@ def cuml_pairs_fit(case):
     gram = case["kernel"] == "precomputed"
     decisions, support, intercept, n_iter = [], [], [], []
     for (negative, positive), gamma in zip(problems(k, case["shape"]), case["gammas"]):
-        idx = np.arange(len(y)) if negative < 0 else np.nonzero((y == negative) | (y == positive))[0]
+        idx = (
+            np.arange(len(y))
+            if negative < 0
+            else np.nonzero((y == negative) | (y == positive))[0]
+        )
         given = dict(settings(case), gamma=gamma, class_weight=None)
         e = CuSVC(**given, output_type="numpy").fit(
-            X[np.ix_(idx, idx)] if gram else X[idx], (y[idx] == positive).astype(np.int32)
+            X[np.ix_(idx, idx)] if gram else X[idx],
+            (y[idx] == positive).astype(np.int32),
+            sample_weight=None if w is None else w[idx],
         )
-        decisions.append(np.asarray(host(e.decision_function(X[:, idx] if gram else X))).ravel())
+        decisions.append(
+            np.asarray(host(e.decision_function(X[:, idx] if gram else X))).ravel()
+        )
         support.extend(int(i) for i in idx[np.asarray(host(e.support_)).ravel()])
         intercept.extend(np.asarray(host(e.intercept_), dtype=X.dtype).ravel())
         n_iter.append(int(np.asarray(host(e.n_iter_)).ravel()[0]))
     raw = np.vstack(decisions).T
-    D = _ovr_decision_function((raw >= 0).astype(int), raw, k) if case["shape"] == "ovo" else raw
-    out = {"support": support, "n_iter": n_iter, "predict": [int(v) for v in D.argmax(1)]}
+    D = (
+        _ovr_decision_function((raw >= 0).astype(int), raw, k)
+        if case["shape"] == "ovo"
+        else raw
+    )
+    out = {
+        "support": support,
+        "n_iter": n_iter,
+        "predict": [int(v) for v in D.argmax(1)],
+    }
     put(out, "decision", D)
     put(out, "intercept", np.asarray(intercept, dtype=X.dtype))
     return out
@@ -113,7 +131,11 @@ def cuml_pairs_fit(case):
 
 def sklearn_multiclass_fit(case):
     X, y, _ = inputs(case)
-    test = from_bits(case["test"], case["dtype"]).reshape(-1, X.shape[1]).astype(np.float64)
+    test = (
+        from_bits(case["test"], case["dtype"])
+        .reshape(-1, X.shape[1])
+        .astype(np.float64)
+    )
     m = SkSVC(**settings(case), break_ties=False).fit(X.astype(np.float64), y)
     return {
         "gamma": float(m._gamma),
@@ -134,7 +156,9 @@ def ovr_decision(case):
 def class_weight(case):
     y = np.asarray(case["y"], dtype=np.int64)
     out = {}
-    put(out, "class_weight", compute_class_weight("balanced", classes=np.unique(y), y=y))
+    put(
+        out, "class_weight", compute_class_weight("balanced", classes=np.unique(y), y=y)
+    )
     return out
 
 

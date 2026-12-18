@@ -110,12 +110,7 @@
           (map (lambda (key) (hash-ref table key)) keys)))
 
 (define/who (class-weights who kind classes cw)
-  (host-weights who
-                (if (device-kind? kind)
-                    real-labels
-                    kind)
-                classes
-                cw))
+  (host-weights who (if (device-kind? kind) real-labels kind) classes cw))
 
 (define (host-weights who kind classes cw)
   (define (weight-key c)

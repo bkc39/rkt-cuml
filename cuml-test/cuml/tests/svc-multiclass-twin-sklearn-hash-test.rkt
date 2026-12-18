@@ -1,7 +1,9 @@
 #lang racket/base
 
 (require (only-in "private/python-env.rkt" test-twin)
-         (only-in "private/svm-multiclass-twin.rkt" check-sklearn-multiclass multiclass-decision-bounds))
+         (only-in "private/svm-multiclass-twin.rkt"
+                  check-sklearn-multiclass
+                  multiclass-decision-bounds))
 
 (test-twin "multiclass labels with a class-weight hash agree with scikit-learn's SVC"
   (for ([kernel (in-list '(linear poly rbf))])

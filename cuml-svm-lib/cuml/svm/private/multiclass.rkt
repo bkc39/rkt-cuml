@@ -138,9 +138,8 @@
       (define winner (if (fl>= v 0.0) j i))
       (flvector-set! votes winner (fl+ (flvector-ref votes winner) 1.0)))
     (for/flvector #:length k
-                  ([vote (in-flvector votes)]
-                   [s (in-flvector sums)])
-      (fl+ vote (fl/ s (fl* 3.0 (fl+ (flabs s) 1.0)))))))
+                  ([vote (in-flvector votes)] [s (in-flvector sums)])
+                  (fl+ vote (fl/ s (fl* 3.0 (fl+ (flabs s) 1.0)))))))
 
 (define (ovr-rows decisions)
   (define m
@@ -148,9 +147,7 @@
       [(cons d _) (flvector-length d)]
       ['() 0]))
   (for/list ([r (in-range m)])
-    (for/flvector #:length (length decisions)
-                  ([d (in-list decisions)])
-      (flvector-ref d r))))
+    (for/flvector #:length (length decisions) ([d (in-list decisions)]) (flvector-ref d r))))
 
 (define (first-maxima rows)
   (for/list ([row (in-list rows)])

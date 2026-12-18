@@ -308,4 +308,3 @@
               "separable ~a blobs give sklearn's labels; the support sets differ only on the margin"
               dt)
     (check-sklearn-twins (sklearn-trials (separable-blobs) dt) #:separable? #t)))
-

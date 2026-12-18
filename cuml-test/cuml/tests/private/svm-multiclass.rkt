@@ -119,10 +119,7 @@
 (define (balanced-rationals labels k)
   (define n (length labels))
   (for/list ([c (in-range k)])
-    (/ n
-       (* k
-          (for/sum ([l (in-list labels)])
-                   (if (= l c) 1 0))))))
+    (/ n (* k (for/sum ([l (in-list labels)]) (if (= l c) 1 0))))))
 
 (define (law-blobs k)
   (match k
@@ -156,8 +153,10 @@
   (define-values (sub-rows sub-labels sub-w) (subset-case rows labels w multipliers problem dt))
   (define index (list->vector (pair-rows labels problem)))
   (define fit
-    (result->svm-fit
-     (svc-fit (on-matrix sub-rows dt) sub-labels #:sample-weight (on-vector sub-w dt) #:kernel kernel)))
+    (result->svm-fit (svc-fit (on-matrix sub-rows dt)
+                              sub-labels
+                              #:sample-weight (on-vector sub-w dt)
+                              #:kernel kernel)))
   (struct-copy svm-fit
                fit
                [support
@@ -195,8 +194,7 @@
     (define-values (rows labels) (law-blobs k))
     (define probe (on-matrix (fresh-rows 200 3 k) dt))
     (test-case (format "~a k ~a ~a ~a" dt k kernel shape)
-      (define m
-        (svc-fit (on-matrix rows dt) labels #:kernel kernel #:decision-function-shape shape))
+      (define m (svc-fit (on-matrix rows dt) labels #:kernel kernel #:decision-function-shape shape))
       (define per
         (for/list ([e (in-list (svc-multiclass-result-estimators m))])
           (device-vector->list (svc-decision-function e probe))))

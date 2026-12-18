@@ -24,9 +24,9 @@ constexpr unsigned pair_seed = 11;
 constexpr double heavy = 1e30;
 constexpr double heavier = 1e10;
 
-const std::vector<int32_t> kernels{
-    CUML_SVM_KERNEL_LINEAR, CUML_SVM_KERNEL_POLY, CUML_SVM_KERNEL_RBF,
-    CUML_SVM_KERNEL_SIGMOID, CUML_SVM_KERNEL_PRECOMPUTED};
+const std::vector<int32_t> kernels{CUML_SVM_KERNEL_LINEAR, CUML_SVM_KERNEL_POLY,
+                                   CUML_SVM_KERNEL_RBF, CUML_SVM_KERNEL_SIGMOID,
+                                   CUML_SVM_KERNEL_PRECOMPUTED};
 
 struct data {
   std::vector<double> x;
@@ -44,16 +44,16 @@ data three_classes() {
     p.codes.push_back(c);
     for (int64_t j = 0; j < pair_cols; ++j) {
       const double centre = (j == c % pair_cols) ? spread : 0.0;
-      p.x.push_back(std::ldexp(std::round(std::ldexp(normal(gen) + centre, 8)),
-                               -8));
+      p.x.push_back(
+          std::ldexp(std::round(std::ldexp(normal(gen) + centre, 8)), -8));
     }
   }
   return p;
 }
 
 data gram_of(const data& p) {
-  data g{std::vector<double>(static_cast<std::size_t>(p.n * p.n)), p.codes,
-         p.n, p.n};
+  data g{std::vector<double>(static_cast<std::size_t>(p.n * p.n)), p.codes, p.n,
+         p.n};
   for (int64_t i = 0; i < p.n; ++i) {
     for (int64_t j = 0; j < p.n; ++j) {
       double s = 0.0;
@@ -136,9 +136,9 @@ fit_out<T> run(const data& p, const call& c) {
   }
   std::optional<filled<double>> cw;
   if (c.class_weight) {
-    cw.emplace(res, *c.class_weight,
-               std::vector<int64_t>{
-                   static_cast<int64_t>(c.class_weight->size())});
+    cw.emplace(
+        res, *c.class_weight,
+        std::vector<int64_t>{static_cast<int64_t>(c.class_weight->size())});
   }
   fit_out<T> o;
   record out(res);
@@ -284,7 +284,8 @@ void fold_is_its_weights() {
     const data p = for_kernel(base, kernel);
     for (const bool weighted : {false, true}) {
       const std::vector<double> given =
-          weighted ? w : std::vector<double>(static_cast<std::size_t>(p.n), 1.0);
+          weighted ? w
+                   : std::vector<double>(static_cast<std::size_t>(p.n), 1.0);
       call with_cw{.n_classes = pair_classes, .negative = 1, .positive = 2};
       with_cw.kernel = kernel;
       with_cw.class_weight = cw;
@@ -329,8 +330,8 @@ void messages_name_rows_of_x() {
   g.x[static_cast<std::size_t>(r * g.n) + first_of(g, 0)] = 0.5;
   call gram = dirty;
   gram.kernel = CUML_SVM_KERNEL_PRECOMPUTED;
-  EXPECT_EQ(run<T>(g, gram).status.rfind(std::format(
-                "X: element ({}, {}) is ", first_of(g, 0), r), 0),
+  EXPECT_EQ(run<T>(g, gram).status.rfind(
+                std::format("X: element ({}, {}) is ", first_of(g, 0), r), 0),
             0U);
   std::vector<double> w(static_cast<std::size_t>(p.n), 1.0);
   w[static_cast<std::size_t>(r)] = -1.0;
@@ -356,9 +357,10 @@ TEST(svc_pair, an_empty_side_is_reported_not_fitted) {
     no_two[i] = p.codes[i] == 2 ? 0.0 : 1.0;
   }
   const auto empty = [&](call c) { return run<double>(p, c).empty; };
-  EXPECT_EQ(empty({.n_classes = 3, .negative = -1, .positive = 1,
-                   .weight = only_one}),
-            -2);
+  EXPECT_EQ(
+      empty(
+          {.n_classes = 3, .negative = -1, .positive = 1, .weight = only_one}),
+      -2);
   EXPECT_EQ(
       empty({.n_classes = 3, .negative = 0, .positive = 2, .weight = no_two}),
       2);
@@ -391,15 +393,22 @@ TEST(svc_pair, the_problem_and_class_weights_are_refused_before_a_fit) {
        "negative: expected -1 or a class code other than positive"},
       {{.n_classes = 2, .negative = 0, .positive = 1},
        "y: row 2: expected a class code 0 or 1"},
-      {{.n_classes = 3, .negative = 0, .positive = 1,
+      {{.n_classes = 3,
+        .negative = 0,
+        .positive = 1,
         .class_weight = std::vector<double>{1.0, 1.0}},
        "class-weight: expected 3 elements, got 2"},
-      {{.n_classes = 3, .negative = 0, .positive = 1,
+      {{.n_classes = 3,
+        .negative = 0,
+        .positive = 1,
         .class_weight = std::vector<double>{1.0, 0.0, 1.0}},
        "class-weight: class 1: expected a finite positive value, got 0"},
-      {{.n_classes = 3, .negative = 0, .positive = 1,
-        .class_weight = std::vector<double>{
-            1.0, std::numeric_limits<double>::infinity(), 1.0}},
+      {{.n_classes = 3,
+        .negative = 0,
+        .positive = 1,
+        .class_weight =
+            std::vector<double>{1.0, std::numeric_limits<double>::infinity(),
+                                1.0}},
        "class-weight: class 1: expected a finite positive value, got inf"},
   };
   for (const refusal& r : table) {
@@ -407,9 +416,9 @@ TEST(svc_pair, the_problem_and_class_weights_are_refused_before_a_fit) {
     const std::string got = run<double>(p, r.c).status;
     EXPECT_EQ(got.rfind(r.prefix, 0), 0U) << got;
   }
-  EXPECT_EQ(run<double>(four, {.n_classes = 3, .negative = 0, .positive = 1})
-                .status,
-            "y: row 3: expected a class code from 0 to 2");
+  EXPECT_EQ(
+      run<double>(four, {.n_classes = 3, .negative = 0, .positive = 1}).status,
+      "y: row 3: expected a class code from 0 to 2");
 }
 
 TEST(svc_pair, an_overflowing_fold_and_penalty_are_refused) {
@@ -418,16 +427,16 @@ TEST(svc_pair, an_overflowing_fold_and_penalty_are_refused) {
   const int32_t r = first_of(p, 1);
   std::vector<double> w(static_cast<std::size_t>(p.n), 1.0);
   w[static_cast<std::size_t>(r)] = heavy;
-  EXPECT_EQ(run<float>(p, {.n_classes = 3,
-                           .negative = 0,
-                           .positive = 1,
-                           .weight = w,
-                           .class_weight = std::vector<double>{1.0, heavier,
-                                                               1.0}})
-                .status,
-            "class-weight: row " + std::to_string(r) +
-                ": the weight times its class weight overflows float32; "
-                "rescale the class weights");
+  EXPECT_EQ(
+      run<float>(p, {.n_classes = 3,
+                     .negative = 0,
+                     .positive = 1,
+                     .weight = w,
+                     .class_weight = std::vector<double>{1.0, heavier, 1.0}})
+          .status,
+      "class-weight: row " + std::to_string(r) +
+          ": the weight times its class weight overflows float32; "
+          "rescale the class weights");
   const std::string got =
       run<float>(p, {.n_classes = 3,
                      .negative = 0,

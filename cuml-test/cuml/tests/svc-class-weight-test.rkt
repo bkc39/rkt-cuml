@@ -63,12 +63,14 @@
             (narrow dt (real->double-flonum q)))))
     (test-case (format "~a k ~a ~a ~a weighted ~a" dt k kernel cw weighted?)
       (law-case "a class-weight hash is the sample weights it folds to"
-        (check-equal? (fits (svc-fit X labels #:kernel kernel #:class-weight cw #:sample-weight (on-vector w dt)))
-                      (fits (svc-fit X
-                                     labels
-                                     #:kernel kernel
-                                     #:sample-weight
-                                     (on-vector (folded (or w (map (lambda (_) 1.0) labels)) labels multipliers dt) dt))))))))
+        (check-equal?
+         (fits (svc-fit X labels #:kernel kernel #:class-weight cw #:sample-weight (on-vector w dt)))
+         (fits (svc-fit X
+                        labels
+                        #:kernel kernel
+                        #:sample-weight
+                        (on-vector (folded (or w (map (lambda (_) 1.0) labels)) labels multipliers dt)
+                                   dt))))))))
 
 (test-gpu "class weights times 2^j with C times 2^-j give the same fit"
   (for* ([dt (in-list dtypes)]
@@ -85,8 +87,10 @@
         (values c (* v (expt 2.0 j)))))
     (test-case (format "~a k ~a ~a j ~a" dt k kernel j)
       (law-case "class weights times 2^j with C times 2^-j give the same fit"
-        (check-equal? (fits (svc-fit X labels #:kernel kernel #:gamma 0.5 #:class-weight scaled #:C (expt 2.0 (- j))))
-                      (fits (svc-fit X labels #:kernel kernel #:gamma 0.5 #:class-weight base)))))))
+        (check-equal?
+         (fits
+          (svc-fit X labels #:kernel kernel #:gamma 0.5 #:class-weight scaled #:C (expt 2.0 (- j))))
+         (fits (svc-fit X labels #:kernel kernel #:gamma 0.5 #:class-weight base)))))))
 
 (test-gpu "class weights of 1 are no class weights"
   (for* ([dt (in-list dtypes)]
@@ -96,5 +100,9 @@
     (define X (on-matrix rows dt))
     (test-case (format "~a k ~a ~a" dt k kernel)
       (law-case "class weights of 1 are no class weights"
-        (check-equal? (fits (svc-fit X labels #:kernel kernel #:class-weight (for/hash ([c (in-range k)]) (values c 1))))
+        (check-equal? (fits (svc-fit X
+                                     labels
+                                     #:kernel kernel
+                                     #:class-weight (for/hash ([c (in-range k)])
+                                                      (values c 1))))
                       (fits (svc-fit X labels #:kernel kernel)))))))
