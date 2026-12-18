@@ -147,8 +147,8 @@
                                      [effective-metric metric]
                                      [effective-p p]))
     result)
-  (unless (float-matrix? fitted)
-    (logic-error "~a: result: X: expected a device-matrix of float32 or float64, got ~e" who fitted))
+  (unless (and (device-matrix? fitted) (eq? (dtype fitted) 'float32))
+    (logic-error "~a: result: X: expected a float32 device-matrix, got ~e" who fitted))
   (define fitted-shape (shape fitted))
   (unless (equal? fitted-shape (list rows columns))
     (logic-error "~a: result: X: expected shape ~a (n-samples-fit by n-features-in), got ~a"

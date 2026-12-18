@@ -211,6 +211,8 @@
 
 (define (shape-forgeries r)
   (define X20 (on (append rows (take rows 8)) 'float32))
+  (define X64 (on rows 'float64))
+  (define X-int32 (device-matrix 12 3 #:dtype 'int32))
   `(("result: X: expected shape (11 3) (n-samples-fit by n-features-in), got (12 3)"
      ,(struct-copy nearest-neighbors-result r [n-samples-fit 11]))
     ("result: X: expected shape (40 3) (n-samples-fit by n-features-in), got (12 3)"
@@ -219,8 +221,12 @@
      ,(struct-copy nearest-neighbors-result r [n-features-in 2]))
     ("result: X: expected shape (12 3) (n-samples-fit by n-features-in), got (20 3)"
      ,(struct-copy nearest-neighbors-result r [X X20]))
-    ("result: X: expected a device-matrix of float32 or float64, got 'X"
-     ,(struct-copy nearest-neighbors-result r [X 'X]))))
+    ("result: X: expected a float32 device-matrix, got 'X"
+     ,(struct-copy nearest-neighbors-result r [X 'X]))
+    (,(format "result: X: expected a float32 device-matrix, got ~e" X64)
+     ,(struct-copy nearest-neighbors-result r [X X64]))
+    (,(format "result: X: expected a float32 device-matrix, got ~e" X-int32)
+     ,(struct-copy nearest-neighbors-result r [X X-int32]))))
 
 (test-gpu "a forged result whose X disagrees with its shape is refused before the search"
   (define r (nearest-neighbors-fit (on rows 'float32)))
