@@ -3532,3 +3532,58 @@ Shim, kernel 4:
 | V2-i | #170's law, "the same duals and intercept within tol" | Strengthen it to **bitwise** on matrices exact in the dtype (G1/G2, 16/16), and state the poly and rbf comparison on decisions (N), since their supports differ (4/8) | Duals within tol: false for poly and rbf, vacuous for exact linear |
 
 Non-PSD matrices are documented only (as V0-m for sigmoid); checking for them needs an eigendecomposition.
+
+## Decisions recorded in leg V3 (#171): multiclass svc and class weights
+
+Probed on the 3090 Ti against Python cuML 26.08 and sklearn 1.8.0, base bd595a7. k ≥ 3 is p binary fits through V0's entry, which gains row selection and class weights; the loop, the order, the vote and the result layout are Racket's.
+
+### The probes the decisions rest on
+
+- **What Python does.** `_fit_multiclass` wraps sklearn's `OneVsOneClassifier` or `OneVsRestClassifier` (on host arrays) around clones of the binary `SVC`, which see the labels 0/1. The outer `SVC` exposes `support_` (concatenated; OvO re-aligned to rows of X, int64; OvR int32), `intercept_`, `n_iter_`, `classes_`, `class_weight_` (float64, length k), `n_classes_` and `fit_status_`; `n_support_`, `dual_coef_`, `support_vectors_` and `_gamma` raise AttributeError.
+- **The decision.** `'ovo'` is n×k float64, exactly `_ovr_decision_function(raw >= 0, raw, k)`; `'ovr'` is n×k in X's dtype, the raw per-class decisions. Python never returns the n×p pairwise values, the opposite naming to sklearn's `decision_function_shape`.
+- **γ `'scale`.** Per binary fit, on that fit's rows (OvO pairs on 300×4: 0.05292, 0.04830, 0.04118; every OvR estimator 0.04670).
+- **Ties.** Predict takes the first maximum for both shapes. A pair votes for its second class where its decision is ≥ 0, −0.0 included.
+- **Composition.** Python multiclass is bitwise the composition of raw binary fits on the class subsets: 64/64 on decision, predict and support (k = 3 300×4 and k = 10 2000×10, both dtypes, four kernels, `'scale` and `'auto`, both shapes); intercepts and n_iter too (k = 3).
+- **`'precomputed`.** OvO raises "Precomputed kernel matrix must be square" (U19); OvR is bitwise. Slicing G[rows, rows] gives exactly linear OvO's bits on dyadic rows.
+- **Class weights and sample weights.** A dict reaches each binary estimator, which re-applies it to its 0/1 labels (U20); `'balanced` is recomputed per binary fit (U21); `sample_weight` is ignored for k ≥ 3 (U22).
+- **Against sklearn.** Ours (per-fit γ, global class weights) agrees with sklearn `SVC` (break_ties False) on held-out labels 0.9675–1.0 at k = 3 and 0.9825–0.995 at k = 10; with one global γ passed, ≥ 0.995.
+- **Memory.** 20000×32 float32, k = 10: one pair fit 1041 MiB, Python OvO 1044 MiB, OvR 1108 MiB, a binary fit on all rows 1105 MiB. The fits run one after another, so the peak is about one binary fit's.
+- **The fold.** w′ᵢ = fl_T(double(wᵢ)·c_{yᵢ}) matches Python 36/36 bitwise on binary fits; folding in T with fl_T(c) fails 6/18 float32 weighted cases.
+- **Exact laws.** Weights × 2ʲ with C × 2⁻ʲ: 48/48 bitwise; a weight vector of ones is bitwise no weights: 24/24.
+
+### The decisions
+
+| id | question | ruling |
+|---|---|---|
+| V3-a | where a binary fit's rows are selected | the binary entry gains n-classes, negative, positive and class-weight, gathers rows on the device into V0's column copy (G[rows, rows] for kernel 4) and maps support back to rows of X; the loop, order, vote and layout stay in Racket |
+| V3-b | class weights across binary fits | global, as sklearn's `SVC`: a row's multiplier is its class's for the whole fit, `'balanced` counts all n rows |
+| V3-c | `'scale` γ at k ≥ 3 | per binary fit, as Python |
+| V3-d | `#:sample-weight` at k ≥ 3 | honoured; each binary fit takes its rows' weights |
+| V3-e | hash keys naming no class | sklearn's rule, shared with logistic regression: refused only alongside a missing class |
+| V3-f | the result for k ≥ 3 | a new `svc-multiclass-result` holding binary `svc-result`s; `svc-result` keeps V0's arity |
+| V3-g | the estimators' classes | `'(0 1)`, Python's `classes_`, for both shapes |
+| V3-h | decision shape and dtype at k ≥ 3 | Python cuML's: n×k, float64 for ovo, X's dtype for ovr |
+| V3-i | where the vote runs | the host, in Racket flonums in numpy's order |
+| V3-j | two existing messages | "y: expected at least two classes, got one (~e)" and "result: expected an svc-result or svc-multiclass-result, got ~e"; every other binary message is V0's |
+| V3-k | `decision-function-shape` at k = 2 | validated at every k |
+| V3-l | Python's concatenated attributes, sklearn's libsvm layout | neither stored |
+| V3-m | a `class-weight` field on binary `svc-result` | no; the binary arity stays V0's |
+
+### The refusals
+
+`exn:fail:cuml`, prefixed `svc-fit: `, in this order.
+
+1–5. V0's steps 1–5.
+5a. `decision-function-shape: expected 'ovo or 'ovr, got ~e`, at every k.
+5b. `class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got ~e`; a value is refused unless its flonum is finite and positive.
+6. `y: expected at least two classes, got one (~e)`.
+6a. The hash against the classes through `class-weights/who`, with logistic regression's messages.
+7+. The estimators in order, each V0's steps 7–15 on its rows, plus `class-weight: row i: the weight times its class weight overflows T; rescale the class weights`; an empty class is V0's message naming the shim's class; a penalty overflow takes the prefix `class-weight:` when only class weights were given. A refusal raised by a sub-fit names rows of X and ends `; fitting class A against class B` or `; fitting class A against the rest`.
+
+The shim refuses a bad problem before any allocation: `n-classes: expected at least 2`, `positive: expected a class code below n-classes`, `negative: expected -1 or a class code other than positive`, and a class-weight view whose length is not n-classes or whose value is not finite and positive.
+
+Predict and the decision function: `result: expected an svc-result or svc-multiclass-result, got ~e`, then V0's column, dtype and intercept checks estimator by estimator.
+
+### Measured on the branch
+
+MEASURED-PLACEHOLDER
