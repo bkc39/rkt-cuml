@@ -55,6 +55,7 @@
          decisions
          dyadic
          dyadic-blobs
+         dyadic-multiclass-blobs
          dyadic-regression
          encoded-labels
          fit-tol
@@ -150,6 +151,25 @@
                      (if (< (coin) flip)
                          (- 1 label)
                          label))))
+
+(define multiclass-step (expt 2 -8))
+
+(define (on-multiclass-grid v)
+  (* multiclass-step (~> v inexact->exact (/ multiclass-step) round)))
+
+(define (dyadic-multiclass-blobs n d k seed #:sep [sep 3/2])
+  (define next (normal-source seed))
+  (define pick (uniform-source (+ seed 7919)))
+  (define centres
+    (for/vector ([_ (in-range k)])
+      (for/list ([_ (in-range d)])
+        (* 2 sep (next)))))
+  (for/lists (rows labels #:result (values rows labels))
+             ([_ (in-range n)])
+             (define label (exact-floor (* k (pick))))
+             (values (for/list ([c (in-list (vector-ref centres label))])
+                       (on-multiclass-grid (+ c (next))))
+                     label)))
 
 (define (fresh-rows n d seed)
   (define-values (rows _labels) (dyadic-blobs n d (+ seed 1000003)))

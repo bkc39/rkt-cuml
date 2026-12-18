@@ -34,6 +34,7 @@
 
 (provide (struct-out fixture)
          (struct-out gram-fixture)
+         (struct-out multiclass-trial)
          (struct-out trial)
          (struct-out twin)
          breast-cancer
@@ -42,9 +43,13 @@
          check-sklearn-twins
          differs-only-on?
          fitted-trials
+         gamma-bits
+         gram-gamma
          one-rounding?
          precomputed-trials
          resolved
+         result->hash
+         scale-gamma
          separable-blobs
          sklearn-bound
          sklearn-trials
@@ -73,6 +78,8 @@
 (struct fixture (name rows labels))
 
 (struct trial (fixture dtype kernel gamma))
+
+(struct multiclass-trial trial (shape))
 
 (struct gram-fixture fixture (kernel))
 
@@ -301,3 +308,4 @@
               "separable ~a blobs give sklearn's labels; the support sets differ only on the margin"
               dt)
     (check-sklearn-twins (sklearn-trials (separable-blobs) dt) #:separable? #t)))
+
