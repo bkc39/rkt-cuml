@@ -142,16 +142,24 @@ void require_gram(const char* what, double magnitude, double weight,
   }
 }
 
-template <typename T>
+template <typename T, typename Names>
 void require_row_norms(const char* name, double largest, const T* x, int64_t n,
-                       int64_t d, rmm::cuda_stream_view stream) {
+                       int64_t d, rmm::cuda_stream_view stream,
+                       const Names& names) {
   const double most = most_row_norm<T>;
   if (!(largest <= most)) {
     const auto [row, squared] = first_large_row(x, n, d, most, stream);
     throw logic_error(std::format(
         "{}: row {}: expected a squared norm of at most {}, got {}; rescale X",
-        name, row, printed(most), printed(squared)));
+        name, names(row), printed(most), printed(squared)));
   }
+}
+
+template <typename T>
+void require_row_norms(const char* name, double largest, const T* x, int64_t n,
+                       int64_t d, rmm::cuda_stream_view stream) {
+  require_row_norms(name, largest, x, n, d, stream,
+                    [](int64_t row) { return row; });
 }
 
 inline constexpr int64_t cache_associativity = 32;
