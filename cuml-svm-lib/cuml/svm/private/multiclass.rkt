@@ -151,8 +151,9 @@
 
 (define (first-maxima rows)
   (for/list ([row (in-list rows)])
-    (for/fold ([best 0])
-              ([v (in-flvector row)]
-               [c (in-naturals)]
-               #:when (fl> v (flvector-ref row best)))
-      c)))
+    (let loop ([best 0]
+               [c 1])
+      (cond
+        [(= c (flvector-length row)) best]
+        [(fl> (flvector-ref row c) (flvector-ref row best)) (loop c (add1 c))]
+        [else (loop best (add1 c))]))))
