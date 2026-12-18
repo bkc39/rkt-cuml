@@ -8,6 +8,7 @@
                   nearest-neighbors-result-effective-p)
          (only-in cuml/neighbors/private/native libcuml-version)
          (only-in json json-null)
+         (only-in racket/function curry)
          (only-in racket/list take)
          (only-in racket/match match-define)
          (only-in racket/math nan?)
@@ -48,6 +49,8 @@
 
 (struct twin (name X Q metric p k dtype) #:transparent)
 
+(struct graph-twin twin (mode) #:transparent)
+
 (define (python-name metric)
   (string-replace (symbol->string metric) "-" "_"))
 
@@ -74,9 +77,8 @@
           'p (p->json p)
           'k k))
 
-(define (graph-request c)
-  (match-define (cons t mode) c)
-  (hash-set (request "cuml-graph" t) 'mode (symbol->string mode)))
+(define (graph-request t)
+  (hash-set (request "cuml-graph" t) 'mode (symbol->string (graph-twin-mode t))))
 
 (define (answers requests)
   (twin-results script
@@ -114,7 +116,7 @@
 
 (define (check-cuml-twins twins)
   (for ([t (in-list twins)]
-        [theirs (in-list (answers (map (lambda (each) (request "cuml-kneighbors" each)) twins)))])
+        [theirs (in-list (answers (map (curry request "cuml-kneighbors") twins)))])
     (test-case (twin-name t)
       (define k (twin-k t))
       (define-values (r Q) (fitted t))
@@ -146,7 +148,7 @@
     (for/list ([t (in-list twins)])
       (struct-copy twin t [k (- (length (twin-X t)) (if (twin-Q t) 0 1))])))
   (for ([t (in-list twins)]
-        [theirs (in-list (answers (map (lambda (each) (request op each)) full)))])
+        [theirs (in-list (answers (map (curry request op) full)))])
     (test-case (format "~a ~a" op (twin-name t))
       (match-define (twin _ X Q metric p k _dt) t)
       (define self (not Q))
@@ -168,27 +170,28 @@
 
 (define self-dropping-metrics '(cosine correlation inner-product))
 
-(define (graph-twins query?)
+(define (graph-twins query? [mode 'distance])
   (for*/list ([c (in-list (referee-cases))]
               #:when (and (= (ncase-seed c) 1) (= (ncase-d c) 3))
               [config (in-list (twin-configs))]
               #:unless (and (not query?) (memq (car config) self-dropping-metrics)))
     (match-define (cons metric p) config)
     (define-values (X Q) (case-rows c metric))
-    (twin (format "~a p ~a ~a ~a" metric p (ncase-name c) (if query? "query" "self"))
-          (if query?
-              X
-              (take X 120))
-          (and query? Q)
-          metric
-          p
-          7
-          'float32)))
+    (graph-twin (format "~a p ~a ~a ~a" metric p (ncase-name c) (if query? "query" "self"))
+                (if query?
+                    X
+                    (take X 120))
+                (and query? Q)
+                metric
+                p
+                7
+                'float32
+                mode)))
 
-(define (check-cuml-graph-twins cases)
-  (for ([c (in-list cases)]
-        [theirs (in-list (answers (map graph-request cases)))])
-    (match-define (cons t mode) c)
+(define (check-cuml-graph-twins twins)
+  (for ([t (in-list twins)]
+        [theirs (in-list (answers (map graph-request twins)))])
+    (define mode (graph-twin-mode t))
     (test-case (format "graph ~a ~a" mode (twin-name t))
       (define G (our-graph t mode))
       (define-values (indptr indices data) (graph-parts G))

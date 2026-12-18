@@ -5,6 +5,6 @@
 
 (test-twin "the graph is Python cuML's: indptr and data bitwise, indices up to ties"
   (check-cuml-graph-twins (for*/list ([query? '(#t #f)]
-                                      [t (in-list (graph-twins query?))]
-                                      [mode '(connectivity distance)])
-                            (cons t mode))))
+                                      [mode '(connectivity distance)]
+                                      [t (in-list (graph-twins query? mode))])
+                            t)))
