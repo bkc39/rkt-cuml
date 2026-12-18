@@ -1,9 +1,15 @@
 #lang racket/base
 
-(require "svm/private/svc.rkt"
+(require (only-in "svm/private/multiclass.rkt" struct:svc-multiclass-result svc-multiclass-result
+                  svc-multiclass-result-class-weight svc-multiclass-result-classes
+                  svc-multiclass-result-decision-function-shape svc-multiclass-result-estimators
+                  svc-multiclass-result-label-kind svc-multiclass-result-n-features-in
+                  svc-multiclass-result?)
+         "svm/private/svc.rkt"
          "svm/private/svr.rkt")
 
-(provide (except-out (all-from-out "svm/private/svc.rkt")
+(provide (struct-out svc-multiclass-result)
+         (except-out (all-from-out "svm/private/svc.rkt")
                      svc-decision-function/who
                      svc-fit/who
                      svc-predict/who)
