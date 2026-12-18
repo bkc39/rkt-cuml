@@ -82,6 +82,24 @@ fit would refuse it.
 (eval:error (nearest-neighbors-kneighbors nn #:n-neighbors 6))
 ]}
 
+@defproc[(nearest-neighbors-kneighbors-graph
+          [result nearest-neighbors-result?]
+          [X (or/c #f device-matrix?) #f]
+          [#:n-neighbors n-neighbors (or/c #f #,int32-count) #f]
+          [#:mode mode (or/c 'connectivity 'distance) 'connectivity]
+          [#:resources resources device-resources? (current-device-resources)])
+         device-csr-matrix?]{
+The k-nearest-neighbour graph as a @racket[device-csr-matrix], m×n, or n×n without X. Row i holds
+k entries, nearest first (indices unsorted), and self is excluded without X. Under
+@racket['distance] the data are kneighbors' distances, else 1.0; a distance of 0 is stored. Data are
+float32, indices and indptr int32. It refuses what @racket[nearest-neighbors-kneighbors] refuses,
+under its own name.
+@examples[#:eval ev #:label #f
+(device-csr-matrix->list* (nearest-neighbors-kneighbors-graph nn Q))
+(device-csr-matrix->list* (nearest-neighbors-kneighbors-graph nn Q #:mode 'distance))
+(eval:error (nearest-neighbors-kneighbors-graph nn Q #:mode 'weights))
+]}
+
 @defproc[(nearest-neighbors-params [base (or/c #f hash?) #f]
                                    [#:n-neighbors n-neighbors #,int32-count 5]
                                    [#:algorithm algorithm (or/c 'auto 'brute) 'auto]
@@ -102,7 +120,8 @@ The hyperparameters of @racket[nearest-neighbors-fit] and @racket[nearest-neighb
                             [#:p p #,p-range 2]
                             [#:resources resources (or/c #f device-resources?) #f])
          nearest-neighbors?]{
-The estimator: @racket[fit] (y ignored, no sample weight) and @racket[kneighbors].
+The estimator: @racket[fit] (y ignored, no sample weight), @racket[kneighbors] and
+@racket[kneighbors-graph].
 @examples[#:eval ev #:label #f
 (define-values (D* I*) (kneighbors (fit (nearest-neighbors #:n-neighbors 2) X) Q))
 (device-matrix->list* I*)

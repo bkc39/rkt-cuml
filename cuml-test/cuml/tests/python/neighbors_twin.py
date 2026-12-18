@@ -45,6 +45,38 @@ def cuml_kneighbors(case):
     return out
 
 
+def csr_of(G):
+    return G.get() if hasattr(G, "get") else G
+
+
+def cuml_graph(case):
+    X, Q = rows(case, "X"), rows(case, "Q")
+    m = CuNN(**settings(case), output_type="numpy").fit(X)
+    G = csr_of(m.kneighbors_graph(Q, case["k"], case["mode"]))
+    out = {
+        "shape": list(G.shape),
+        "indptr": np.asarray(G.indptr).tolist(),
+        "indices": np.asarray(G.indices).tolist(),
+        "dtypes": [str(G.data.dtype), str(G.indices.dtype), str(G.indptr.dtype)],
+    }
+    put(out, "data", np.asarray(G.data))
+    return out
+
+
+def sklearn_graph(case):
+    X, Q = rows(case, "X"), rows(case, "Q")
+    m = SkNN(**settings(case)).fit(X.astype(np.float64))
+    G = m.kneighbors_graph(
+        None if Q is None else Q.astype(np.float64), case["k"], "distance"
+    )
+    rows_of = range(len(G.indptr) - 1)
+    span = [slice(G.indptr[i], G.indptr[i + 1]) for i in rows_of]
+    return {
+        "distances": [G.data[s].tolist() for s in span],
+        "indices": [G.indices[s].tolist() for s in span],
+    }
+
+
 def sklearn_kneighbors(case):
     X, Q = rows(case, "X"), rows(case, "Q")
     m = SkNN(**settings(case)).fit(X.astype(np.float64))
@@ -57,6 +89,8 @@ if __name__ == "__main__":
         {
             "cuml-kneighbors": cuml_kneighbors,
             "sklearn-kneighbors": sklearn_kneighbors,
+            "cuml-graph": cuml_graph,
+            "sklearn-graph": sklearn_graph,
             "params": params_of(CuNN),
         }
     )

@@ -15,6 +15,8 @@
          nearest-neighbors-fit
          nearest-neighbors-fit/who
          nearest-neighbors-kneighbors
+         nearest-neighbors-kneighbors-graph
+         nearest-neighbors-kneighbors-graph/who
          nearest-neighbors-kneighbors/who
          nearest-neighbors-params)
 
@@ -36,6 +38,8 @@
               [correlation 10]
               [haversine 13]
               [jensenshannon 15])
+
+(define-codes graph-layout [matrices 0] [connectivity 1] [distance 2])
 
 (struct nearest-neighbors-result
         (X n-samples-fit n-features-in n-neighbors effective-metric effective-p fit-method index))
@@ -165,3 +169,11 @@
   (define out (deposit-for/who who resources))
   (cuml-neighbors-kneighbors-job who resources fitted X out k (metric-code metric) searched-p)
   (apply values (deposit->list out)))
+
+(define/who (nearest-neighbors-kneighbors-graph who
+                                                result
+                                                [X #f]
+                                                #:n-neighbors [n-neighbors #f]
+                                                #:mode [mode 'connectivity]
+                                                #:resources [resources (current-device-resources)])
+  (error 'unimplemented))

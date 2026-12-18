@@ -4,7 +4,9 @@
          (only-in cuml/neighbors
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
+                  nearest-neighbors-kneighbors-graph
                   nearest-neighbors-result)
+         (only-in racket/list partition)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-pred check-regexp-match test-case)
          (only-in raft device-matrix list*->device-matrix)
@@ -37,6 +39,10 @@
 
 (define (refused message thunk)
   (check-cuml-error 'logic message thunk))
+
+(define searches
+  `((,nearest-neighbors-kneighbors . "nearest-neighbors-kneighbors")
+    (,nearest-neighbors-kneighbors-graph . "nearest-neighbors-kneighbors-graph")))
 
 (define metric-list
   "'euclidean, 'sqeuclidean, 'manhattan, 'chebyshev, 'minkowski, 'canberra, 'cosine, 'correlation, 'inner-product, 'haversine or 'jensenshannon")
@@ -137,8 +143,10 @@
     (test-case (format "~a ~a" dt pattern)
       (refused (prefixed "nearest-neighbors-fit: " pattern) (fit-with dt kws bad))
       (define good ((fit-with dt kws)))
-      (refused (prefixed "nearest-neighbors-kneighbors: " pattern)
-               (lambda () (nearest-neighbors-kneighbors good (on bad dt)))))))
+      (for ([search (in-list searches)])
+        (match-define (cons search-with name) search)
+        (refused (prefixed (string-append name ": ") pattern)
+                 (lambda () (search-with good (on bad dt))))))))
 
 (test-gpu "minkowski at p 60 on X·10, the pinned upstream row, is refused at fit"
   (for ([dt (in-list dtypes)])
@@ -146,37 +154,59 @@
                        #rx"^X: the sum of \\|x − y\\|\\^p can overflow float32 \\(bound ")
              (fit-with dt '((#:metric . minkowski) (#:p . 60)) (scaled-rows rows 10)))))
 
-(test-gpu "kneighbors refuses its result, X and k in order"
-  (for ([dt (in-list dtypes)])
-    (define r (nearest-neighbors-fit (on rows dt)))
-    (refused "nearest-neighbors-kneighbors: result: expected a nearest-neighbors-result, got 'r"
-             (lambda () (nearest-neighbors-kneighbors 'r)))
-    (refused
-     "nearest-neighbors-kneighbors: X: expected #f or a device-matrix of float32 or float64, got 'X"
-     (lambda () (nearest-neighbors-kneighbors r 'X)))
-    (refused "nearest-neighbors-kneighbors: X: expected 3 columns, got 2"
-             (lambda () (nearest-neighbors-kneighbors r (on '((1.0 2.0)) dt))))
-    (refused "nearest-neighbors-kneighbors: X: expected 3 columns, got 2"
-             (lambda () (nearest-neighbors-kneighbors r (device-matrix 0 2 #:dtype dt))))
-    (refused "nearest-neighbors-kneighbors: X: expected at least 1 row, got 0"
-             (lambda () (nearest-neighbors-kneighbors r (device-matrix 0 3 #:dtype dt))))
-    (refused
-     "nearest-neighbors-kneighbors: n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
-     (lambda () (nearest-neighbors-kneighbors r (on rows dt) #:n-neighbors 0)))
-    (refused
-     "nearest-neighbors-kneighbors: n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
-     (lambda () (nearest-neighbors-kneighbors r #:n-neighbors 0)))
-    (refused
-     "nearest-neighbors-kneighbors: n-neighbors: expected at most 12 (the fitted rows), got 13"
-     (lambda () (nearest-neighbors-kneighbors r (on rows dt) #:n-neighbors 13)))
-    (refused (string-append "nearest-neighbors-kneighbors: n-neighbors: expected at most 11 (the "
-                            "fitted rows less one, without X), got 12")
-             (lambda () (nearest-neighbors-kneighbors r #:n-neighbors 12)))
-    (refused (string-append "nearest-neighbors-kneighbors: n-neighbors: expected at most 11 (the "
-                            "fitted rows less one, without X), got 12")
-             (lambda ()
-               (nearest-neighbors-kneighbors (nearest-neighbors-fit (on rows dt)
-                                                                    #:n-neighbors 12))))))
+(define (search-rows dt)
+  `(("result: expected a nearest-neighbors-result, got 'r" r)
+    ("X: expected #f or a device-matrix of float32 or float64, got 'X" #f X)
+    ("X: expected 3 columns, got 2" #f ,(on '((1.0 2.0)) dt))
+    ("X: expected 3 columns, got 2" #f ,(device-matrix 0 2 #:dtype dt))
+    ("X: expected at least 1 row, got 0" #f ,(device-matrix 0 3 #:dtype dt))
+    ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
+     #f
+     ,(on rows dt)
+     (#:n-neighbors . 0))
+    ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" #f (#:n-neighbors . 0))
+    ("n-neighbors: expected at most 12 (the fitted rows), got 13" #f ,(on rows dt) (#:n-neighbors . 13))
+    ("n-neighbors: expected at most 11 (the fitted rows less one, without X), got 12"
+     #f
+     (#:n-neighbors . 12))
+    ("n-neighbors: expected at most 11 (the fitted rows less one, without X), got 12" twelve)))
+
+(define (search-call search-with positional named)
+  (define sorted (sort named keyword<? #:key car))
+  (lambda () (keyword-apply search-with (map car sorted) (map cdr sorted) positional)))
+
+(define (fitted-for which dt)
+  (case which
+    [(r) 'r]
+    [(twelve) (nearest-neighbors-fit (on rows dt) #:n-neighbors 12)]
+    [else (nearest-neighbors-fit (on rows dt))]))
+
+(test-gpu "kneighbors and the graph refuse their result, X and k in order"
+  (for* ([dt (in-list dtypes)]
+         [search (in-list searches)]
+         [row (in-list (search-rows dt))])
+    (match-define (cons search-with name) search)
+    (match-define (list* message which arguments) row)
+    (define-values (named positional) (partition pair? arguments))
+    (test-case (format "~a ~a ~a" dt name message)
+      (refused (string-append name ": " message)
+               (search-call search-with (cons (fitted-for which dt) positional) named)))))
+
+(define mode-rows
+  `(("X: expected #f or a device-matrix of float32 or float64, got 'X" X)
+    ("mode: expected 'connectivity or 'distance, got 'weights")
+    ("mode: expected 'connectivity or 'distance, got 'weights" ,(on '((1.0 2.0)) 'float32))
+    ("mode: expected 'connectivity or 'distance, got \"distance\"" #f (#:mode . "distance"))))
+
+(test-gpu "the graph refuses its mode after X's type"
+  (define r (nearest-neighbors-fit (on rows 'float32)))
+  (for ([row (in-list mode-rows)])
+    (match-define (cons message arguments) row)
+    (define-values (named positional) (partition pair? arguments))
+    (refused (string-append "nearest-neighbors-kneighbors-graph: " message)
+             (search-call nearest-neighbors-kneighbors-graph
+                          (cons r positional)
+                          (if (null? named) '((#:mode . weights)) named)))))
 
 (test-gpu "a one-row fit has no self-mode neighbours"
   (define r (nearest-neighbors-fit (on '((1.0 2.0 3.0)) 'float32)))
@@ -193,17 +223,20 @@
 (define (queries query)
   (list (list (on query 'float32)) '()))
 
-(define (searching forged query)
-  (lambda () (apply nearest-neighbors-kneighbors forged query)))
+(define (searching forged query [search-with nearest-neighbors-kneighbors])
+  (lambda () (apply search-with forged query)))
 
 (test-gpu "a forged result is re-validated before the search"
   (define r (nearest-neighbors-fit (on rows 'float32)))
   (for* ([p (in-list '(0.0 +nan.0 3.4028235e38))]
-         [query (in-list (queries rows))])
-    (refused (string-append "nearest-neighbors-kneighbors: " (p-refused p))
+         [query (in-list (queries rows))]
+         [search (in-list searches)])
+    (match-define (cons search-with name) search)
+    (refused (string-append name ": " (p-refused p))
              (searching
               (struct-copy nearest-neighbors-result r [effective-metric 'minkowski] [effective-p p])
-              query)))
+              query
+              search-with)))
   (refused (string-append "nearest-neighbors-kneighbors: metric 'haversine: result: expected 2 "
                           "columns (latitude and longitude in radians), got 3")
            (lambda ()
@@ -230,12 +263,15 @@
 (test-gpu "a forged result's rows are scanned as fit scans X, before the query"
   (define r (nearest-neighbors-fit (on rows 'float32)))
   (for* ([row (in-list forged-rows)]
-         [query (in-list (queries (with-cell -inf.0)))])
+         [query (in-list (queries (with-cell -inf.0)))]
+         [search (in-list searches)])
     (match-define (list pattern metric bad) row)
-    (refused (prefixed "nearest-neighbors-kneighbors: " pattern)
+    (match-define (cons search-with name) search)
+    (refused (prefixed (string-append name ": ") pattern)
              (searching
               (struct-copy nearest-neighbors-result r [X (on bad 'float32)] [effective-metric metric])
-              query))))
+              query
+              search-with))))
 
 (test-gpu "a forged exact p is searched as its flonum twin"
   (define r (nearest-neighbors-fit (on rows 'float32)))

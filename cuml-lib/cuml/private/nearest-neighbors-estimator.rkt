@@ -2,6 +2,7 @@
 
 (require (only-in cuml/neighbors/private/nearest-neighbors
                   nearest-neighbors-fit/who
+                  nearest-neighbors-kneighbors-graph/who
                   nearest-neighbors-kneighbors/who
                   nearest-neighbors-params)
          (only-in "estimator-support.rkt" define-estimator))
@@ -16,4 +17,5 @@
   #:settings (resources)
   #:no-sample-weight
   #:apply values
-  [kneighbors nearest-neighbors-kneighbors/who])
+  [kneighbors nearest-neighbors-kneighbors/who]
+  [kneighbors-graph nearest-neighbors-kneighbors-graph/who])

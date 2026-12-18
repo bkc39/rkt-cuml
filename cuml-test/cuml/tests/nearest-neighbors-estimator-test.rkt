@@ -7,10 +7,12 @@
                   fit
                   fitted?
                   kneighbors
+                  kneighbors-graph
                   neighbors?)
          (only-in cuml/neighbors
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
+                  nearest-neighbors-kneighbors-graph
                   nearest-neighbors-result-X)
          (only-in racket/match match-define)
          (only-in rackunit check-equal? check-false check-true test-case)
@@ -19,6 +21,7 @@
          (only-in "private/cuml-error.rkt" check-cuml-error)
          (only-in "private/linear-data.rkt" dtypes)
          (only-in "private/neighbors-data.rkt" listed)
+         (only-in "private/neighbors-graph-data.rkt" graph-parts graph-rows)
          (only-in "private/neighbors-oracle.rkt" tie-equal?))
 
 (define rows
@@ -61,6 +64,34 @@
                          (lambda () (nearest-neighbors-kneighbors r Q #:n-neighbors 2)))
       (check-same-search (lambda () (kneighbors e #:n-neighbors 2))
                          (lambda () (nearest-neighbors-kneighbors r #:n-neighbors 2))))))
+
+(define (check-same-graph estimator procedure D)
+  (define-values (indptr indices data) (graph-parts (estimator)))
+  (define-values (indptr* indices* data*) (graph-parts (procedure)))
+  (define k (length (car D)))
+  (check-equal? (list indptr data) (list indptr* data*))
+  (check-true (tie-equal? D (graph-rows k indices) D (graph-rows k indices*))))
+
+(test-gpu "kneighbors-graph equals the procedure, with and without X, in both modes"
+  (define X (list*->device-matrix rows #:dtype 'float32))
+  (define Q (list*->device-matrix (list '(0.1 0.2 0.3) '(1.0 1.0 1.0)) #:dtype 'float32))
+  (define e (fit (nearest-neighbors #:n-neighbors 4 #:metric 'manhattan) X))
+  (define r (nearest-neighbors-fit X #:n-neighbors 4 #:metric 'manhattan))
+  (for* ([query (in-list (list Q #f))]
+         [k (in-list '(#f 2))]
+         [mode (in-list '(connectivity distance))])
+    (define-values (D _I) (nearest-neighbors-kneighbors r query #:n-neighbors k))
+    (test-case (format "~a ~a ~a" (and query 'Q) k mode)
+      (check-same-graph (lambda () (kneighbors-graph e query #:n-neighbors k #:mode mode))
+                        (lambda () (nearest-neighbors-kneighbors-graph r query #:n-neighbors k #:mode mode))
+                        (device-matrix->list* D))))
+  (define-values (D _I) (nearest-neighbors-kneighbors r Q))
+  (check-same-graph (lambda () (kneighbors-graph e Q))
+                    (lambda () (nearest-neighbors-kneighbors-graph r Q #:mode 'connectivity))
+                    (device-matrix->list* D))
+  (check-cuml-error 'logic
+                    "kneighbors-graph: mode: expected 'connectivity or 'distance, got 'weights"
+                    (lambda () (kneighbors-graph e Q #:mode 'weights))))
 
 (test-gpu "the estimator refuses a sample weight, an unfitted search, and names the generic"
   (define X (list*->device-matrix rows #:dtype 'float32))
