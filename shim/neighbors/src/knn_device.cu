@@ -86,6 +86,28 @@ struct outside {
   }
 };
 
+struct graph_row_starts {
+  int64_t k;
+  int32_t* indptr;
+
+  __device__ void operator()(int64_t i) const {
+    indptr[i] = static_cast<int32_t>(i * k);
+  }
+};
+
+struct graph_entry {
+  const float* distances;
+  const int64_t* indices;
+  bool weighted;
+  int32_t* out_indices;
+  float* data;
+
+  __device__ void operator()(int64_t e) const {
+    out_indices[e] = static_cast<int32_t>(indices[e]);
+    data[e] = weighted ? distances[e] : 1.0F;
+  }
+};
+
 }  // namespace
 
 template <typename From, typename To>
@@ -130,6 +152,21 @@ void require_in_range(const int64_t* indices, int64_t count, int64_t n,
         std::format("the search returned index {} outside 0 to {}",
                     read_one(indices, e, stream), n - 1));
   }
+}
+
+graph_parts graph_of(const float* distances, const int64_t* indices, int64_t m,
+                     int64_t k, int64_t n, bool weighted,
+                     rmm::cuda_stream_view stream) {
+  require_in_range(indices, m * k, n, stream);
+  graph_parts g{scratch<int32_t>(m + 1, stream),
+                scratch<int32_t>(m * k, stream), scratch<float>(m * k, stream)};
+  const thrust::counting_iterator<int64_t> cells(0);
+  thrust::for_each(rmm::exec_policy(stream), cells, cells + m + 1,
+                   graph_row_starts{k, g.indptr.data()});
+  thrust::for_each(rmm::exec_policy(stream), cells, cells + (m * k),
+                   graph_entry{distances, indices, weighted, g.indices.data(),
+                               g.data.data()});
+  return g;
 }
 
 template void strided_rows<float, float>(const float*, int64_t, int64_t,

@@ -29,5 +29,5 @@
 (define-job cuml-neighbors-kneighbors-job
             library
             "cuml_neighbors_kneighbors_job"
-            (handle view view deposit _int32 _int32 _double)
+            (handle view view deposit _int32 _int32 _double _int32)
             #:exn exn:fail:cuml)

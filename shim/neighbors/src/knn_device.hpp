@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <rmm/cuda_stream_view.hpp>
+#include <rmm/device_uvector.hpp>
 
 namespace cumlrkt::neighbors {
 
@@ -27,5 +28,17 @@ int64_t first_out_of_range(const int64_t* indices, int64_t count, int64_t lo,
 
 void require_in_range(const int64_t* indices, int64_t count, int64_t n,
                       rmm::cuda_stream_view stream);
+
+struct graph_parts {
+  rmm::device_uvector<int32_t> indptr;
+  rmm::device_uvector<int32_t> indices;
+  rmm::device_uvector<float> data;
+};
+
+// Refuses an index outside 0 to n - 1 before narrowing any to int32; m * k
+// and n must already fit int32.
+graph_parts graph_of(const float* distances, const int64_t* indices, int64_t m,
+                     int64_t k, int64_t n, bool weighted,
+                     rmm::cuda_stream_view stream);
 
 }  // namespace cumlrkt::neighbors

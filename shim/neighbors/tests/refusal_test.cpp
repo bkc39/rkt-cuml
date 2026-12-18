@@ -89,8 +89,9 @@ metered searched(const resources& res, const std::vector<double>& q, int32_t k,
   const filled<T> view(res, as<T>(q), {rows, cols});
   record out(res);
   const allocation_meter meter;
-  const int status = cuml_neighbors_kneighbors(
-      res.handle, x.view(), view.view(), &out.r, k, metric, p);
+  const int status =
+      cuml_neighbors_kneighbors(res.handle, x.view(), view.view(), &out.r, k,
+                                metric, p, CUML_NEIGHBORS_LAYOUT_MATRICES);
   const int64_t peak = meter.peak();
   if (status != RR_OK) {
     expect_untouched(out);
@@ -182,13 +183,15 @@ TEST(Refusal, CountsBeyondTheFittedRowsAndColumnMismatches) {
   const filled<float> x(res, as<float>(grid()), {rows, cols});
   record out(res);
   EXPECT_EQ(outcome(cuml_neighbors_kneighbors(res.handle, x.view(), nullptr,
-                                              &out.r, rows, 1, 0.0)),
+                                              &out.r, rows, 1, 0.0,
+                                              CUML_NEIGHBORS_LAYOUT_MATRICES)),
             "n-neighbors: expected at most 5, got 6");
   expect_untouched(out);
   const filled<float> narrow(res, std::vector<float>(rows * 2, 1.0F),
                              {rows, 2});
-  EXPECT_EQ(outcome(cuml_neighbors_kneighbors(
-                res.handle, x.view(), narrow.view(), &out.r, 2, 1, 0.0)),
+  EXPECT_EQ(outcome(cuml_neighbors_kneighbors(res.handle, x.view(),
+                                              narrow.view(), &out.r, 2, 1, 0.0,
+                                              CUML_NEIGHBORS_LAYOUT_MATRICES)),
             "X: expected 3 columns, got 2");
   expect_untouched(out);
 }
@@ -199,7 +202,8 @@ TEST(Refusal, AnAcceptedSearchDepositsDistancesAndIndices) {
   const filled<float> x(res, as<float>(grid()), {rows, cols});
   record out(res);
   ASSERT_EQ(cuml_neighbors_kneighbors(res.handle, x.view(), nullptr, &out.r, 2,
-                                      CUML_NEIGHBORS_METRIC_MANHATTAN, 0.0),
+                                      CUML_NEIGHBORS_METRIC_MANHATTAN, 0.0,
+                                      CUML_NEIGHBORS_LAYOUT_MATRICES),
             RR_OK)
       << cuml_neighbors_last_error();
   EXPECT_EQ(out.r.count, 2);
@@ -220,7 +224,7 @@ std::string forged(const resources& res, const std::vector<double>& fitted_rows,
   record out(res);
   const int status = cuml_neighbors_kneighbors(
       res.handle, x.view(), query.empty() ? nullptr : q.view(), &out.r, 2,
-      metric, p);
+      metric, p, CUML_NEIGHBORS_LAYOUT_MATRICES);
   if (status != RR_OK) {
     expect_untouched(out);
   }
@@ -356,9 +360,9 @@ int64_t allocations_at(const resources& res, site at, double p) {
   const int status =
       at == site::fit
           ? cuml_neighbors_fit(res.handle, x.view(), &out.r, metric, p)
-          : cuml_neighbors_kneighbors(res.handle, x.view(),
-                                      at == site::self ? nullptr : x.view(),
-                                      &out.r, 2, metric, p);
+          : cuml_neighbors_kneighbors(
+                res.handle, x.view(), at == site::self ? nullptr : x.view(),
+                &out.r, 2, metric, p, CUML_NEIGHBORS_LAYOUT_MATRICES);
   EXPECT_EQ(outcome(status), "accepted");
   return meter.allocations();
 }
@@ -391,7 +395,8 @@ TEST(Refusal, AStridedViewInHostMemoryIsRefused) {
   expect_untouched(out);
   EXPECT_EQ(
       outcome(cuml_neighbors_kneighbors(res.handle, x.view(), &host, &out.r, 2,
-                                        CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0)),
+                                        CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0,
+                                        CUML_NEIGHBORS_LAYOUT_MATRICES)),
       "X: not a view bound to device memory");
   expect_untouched(out);
 }
