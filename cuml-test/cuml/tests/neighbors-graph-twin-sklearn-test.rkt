@@ -2,6 +2,7 @@
 
 (require (only-in "private/neighbors-twin-data.rkt"
                   check-sklearn-twins
+                  graph-search
                   graph-twins
                   sklearn-metrics
                   twin-metric
@@ -17,4 +18,5 @@
                                    [t (in-list (graph-twins query?))]
                                    #:when (refereed? t))
                          t)
-                       #:graph #t))
+                       #:op "sklearn-graph"
+                       #:search graph-search))

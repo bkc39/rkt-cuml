@@ -35,8 +35,7 @@ struct graph_parts {
   rmm::device_uvector<float> data;
 };
 
-// Refuses an index outside 0 to n - 1 before narrowing any to int32; m * k
-// and n must already fit int32.
+// m * k and n must already fit int32.
 graph_parts graph_of(const float* distances, const int64_t* indices, int64_t m,
                      int64_t k, int64_t n, bool weighted,
                      rmm::cuda_stream_view stream);

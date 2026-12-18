@@ -37,6 +37,7 @@
 (provide (struct-out twin)
          check-cuml-graph-twins
          check-cuml-twins
+         graph-search
          graph-twins
          check-sklearn-twins
          neighbors-twin-params
@@ -73,13 +74,13 @@
           'p (p->json p)
           'k k))
 
-(define (answers op twins [modes #f])
+(define (graph-request c)
+  (match-define (cons t mode) c)
+  (hash-set (request "cuml-graph" t) 'mode (symbol->string mode)))
+
+(define (answers requests)
   (twin-results script
-                (for/list ([t (in-list twins)]
-                           [mode (in-list (or modes (map (lambda (_) #f) twins)))])
-                  (if mode
-                      (hash-set (request op t) 'mode (symbol->string mode))
-                      (request op t)))
+                requests
                 #:expected-cuml libcuml-version
                 #:expected-sklearn python-sklearn-version))
 
@@ -88,10 +89,13 @@
   (values (nearest-neighbors-fit (list*->device-matrix X #:dtype dt) #:metric metric #:p p)
           (and Q (list*->device-matrix Q #:dtype dt))))
 
+(define (searched-lists r Q k)
+  (define-values (D I) (nearest-neighbors-kneighbors r Q #:n-neighbors k))
+  (values (device-matrix->list* D) (device-matrix->list* I)))
+
 (define (ours t)
   (define-values (r Q) (fitted t))
-  (define-values (D I) (nearest-neighbors-kneighbors r Q #:n-neighbors (twin-k t)))
-  (values r (device-matrix->list* D) (device-matrix->list* I)))
+  (searched-lists r Q (twin-k t)))
 
 (define (our-graph t mode)
   (define-values (r Q) (fitted t))
@@ -99,7 +103,7 @@
 
 (define (graph-search t)
   (define-values (_indptr indices data) (graph-parts (our-graph t 'distance)))
-  (values #f (graph-rows (twin-k t) data) (graph-rows (twin-k t) indices)))
+  (values (graph-rows (twin-k t) data) (graph-rows (twin-k t) indices)))
 
 (define (clamped metric rows)
   (if (eq? metric 'jensenshannon)
@@ -110,10 +114,11 @@
 
 (define (check-cuml-twins twins)
   (for ([t (in-list twins)]
-        [theirs (in-list (answers "cuml-kneighbors" twins))])
+        [theirs (in-list (answers (map (lambda (t) (request "cuml-kneighbors" t)) twins)))])
     (test-case (twin-name t)
-      (define-values (r D I) (ours t))
       (define k (twin-k t))
+      (define-values (r Q) (fitted t))
+      (define-values (D I) (searched-lists r Q k))
       (define D*
         (clamped (twin-metric t)
                  (sequence->list
@@ -136,13 +141,13 @@
       (* e e)
       e))
 
-(define (check-sklearn-twins twins #:graph [graph? #f])
+(define (check-sklearn-twins twins #:op [op "sklearn-kneighbors"] #:search [search ours])
   (define full
     (for/list ([t (in-list twins)])
       (struct-copy twin t [k (- (length (twin-X t)) (if (twin-Q t) 0 1))])))
   (for ([t (in-list twins)]
-        [theirs (in-list (answers (if graph? "sklearn-graph" "sklearn-kneighbors") full))])
-    (test-case (format "sklearn ~a~a" (if graph? "graph " "") (twin-name t))
+        [theirs (in-list (answers (map (lambda (t) (request op t)) full)))])
+    (test-case (format "~a ~a" op (twin-name t))
       (match-define (twin _ X Q metric p k _dt) t)
       (define self (not Q))
       (define ε-terms (exact-terms metric X (or Q X) #:p p))
@@ -158,7 +163,7 @@
           (when self
             (vector-set! row i (cons 0 (cdr (vector-ref ε-row i)))))
           row))
-      (define-values (_r D I) ((if graph? graph-search ours) t))
+      (define-values (D I) (search t))
       (check-rows metric terms D I k #:self self #:name "TS"))))
 
 (define self-dropping-metrics '(cosine correlation inner-product))
@@ -181,17 +186,16 @@
           'float32)))
 
 (define (check-cuml-graph-twins cases)
-  (define twins (map car cases))
-  (for ([t (in-list twins)]
-        [mode (in-list (map cdr cases))]
-        [theirs (in-list (answers "cuml-graph" twins (map cdr cases)))])
+  (for ([c (in-list cases)]
+        [theirs (in-list (answers (map graph-request cases)))])
+    (match-define (cons t mode) c)
     (test-case (format "graph ~a ~a" mode (twin-name t))
       (define G (our-graph t mode))
       (define-values (indptr indices data) (graph-parts G))
       (define k (twin-k t))
       (match-define (list data*)
         (clamped (twin-metric t) (list (bits->floats 'float32 (hash-ref theirs 'data_bits)))))
-      (define-values (_r D _I) (ours t))
+      (define-values (D _I) (ours t))
       (check-equal? (shape G) (hash-ref theirs 'shape))
       (check-equal? (map symbol->string
                          (list (dtype G) (dtype (csr-indices G)) (dtype (csr-indptr G))))

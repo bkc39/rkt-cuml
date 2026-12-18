@@ -68,13 +68,14 @@
 (define (check-same-graph estimator procedure D)
   (define-values (indptr indices data) (graph-parts (estimator)))
   (define-values (indptr* indices* data*) (graph-parts (procedure)))
-  (define k (length (car D)))
+  (match-define (cons row _) D)
+  (define k (length row))
   (check-equal? (list indptr data) (list indptr* data*))
   (check-true (tie-equal? D (graph-rows k indices) D (graph-rows k indices*))))
 
 (test-gpu "kneighbors-graph equals the procedure, with and without X, in both modes"
   (define X (list*->device-matrix rows #:dtype 'float32))
-  (define Q (list*->device-matrix (list '(0.1 0.2 0.3) '(1.0 1.0 1.0)) #:dtype 'float32))
+  (define Q (list*->device-matrix '((0.1 0.2 0.3) (1.0 1.0 1.0)) #:dtype 'float32))
   (define e (fit (nearest-neighbors #:n-neighbors 4 #:metric 'manhattan) X))
   (define r (nearest-neighbors-fit X #:n-neighbors 4 #:metric 'manhattan))
   (for* ([query (in-list (list Q #f))]

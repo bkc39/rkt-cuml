@@ -4,7 +4,7 @@
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
                   nearest-neighbors-kneighbors-graph)
-         (only-in racket/list make-list take)
+         (only-in racket/list append* make-list split-at take)
          (only-in racket/match match-define)
          (only-in rackunit check-equal? check-false check-true)
          (only-in raft csr-indices csr-indptr device-matrix->list* dtype nnz shape)
@@ -29,14 +29,11 @@
   (check-equal? indptr (stepped-indptr (length Ds) k))
   (check-equal? data
                 (if (eq? mode 'distance)
-                    (apply append Ds)
+                    (append* Ds)
                     (make-list (* k (length Ds)) 1.0)))
   (if exact?
-      (check-equal? indices (apply append Is))
+      (check-equal? indices (append* Is))
       (check-true (tie-equal? Ds Is Ds (graph-rows k indices)))))
-
-(define (split rows n)
-  (values (take rows n) (list-tail rows n)))
 
 (test-gpu "the graph is kneighbors' search, under every metric, with and without X"
   (for* ([metric (in-list all-metrics)]
@@ -44,7 +41,7 @@
          [mode '(connectivity distance)])
     (law-case (format "graph ~a ~a ~a" metric (if query? "query" "self") mode)
       (define d (if (eq? metric 'haversine) 2 8))
-      (define-values (X Q) (split (usable metric (rows-for metric 340 d 11)) 300))
+      (define-values (X Q) (split-at (usable metric (rows-for metric 340 d 11)) 300))
       (check-graph-law (fitted X metric) (and query? (on-matrix (take Q 40) 'float32)) mode #t))))
 
 (define grid-metrics
@@ -55,7 +52,7 @@
          [query? '(#t #f)]
          [mode '(connectivity distance)])
     (law-case (format "graph grid ~a ~a ~a" metric (if query? "query" "self") mode)
-      (define-values (X Q) (split (usable metric (seeded 12 (lambda () (grid-rows 260 4)))) 200))
+      (define-values (X Q) (split-at (usable metric (seeded 12 (lambda () (grid-rows 260 4)))) 200))
       (check-graph-law (fitted X metric) (and query? (on-matrix (take Q 30) 'float32)) mode #f))))
 
 (test-gpu "shape, nnz, dtypes, no self entry, and stored zeros"
