@@ -22,7 +22,8 @@
   (define answers
     (twin-answers svc-twin
                   (for/list ([s (in-list sets)])
-                    (hasheq 'op "class-weight" 'y (cadr s)))))
+                    (match-define (list _ labels) s)
+                    (hasheq 'op "class-weight" 'y labels))))
   (for ([s (in-list sets)]
         [theirs (in-list answers)])
     (match-define (list rows labels) s)
