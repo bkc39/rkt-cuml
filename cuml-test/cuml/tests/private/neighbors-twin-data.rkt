@@ -114,7 +114,7 @@
 
 (define (check-cuml-twins twins)
   (for ([t (in-list twins)]
-        [theirs (in-list (answers (map (lambda (t) (request "cuml-kneighbors" t)) twins)))])
+        [theirs (in-list (answers (map (lambda (each) (request "cuml-kneighbors" each)) twins)))])
     (test-case (twin-name t)
       (define k (twin-k t))
       (define-values (r Q) (fitted t))
@@ -146,7 +146,7 @@
     (for/list ([t (in-list twins)])
       (struct-copy twin t [k (- (length (twin-X t)) (if (twin-Q t) 0 1))])))
   (for ([t (in-list twins)]
-        [theirs (in-list (answers (map (lambda (t) (request op t)) full)))])
+        [theirs (in-list (answers (map (lambda (each) (request op each)) full)))])
     (test-case (format "~a ~a" op (twin-name t))
       (match-define (twin _ X Q metric p k _dt) t)
       (define self (not Q))

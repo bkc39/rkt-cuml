@@ -14,8 +14,8 @@
          (only-in "private/common-data.rkt" scaled-rows)
          (only-in "private/cuml-error.rkt" check-cuml-error prefixed)
          (only-in "private/linear-data.rkt" dtypes)
-         (only-in "private/neighbors-graph-data.rkt" graph-parts)
-         (only-in "private/neighbors-data.rkt" listed))
+         (only-in "private/neighbors-data.rkt" listed)
+         (only-in "private/neighbors-graph-data.rkt" graph-parts))
 
 (define rows
   (for/list ([i (in-range 12)])
