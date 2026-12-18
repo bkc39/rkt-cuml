@@ -3553,8 +3553,8 @@ a forged result either reaches raft's CSR check (an `exn:fail:raft` under
 **Known cost.** raft 0.3's `deposit->device-csr-matrix` re-scans indptr and indices
 (`checked-csr`, `raft/private/csr.rkt`) in a blocking short call, though `graph_of` has already
 range-checked every index and indptr is i·k by construction: an O(nnz) device read and a stream
-sync on the Racket thread. raft 0.3 has no unchecked CSR adopter for a trusted native producer;
-the owner files the raft issue.
+sync on the Racket thread. raft 0.3 has no unchecked CSR adopter for a trusted native producer
+(bkc39/rkt-raft#104).
 
 ### 3. Laws (N1a)
 
