@@ -3,7 +3,8 @@
 # source for the package). `.fmt.rkt` uses fmt's
 # internals, so a bump of fmt or pretty-expressive is a deliberate change:
 # move the rev, update the hash, and re-check `.fmt.rkt` against the new fmt.
-# resyntaxSources is Resyntax at resyntaxRev, which the devshell installs too,
+# resyntaxSources is Resyntax at resyntaxRev (branch `fast` of bkc39/resyntax:
+# upstream, faster, with --jobs, --cache and --make), which the devshell installs too,
 # and its five catalog dependencies pinned for this check alone: the devshell
 # resolves them with --update-deps, so the two can drift. Only the
 # racket-review check installs it, so the copy check can expand
@@ -18,12 +19,12 @@
 }:
 
 let
-  resyntaxRev = "40f3497321f8590eb6a0b7c7984a9116323b7ebf";
+  resyntaxRev = "f6f1c61a90ca472bc95f2ffedf4d8a1f5477f951";
   resyntax = fetchFromGitHub {
-    owner = "jackfirth";
+    owner = "bkc39";
     repo = "resyntax";
     rev = resyntaxRev;
-    hash = "sha256-qd48mLtgWfPiaTN8qzaMxE0Gp48+4OGeXkkaubb/HyQ=";
+    hash = "sha256-3LRW1G3vyxqI69cDEx4uIczB1111+M7nt4o0AVkVv3E=";
   };
   rebellion = fetchFromGitHub {
     owner = "jackfirth";

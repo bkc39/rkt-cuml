@@ -3,7 +3,6 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-cache_dir=/var/tmp/rkt-cuml-resyntax-cache
 timeout_ms=${RESYNTAX_ANALYZER_TIMEOUT:-120000}
 files=()
 base_ref=""
@@ -52,16 +51,6 @@ pr_base() {
   git merge-base HEAD "origin/${branch:-master}" 2>/dev/null || git merge-base HEAD origin/master
 }
 
-cache_key() {
-  {
-    echo "$1"
-    echo "$timeout_ms"
-    git diff "$1" -- '*.rkt' '*.scrbl'
-    raco pkg show --scope user --full-checksum resyntax
-    cat scripts/resyntax.sh scripts/resyntax-rules.rkt
-  } | sha256sum | cut -d' ' -f1
-}
-
 unanalysed() {
   sed -nE 's/^resyntax: analyzer ([^ ]+) (timed out after [0-9]+ ms|failed with error) while analyzing (.*[.](rkt|scrbl))(: .*)?$/\3\t\1/p' |
     sed "s|^$PWD/||" | sort -u |
@@ -103,7 +92,6 @@ report_skipped() {
     }'
 }
 
-key=""
 if [ ${#files[@]} -gt 0 ]; then
   targets=()
   for file in "${files[@]}"; do
@@ -111,27 +99,29 @@ if [ ${#files[@]} -gt 0 ]; then
   done
   what="the given files"
 else
-  raco test scripts/resyntax-rules-test.rkt scripts/resyntax-timeout-test.rkt scripts/resyntax-skip-test.rkt
   if [ -z "$base_ref" ]; then
     base_ref=$(pr_base)
-    key=$(cache_key "$base_ref")
     echo "resyntax: against $base_ref, the merge base with ${RESYNTAX_BASE:-the base branch of the PR}"
+  fi
+  tested=(scripts lint nix flake.nix flake.lock)
+  if [ -n "${CI:-}" ] || ! git diff --quiet "$base_ref" -- "${tested[@]}" ||
+    [ -n "$(git status --porcelain -- "${tested[@]}")" ]; then
+    raco test -y scripts/resyntax-rules-test.rkt scripts/resyntax-timeout-test.rkt scripts/resyntax-skip-test.rkt
   fi
   targets=(--local-git-repository . "$base_ref")
   what=$base_ref
 fi
 
-if [ -n "$key" ] && [ "${RESYNTAX_NO_CACHE:-0}" != 1 ] && [ -e "$cache_dir/$key" ]; then
-  echo "resyntax: unchanged since a run with no suggestions (key $key)"
-  report_unanalysed "$(cat "$cache_dir/$key")"
-  exit 0
+flags=(--make --jobs "${RESYNTAX_JOBS:-$(($(nproc) < 6 ? $(nproc) : 6))}")
+if [ -z "${CI:-}" ] && [ "${RESYNTAX_NO_CACHE:-0}" != 1 ]; then
+  flags+=(--cache "${XDG_CACHE_HOME:-$HOME/.cache}/resyntax")
 fi
 
 echo "resyntax: analyzer timeout $timeout_ms ms"
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 rc=0
-resyntax analyze "${suite[@]}" "${targets[@]}" --analyzer-timeout "$timeout_ms" >"$log" 2>&1 || rc=$?
+resyntax analyze "${flags[@]}" "${suite[@]}" "${targets[@]}" --analyzer-timeout "$timeout_ms" >"$log" 2>&1 || rc=$?
 cat "$log"
 listed=$(unanalysed <"$log")
 report_unanalysed "$listed"
@@ -151,8 +141,4 @@ if [ -n "$listed" ]; then
   echo "resyntax: no suggestions against $what in the analysed files; files not fully analysed: $(wc -l <<<"$listed"), listed above"
 else
   echo "resyntax: no suggestions against $what; every file fully analysed"
-fi
-if [ -n "$key" ]; then
-  mkdir -p "$cache_dir"
-  printf '%s' "$listed" >"$cache_dir/$key"
 fi
