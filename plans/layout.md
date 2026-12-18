@@ -3543,6 +3543,19 @@ The graph refuses what kneighbors refuses, in the same order and under its own n
 `mode: expected 'connectivity or 'distance, got ~e` after X's type. The shim refuses a layout
 outside 0..2 before anything else.
 
+Both searches refuse, in O(1) before the job, a result whose X is not a float device-matrix of
+shape (n-samples-fit n-features-in): `result: X: expected shape (n d) (n-samples-fit by
+n-features-in), got (n′ d′)`. The shim searches X's own rows while the graph takes its column
+count from n-samples-fit, so without it a forged result either reaches raft's CSR check (an
+`exn:fail:raft` under `deposit->device-csr-matrix`) or returns an m×n-samples-fit graph over
+X's rows.
+
+**Known cost.** raft 0.3's `deposit->device-csr-matrix` re-scans indptr and indices
+(`checked-csr`, `raft/private/csr.rkt`) in a blocking short call, though `graph_of` has already
+range-checked every index and indptr is i·k by construction: an O(nnz) device read and a stream
+sync on the Racket thread. raft 0.3 has no unchecked CSR adopter for a trusted native producer;
+the owner files the raft issue.
+
 ### 3. Laws (N1a)
 
 - **G1.** The graph equals kneighbors on the same result, X and k: indptr (0, k, …, mk), data
