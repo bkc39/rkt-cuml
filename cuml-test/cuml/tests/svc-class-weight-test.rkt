@@ -10,13 +10,17 @@
          (only-in "private/common-data.rkt" on-vector)
          (only-in "private/linear-data.rkt" dtypes law-case on-matrix)
          (only-in "private/svm-data.rkt" dyadic-blobs kernels result->svm-fit)
-         (only-in "private/svm-multiclass.rkt" balanced-rationals folded law-blobs multipliers-of narrow))
+         (only-in "private/svm-multiclass.rkt"
+                  balanced-rationals
+                  folded
+                  law-blobs
+                  multipliers-of
+                  narrow))
 
 (define (fits r)
   (if (svc-result? r)
       (list (result->svm-fit r))
       (map result->svm-fit (svc-multiclass-result-estimators r))))
-
 
 (define (data k)
   (if (= k 2)

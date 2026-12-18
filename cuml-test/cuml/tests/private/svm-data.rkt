@@ -161,7 +161,8 @@
   (define next (normal-source seed))
   (define pick (uniform-source (+ seed 7919)))
   (define centres
-    (for/vector #:length k ([_ (in-range k)])
+    (for/vector #:length k
+                ([_ (in-range k)])
       (for/list ([_ (in-range d)])
         (* 2 sep (next)))))
   (for/lists (rows labels #:result (values rows labels))

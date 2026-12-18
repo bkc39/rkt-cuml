@@ -158,7 +158,8 @@ fit_out<T> run(const data& p, const call& c) {
         res.handle, x.view(), codes.view(), w ? w->view() : nullptr,
         cw ? cw->view() : nullptr, &out.r, c.n_classes, c.negative, c.positive,
         c.kernel, default_degree, CUML_SVM_GAMMA_SCALE, 0.0, 0.0, c.C,
-        default_tol, default_cache, -1, default_nochange, &o.gamma, &o.n_iter, &o.n_negative, &o.n_positive, &o.empty);
+        default_tol, default_cache, -1, default_nochange, &o.gamma, &o.n_iter,
+        &o.n_negative, &o.n_positive, &o.empty);
     o.peak = meter.peak();
   }
   o.status = outcome(status);
