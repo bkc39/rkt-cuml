@@ -23,7 +23,13 @@
 
 (test-case "the defaults are Python cuML's brute-force defaults"
   (check-equal? (nearest-neighbors-params)
-                #hasheq((n-neighbors . 5) (algorithm . auto) (metric . euclidean) (p . 2))))
+                #hasheq((n-neighbors . 5) (algorithm . auto)
+                                         (metric . euclidean)
+                                         (p . 2)
+                                         (nlist . 8)
+                                         (nprobe . #f)
+                                         (M . #f)
+                                         (n-bits . 8))))
 
 (test-gpu "the result's fields, and the shapes and dtypes of a search"
   (for ([dt (in-list dtypes)])

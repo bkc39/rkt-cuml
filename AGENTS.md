@@ -12,7 +12,7 @@ Scope: clustering (k-means, DBSCAN, single-linkage agglomerative,
 spectral, HDBSCAN) and metrics (contingency, adjusted Rand, silhouette,
 trustworthiness, R², accuracy, mean squared error), preprocessing (standard
 scaling), decomposition (PCA) and manifold (UMAP, t-SNE, spectral embedding); epic #53 adds the rest of decomposition and
-manifold, and epic #97 linear models (ordinary least squares, `linear-regression`; ridge, `ridge`; lasso and elastic net, `lasso` and `elastic-net`; logistic regression, `logistic-regression`; minibatch SGD, `mbsgd-regressor` and `mbsgd-classifier`), and epic #167 support vector machines (binary `svc` in leg V0, #168), and epic #117 nearest neighbours (exact brute-force `nearest-neighbors` in leg N0, #118). `plans/layout.md` holds the owner's decisions;
+manifold, and epic #97 linear models (ordinary least squares, `linear-regression`; ridge, `ridge`; lasso and elastic net, `lasso` and `elastic-net`; logistic regression, `logistic-regression`; minibatch SGD, `mbsgd-regressor` and `mbsgd-classifier`), and epic #167 support vector machines (binary `svc` in leg V0, #168), and epic #117 nearest neighbours (exact brute-force `nearest-neighbors` in leg N0, #118; the graph and the ivfflat, ivfpq and rbc indexes in leg N1, #119). `plans/layout.md` holds the owner's decisions;
 `plans/starting-notes.md` what rkt-raft established.
 
 ## Layout
@@ -32,8 +32,8 @@ A multi-package repository in typed-racket's style: every package is
 | `cuml-linear-model-lib/` (private) | cuml-linear-model-lib | `cuml/linear-model/private/`: the bodies and their `/who` forms; `glm.rkt`'s `glm-predict`, `flag`, `intercept-flag`, `alpha-value` and `real-value`, shared by the linear models; `elastic-net.rkt`'s `define-cd-result`, each coordinate-descent result struct with its predict; `native.rkt`'s `linear-model-label-jobs` and `current-label-classes-job` (tests count the label jobs by parameterizing it); `mbsgd.rkt`, both MBSGD estimators over one `sgdFit` job; the loader of `libcumlrkt_linear_model.so` |
 | `cuml-svm-lib/` | cuml-svm-lib | `cuml/svm`: `svc-params`, `svc-fit`, `svc-decision-function`, `svc-predict` and the `svc-result` struct (binary; `'precomputed` and multiclass refused) |
 | `cuml-svm-lib/` (private) | cuml-svm-lib | `cuml/svm/private/`: `kernel.rkt` (the kernel and solver settings and their refusals), `svc.rkt` (the bodies and `/who` forms), `native.rkt` (the loader of `libcumlrkt_svm.so`, `svm-label-jobs`, `current-label-classes-job`) |
-| `cuml-neighbors-lib/` | cuml-neighbors-lib | `cuml/neighbors`: `nearest-neighbors-params`, `nearest-neighbors-fit`, `nearest-neighbors-kneighbors`, `nearest-neighbors-kneighbors-graph` and the `nearest-neighbors-result` struct (exact brute force; the approximate algorithms refused) |
-| `cuml-neighbors-lib/` (private) | cuml-neighbors-lib | `cuml/neighbors/private/`: `nearest-neighbors.rkt` (the bodies, `/who` forms, `metric-code` and the refusals of §3 of the N0 decisions), `native.rkt` (the loader of `libcumlrkt_neighbors.so`) |
+| `cuml-neighbors-lib/` | cuml-neighbors-lib | `cuml/neighbors`: `nearest-neighbors-params`, `nearest-neighbors-fit`, `nearest-neighbors-kneighbors`, `nearest-neighbors-kneighbors-graph` and the `nearest-neighbors-result` struct (brute force, ivfflat, ivfpq and rbc; the index a native model) |
+| `cuml-neighbors-lib/` (private) | cuml-neighbors-lib | `cuml/neighbors/private/`: `nearest-neighbors.rkt` (the bodies, `/who` forms, `metric-code`, `algorithm-code` and the refusals of the N0 and N1 decisions), `native.rkt` (the loader of `libcumlrkt_neighbors.so`) |
 | `cuml-core-lib/` (labels) | cuml-core-lib | `cuml/core/private/labels.rkt`: the label kinds, codes and class views every classifier shares, over a `label-jobs` struct of the family's `label_classes` and `label_encode` jobs (each family exports them with `CUMLRKT_LABEL_ENTRIES`, `shim/common/include/cumlrkt/label_entries.hpp`, and binds them with `define-label-jobs`, which also defines the family's `current-label-classes-job` parameter); `weight-view/who` (a device-vector or `#f`) and `y-rows/who` (y's length against X's rows); a device y's classes come from `label_classes`: `class-codes/who` runs it on every device y (svc), `fit-labels/who` only for a class-weight hash on at least one row, so a one-row y meets the same class-weight refusals as a host y before the shim's two-row minimum |
 | `cuml-core-lib/` (scalars) | cuml-core-lib | `cuml/core/private/scalars.rkt`: the hyperparameter checkers the families share, each converting to a flonum before it checks: `positive-value/who`, `nonnegative-value/who`, `finite-value/who`, `bounded-count/who` (`#:least`, default 1, to `int32-max`) and `narrowed/who` (a value that overflows float32, or rounds to 0 there when `#:positive`) |
 | `cuml-lib/` | cuml-lib | `cuml/main.rkt`, re-exporting `cuml/core`, `cuml/estimator`, `cuml/table` and every family; `cuml/table` (`table->device-matrix`, a `datasets-core` table to a device matrix, loading no cuML family or cuML native library); `cuml/private/` (`define-estimator` and `define-predictor` in `estimator-support.rkt`, the estimator wrappers: `kmeans`, `dbscan`, `agglomerative-clustering`, `spectral-clustering`, `hdbscan`, `standard-scaler`, `pca`, `truncated-svd`, `umap`, `tsne`, `spectral-embedding`, `linear-regression`, `ridge`, `lasso`, `elastic-net`, `logistic-regression`, `mbsgd-regressor`, `mbsgd-classifier`, `svc`, `nearest-neighbors` (its `kneighbors` an `applied` clause over `gen:neighbors`), and `table.rkt`, the conversion's body) |
@@ -147,8 +147,9 @@ A fitted model whose state cuML keeps in C++ is a `cumlrkt::model`
 a raft deposit owner. Region 0 is its anchor, a one-int32 device array
 holding its `model_kind` code; the other regions are the model's arrays.
 The SVM family keeps no native model: the fit copies `SvmModel`'s buffers
-into a deposit and frees them in the call. The neighbors family keeps no
-native model in N0; the fit deposits a float32 copy of X.
+into a deposit and frees them in the call. The neighbors family keeps a
+`neighbors_model` (kinds ivfflat, ivfpq, rbc) for approximate fits; brute keeps
+none. Every fit deposits a float32 copy of X.
 
 Native side:
 
@@ -341,7 +342,8 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
 - *nn-js-nan.* After a Jensen–Shannon search `zero_nan` sets a NaN distance
   to 0: cuVS rounds J below 0 for near-identical rows (U-N10).
 - *nn-twin.* `python/neighbors_twin.py` (ops `cuml-kneighbors`,
-  `sklearn-kneighbors`, `params`): Python cuML bitwise up to ties
+  `sklearn-kneighbors`, `params`, `cuml-rbc`, `fit-method`, and `ivf-raw`, a
+  record of U-N11, U-N12 and U-N14, not parity): Python cuML bitwise up to ties
   (`algorithm='brute'`) except a Jensen–Shannon NaN, which must be our 0;
   sklearn within the referee's ε. Ops `cuml-graph` and `sklearn-graph` do
   the same for the graph: indptr and data bitwise, indices up to ties.
@@ -352,6 +354,31 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   and indices and float32 data, rows in neighbour order, zeros kept (Python
   cuML's dtypes). `require_index` on the result already bounds m·(k+1) and
   n·d by 2³¹−1.
+- *nn-index.* `index` is a `native-model` from `deposit->native-model/who`
+  (kind `'ivfflat`, `'ivfpq` or `'rbc`; `#f` under brute force). Native
+  side, `neighbors_model` (`neighbors_model.hpp`) owns the `ML::knnIndex` or
+  the rbc index (`rbc_free_index` in its deleter) and records n, d, metric,
+  p and algorithm. Every refusal comes before the build; the build is the
+  job's last step before the deposits, and `unique_ptr` frees the index on
+  any throw before `publish_model`. rbc_build_index loses its index on a
+  throw (U-N15), so every input its build refuses is refused first. Freed by
+  `native-model-release!`, `with-native-models` or the collector (phantom
+  bytes from `opaque_bytes()`, a lower bound). kneighbors checks the index
+  against the result before any search: `#f` exactly under `'brute`, else a
+  live model of the fit-method's kind (`live-anchor/who`), and natively the
+  model's n, d, metric and p against the result's. The estimator's refit
+  leaves the previous index live.
+- *nn-ivf.* IVF takes euclidean, sqeuclidean, cosine and inner-product
+  (correlation refused, U-N14). After every search `ivf_finish` refuses a
+  row holding a non-finite distance (padding, U-N11), then `sort_rows`
+  stable-sorts each row (descending under inner-product; U-N12). No seed:
+  IVF fits are not reproducible, so IVF tests use recall bars
+  (`neighbors-recall`), never twins.
+- *nn-rbc.* d ≤ 3 (refused at fit); when the searched width (k, k + 1 in
+  self mode) exceeds ⌊√n⌋ the search is brute force on the fitted rows and
+  `fit-method` stays `'rbc`. Exact to N0's L2 ε, not exactly (U-N16).
+  `'auto` is rbc on 2 or 3 columns under euclidean or haversine with
+  n-neighbors² ≤ n, else brute (Python's rule).
 - *nn-struct.* `struct-out nearest-neighbors-result` stays, and kneighbors
   re-scans the fitted rows: raft 0.3's `with-array-views` hands a native call
   a writable view of the result's X, so a result's rows can change after fit
@@ -628,7 +655,9 @@ The repo's own test support, in `cuml-test/cuml/tests/private/`:
 | `neighbors-determinism-data` | D: the configurations, run in this process and in fresh ones (`run-program`) | `neighbors-determinism-test` |
 | `neighbors-twin-data` | the twins over `python/neighbors_twin.py`: `twin`, `twin-configs`, `check-cuml-twins` (TC), `check-sklearn-twins` (TS, R1–R3 on sklearn's distances; `#:graph` takes sklearn's distance graph and ours), `check-cuml-graph-twins` (G3), `neighbors-twin-params` | `neighbors-twin-test`, `neighbors-twin-sklearn-test`, `neighbors-real-digits-twin-test`, `neighbors-real-digits-sklearn-test`, `neighbors-graph-twin-test` |
 | `neighbors-graph-data` | `graph-parts` (a CSR's indptr, indices and data as host lists), `graph-rows` (a flat list cut into rows of k), `stepped-indptr` (0, k, …, mk) | `neighbors-graph-test`, `neighbors-graph-twin-test`, `nearest-neighbors-estimator-test`, `neighbors-twin-data` |
-| `neighbors-digits` | `digits` (the 1797 digits rows as float64 host lists) and `queries` (every ninth row) | the `neighbors-real-digits-*` tests |
+| `neighbors-digits` | `digits` (the 1797 digits rows as float64 host lists) and `queries` (every ninth row) | the `neighbors-real-digits-*` tests, `neighbors-ivf-recall-digits-test` |
+| `neighbors-recall` | A5: `recall` (recall@10 against exact float64 distances, a hit within 1e-6 relative of the k-th), `exact-distances`, `configs` (the four IVF settings d, f, p, q), `bars`, `check-recall-bars` (3 builds per setting, each at least its bar) | the `neighbors-ivf-recall-*` tests |
+| `neighbors-calls` | `call-search` and `keyword-call` (a refusal row's keywords applied in order), `refused`, `searches`, `search-prefix` | `neighbors-refusal-test`, `neighbors-ivf-refusal-test` |
 | `svm-data` | the svc fixtures: `svm-case`, `svm-fit`, `dyadic-blobs n d seed #:sep #:flip`, `fresh-rows`, `kernels`, `kkt-cases` and `weighted-cases` (the law grid), `case-fit`, `svc-result->svm-fit`, `label-encodings` (name, classes, device dtype or `#f`) and `encoded-labels` |
 | `svm-twin-data` | the svc twins over `python/svc_twin.py`: `fixture` (name, rows, labels), `twin-fixtures` (dyadic blobs 300×4 and 2000×10), `breast-cancer` (standardised), `separable-blobs` (sep 8, no flips), `twin-gammas`, `trial` (fixture, dtype, kernel, gamma), `trial-fit`, `check-cuml-twins trials` (T1 bitwise, T2 for `'scale`), `sklearn-trials fixture dtype` (linear, poly and rbf at `'scale`), `check-sklearn-twins trials #:separable?` (S1, S2 and train accuracy; S3: labels equal and the support sets differ only on the margin), `svc-twin-params`; the twin tests split by dtype to stay under the 45 s file timeout |
 | `svm-oracle` | the exact svc oracle: `exact-kernel` (rational for linear and poly, 192-bit bigfloat for rbf and sigmoid), `kkt-of` and `check-kkt` (K1-K7; K6 strictly ascending support, K7 every support vector X's row in the dtype), `exact-decision`, `decision-bound`, `decision-ratio` and `check-referee` (R1) |

@@ -1,6 +1,10 @@
 #lang racket/base
 
-(require (only-in cuml nearest-neighbors nearest-neighbors-model nearest-neighbors?)
+(require (only-in cuml
+                  native-model-released?
+                  nearest-neighbors
+                  nearest-neighbors-model
+                  nearest-neighbors?)
          (only-in cuml/estimator
                   estimator-params
                   estimator-set-params
@@ -13,7 +17,9 @@
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
                   nearest-neighbors-kneighbors-graph
-                  nearest-neighbors-result-X)
+                  nearest-neighbors-result-X
+                  nearest-neighbors-result-fit-method
+                  nearest-neighbors-result-index)
          (only-in racket/match match-define)
          (only-in rackunit check-equal? check-false check-true test-case)
          (only-in raft device-matrix->list* list*->device-matrix)
@@ -110,3 +116,22 @@
   (check-cuml-error 'logic
                     "fit: metric: 'l2 is spelled 'euclidean here"
                     (lambda () (fit (nearest-neighbors #:metric 'l2) X))))
+
+(test-gpu "every algorithm searches through the estimator as through its model, and a refit leaves the first index live"
+  (define X (list*->device-matrix rows #:dtype 'float32))
+  (define Q (list*->device-matrix (list (car rows) '(1.0 1.0 1.0)) #:dtype 'float32))
+  (for ([algorithm (in-list '(brute ivfflat ivfpq rbc))])
+    (test-case (format "~a" algorithm)
+      (define e (fit (nearest-neighbors #:algorithm algorithm #:nlist 4 #:n-neighbors 4) X))
+      (define r (nearest-neighbors-model e))
+      (check-equal? (nearest-neighbors-result-fit-method r) algorithm)
+      (check-same-search (lambda () (kneighbors e Q)) (lambda () (nearest-neighbors-kneighbors r Q)))
+      (check-same-search (lambda () (kneighbors e)) (lambda () (nearest-neighbors-kneighbors r)))
+      (define-values (D _I) (nearest-neighbors-kneighbors r Q))
+      (check-same-graph (lambda () (kneighbors-graph e Q #:mode 'distance))
+                        (lambda () (nearest-neighbors-kneighbors-graph r Q #:mode 'distance))
+                        (device-matrix->list* D))
+      (define refit (nearest-neighbors-model (fit e X)))
+      (check-true (or (eq? algorithm 'brute)
+                      (not (native-model-released? (nearest-neighbors-result-index r)))))
+      (check-equal? (nearest-neighbors-result-fit-method refit) algorithm))))

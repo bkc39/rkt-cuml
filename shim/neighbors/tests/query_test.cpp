@@ -51,7 +51,7 @@ struct found {
 found search(const resources& res, const rr_view* x, const rr_view* q,
              int32_t metric, double p) {
   record out(res);
-  EXPECT_EQ(cuml_neighbors_kneighbors(res.handle, x, q, &out.r, k, metric, p,
+  EXPECT_EQ(brute_kneighbors(res.handle, x, q, &out.r, k, metric, p,
                                       CUML_NEIGHBORS_LAYOUT_MATRICES),
             RR_OK)
       << cuml_neighbors_last_error();

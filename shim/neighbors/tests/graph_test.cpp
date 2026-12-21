@@ -36,7 +36,7 @@ struct matrices {
 
 matrices searched(const resources& res, const rr_view* x, const rr_view* q) {
   record out(res);
-  EXPECT_EQ(cuml_neighbors_kneighbors(res.handle, x, q, &out.r, k,
+  EXPECT_EQ(brute_kneighbors(res.handle, x, q, &out.r, k,
                                       CUML_NEIGHBORS_METRIC_MANHATTAN, 0.0,
                                       CUML_NEIGHBORS_LAYOUT_MATRICES),
             RR_OK)
@@ -48,7 +48,7 @@ graph graphed(const resources& res, const rr_view* x, const rr_view* q,
               int32_t layout) {
   record out(res);
   EXPECT_EQ(
-      cuml_neighbors_kneighbors(res.handle, x, q, &out.r, k,
+      brute_kneighbors(res.handle, x, q, &out.r, k,
                                 CUML_NEIGHBORS_METRIC_MANHATTAN, 0.0, layout),
       RR_OK)
       << cuml_neighbors_last_error();
@@ -114,7 +114,7 @@ TEST(Graph, AnUnknownLayoutIsRefusedBeforeAnything) {
   const filled<float> x(res, points(), {n, d});
   for (const int32_t layout : {-1, 3}) {
     record out(res);
-    EXPECT_EQ(outcome(cuml_neighbors_kneighbors(res.handle, x.view(), nullptr,
+    EXPECT_EQ(outcome(brute_kneighbors(res.handle, x.view(), nullptr,
                                                 &out.r, k, -7, 0.0, layout)),
               "layout: expected 0 (matrices), 1 (connectivity) or 2 "
               "(distance), got " +

@@ -1,0 +1,28 @@
+#lang racket/base
+
+(require (only-in cuml/neighbors nearest-neighbors-kneighbors nearest-neighbors-kneighbors-graph)
+         (only-in racket/function negate)
+         (only-in racket/list append* splitf-at)
+         (only-in "cuml-error.rkt" check-cuml-error))
+
+(provide call-search
+         keyword-call
+         refused
+         search-prefix
+         searches)
+
+(define (refused message thunk)
+  (check-cuml-error 'logic message thunk))
+
+(define searches (list nearest-neighbors-kneighbors nearest-neighbors-kneighbors-graph))
+
+(define (search-prefix search-with)
+  (string-append (symbol->string (object-name search-with)) ": "))
+
+(define (keyword-call proc kws . args)
+  (define sorted (sort kws keyword<? #:key car))
+  (keyword-apply proc (map car sorted) (map cdr sorted) args))
+
+(define (call-search search-with fitted . more)
+  (define-values (args kws) (splitf-at more (negate pair?)))
+  (apply keyword-call search-with (append* kws) fitted args))

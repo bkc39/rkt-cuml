@@ -186,6 +186,26 @@ inline void expect_untouched(const record& out) {
   EXPECT_EQ(out.r.owner, nullptr);
 }
 
+inline int brute_fit(void* handle, const rr_view* x, rr_deposit* out,
+                     int32_t metric, double p) {
+  rr_deposit no_model{};
+  int64_t opaque_bytes = 0;
+  constexpr int32_t nlist = 8;
+  constexpr int32_t nprobe = 2;
+  constexpr int32_t n_bits = 8;
+  return cuml_neighbors_fit(handle, x, out, &no_model, metric, p,
+                            CUML_NEIGHBORS_ALGORITHM_BRUTE, nlist, nprobe, 0,
+                            n_bits, &opaque_bytes);
+}
+
+inline int brute_kneighbors(void* handle, const rr_view* fitted,
+                            const rr_view* query, rr_deposit* out, int32_t k,
+                            int32_t metric, double p, int32_t layout) {
+  return cuml_neighbors_kneighbors(handle, fitted, nullptr, query, out, k,
+                                   metric, p, layout,
+                                   CUML_NEIGHBORS_ALGORITHM_BRUTE);
+}
+
 inline std::string outcome(int status) {
   return status == RR_OK ? std::string("accepted")
                          : std::string(cuml_neighbors_last_error());

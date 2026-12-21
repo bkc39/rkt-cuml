@@ -74,7 +74,7 @@ metered fitted(const resources& res, const std::vector<double>& x,
   record out(res);
   const allocation_meter meter;
   const int status =
-      cuml_neighbors_fit(res.handle, view.view(), &out.r, metric, p);
+      brute_fit(res.handle, view.view(), &out.r, metric, p);
   const int64_t peak = meter.peak();
   if (status != RR_OK) {
     expect_untouched(out);
@@ -90,7 +90,7 @@ metered searched(const resources& res, const std::vector<double>& q, int32_t k,
   record out(res);
   const allocation_meter meter;
   const int status =
-      cuml_neighbors_kneighbors(res.handle, x.view(), view.view(), &out.r, k,
+      brute_kneighbors(res.handle, x.view(), view.view(), &out.r, k,
                                 metric, p, CUML_NEIGHBORS_LAYOUT_MATRICES);
   const int64_t peak = meter.peak();
   if (status != RR_OK) {
@@ -182,14 +182,14 @@ TEST(Refusal, CountsBeyondTheFittedRowsAndColumnMismatches) {
             "n-neighbors: expected at most 6, got 7");
   const filled<float> x(res, as<float>(grid()), {rows, cols});
   record out(res);
-  EXPECT_EQ(outcome(cuml_neighbors_kneighbors(res.handle, x.view(), nullptr,
+  EXPECT_EQ(outcome(brute_kneighbors(res.handle, x.view(), nullptr,
                                               &out.r, rows, 1, 0.0,
                                               CUML_NEIGHBORS_LAYOUT_MATRICES)),
             "n-neighbors: expected at most 5, got 6");
   expect_untouched(out);
   const filled<float> narrow(res, std::vector<float>(rows * 2, 1.0F),
                              {rows, 2});
-  EXPECT_EQ(outcome(cuml_neighbors_kneighbors(res.handle, x.view(),
+  EXPECT_EQ(outcome(brute_kneighbors(res.handle, x.view(),
                                               narrow.view(), &out.r, 2, 1, 0.0,
                                               CUML_NEIGHBORS_LAYOUT_MATRICES)),
             "X: expected 3 columns, got 2");
@@ -201,7 +201,7 @@ TEST(Refusal, AnAcceptedSearchDepositsDistancesAndIndices) {
   const resources res;
   const filled<float> x(res, as<float>(grid()), {rows, cols});
   record out(res);
-  ASSERT_EQ(cuml_neighbors_kneighbors(res.handle, x.view(), nullptr, &out.r, 2,
+  ASSERT_EQ(brute_kneighbors(res.handle, x.view(), nullptr, &out.r, 2,
                                       CUML_NEIGHBORS_METRIC_MANHATTAN, 0.0,
                                       CUML_NEIGHBORS_LAYOUT_MATRICES),
             RR_OK)
@@ -222,7 +222,7 @@ std::string forged(const resources& res, const std::vector<double>& fitted_rows,
   const auto m = static_cast<int64_t>(query.size()) / d;
   const filled<float> q(res, as<float>(query), {std::max<int64_t>(m, 1), d});
   record out(res);
-  const int status = cuml_neighbors_kneighbors(
+  const int status = brute_kneighbors(
       res.handle, x.view(), query.empty() ? nullptr : q.view(), &out.r, 2,
       metric, p, CUML_NEIGHBORS_LAYOUT_MATRICES);
   if (status != RR_OK) {
@@ -359,8 +359,8 @@ int64_t allocations_at(const resources& res, site at, double p) {
   const int32_t metric = CUML_NEIGHBORS_METRIC_MINKOWSKI;
   const int status =
       at == site::fit
-          ? cuml_neighbors_fit(res.handle, x.view(), &out.r, metric, p)
-          : cuml_neighbors_kneighbors(
+          ? brute_fit(res.handle, x.view(), &out.r, metric, p)
+          : brute_kneighbors(
                 res.handle, x.view(), at == site::self ? nullptr : x.view(),
                 &out.r, 2, metric, p, CUML_NEIGHBORS_LAYOUT_MATRICES);
   EXPECT_EQ(outcome(status), "accepted");
@@ -389,12 +389,12 @@ TEST(Refusal, AStridedViewInHostMemoryIsRefused) {
   rr_view host = shaped(*x.view(), {rows, cols}, true);
   host.memory = RR_MEMORY_HOST;
   record out(res);
-  EXPECT_EQ(outcome(cuml_neighbors_fit(res.handle, &host, &out.r,
+  EXPECT_EQ(outcome(brute_fit(res.handle, &host, &out.r,
                                        CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0)),
             "X: not a view bound to device memory");
   expect_untouched(out);
   EXPECT_EQ(
-      outcome(cuml_neighbors_kneighbors(res.handle, x.view(), &host, &out.r, 2,
+      outcome(brute_kneighbors(res.handle, x.view(), &host, &out.r, 2,
                                         CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0,
                                         CUML_NEIGHBORS_LAYOUT_MATRICES)),
       "X: not a view bound to device memory");

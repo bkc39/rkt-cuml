@@ -223,6 +223,15 @@ packet (§4) has the detail.
 | N0 #118 | empty X gives cudaErrorInvalidValue from `coalesced_reduction`, not a check (U-N8) | `brute_force_knn` | refused |
 | N0 #118 | `brute_force_knn` leaks its `new`-ed `id_ranges` when the search throws (read from `knn.cu`) (U-N9) | `brute_force_knn` | the checks keep it from throwing, a forged result included (kneighbors re-checks the result); out of memory still reaches it |
 | N0 #118 | Jensen–Shannon computes J slightly below 0 for near-identical rows and returns √J = NaN, ranked first: referee "offset 400x3/40 seed 1", query row 18 (0.60595363 0 0.39404637) against fitted row 116 (0.60593241 0 0.39406759); also "clustered 400x3/40 seed 1", query row 8 against row 139 (U-N10) | `brute_force_knn` | clamped to 0 |
+| N1 #119 | IVF pads short results with ±inf and a repeated in-range index; a row with no candidates returns an arbitrary row (U-N11) | `approx_knn_search` (ivfflat, ivfpq) | a row with a non-finite distance refused, naming the row and the count held (N1-f) |
+| N1 #119 | IVF rows are unsorted for k > 256: 200 of 200 queries, sets equal to brute's (U-N12) | `approx_knn_search` | a stable segmented sort per row after every IVF search (N1-g) |
+| N1 #119 | ivfflat search with k = 0 raises SIGFPE and the process dies (U-N13) | `approx_knn_search` | k = 0 refused |
+| N1 #119 | IVF correlation: recall 0.36 at full probe, distances off by up to 0.6, and the caller's X and query left changed after the in-place "revert" (U-N14) | `approx_knn_build_index`, `approx_knn_search` | correlation refused under IVF (N1-e) |
+| N1 #119 | `rbc_build_index` `new`s the ball-cover index before `build`, so a throw in `build` leaks it (U-N15) | `rbc_build_index` | every input `build` refuses is refused first; an allocation failure inside the build still leaks |
+| N1 #119 | rbc misses true neighbours by up to 39% relative on σ 1e-3 clusters (n 20000), so "exact" holds only to the expanded-L2 ε (U-N16) | `rbc_knn_query` | documented; A8 tests the set law at N0's euclidean ε |
+| N1 #119 | rbc accepts d ≥ 4 at build and throws at query; k > ⌊√n⌋ throws; k = 0 gives cudaErrorInvalidValue. Python checks d only at kneighbors (U-N17) | `rbc_build_index`, `rbc_knn_query` | d > 3 and k = 0 refused at fit; width > ⌊√n⌋ searched by brute force (N1-h) |
+| N1 #119 | ivfpq has no bound on M (65536 → cuSOLVER geqrf error); nprobe < 0 is silently a full probe (U-N18) | `approx_knn_build_index` | M above d and nprobe below 1 refused (N1-j) |
+| N1 #119 | IVF builds are not reproducible and take no seed (a note, not a bug) (U-N19) | `approx_knn_build_index` | documented; IVF tests use recall bars, never twins (N1-o) |
 
 ## Tooling
 

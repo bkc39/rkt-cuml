@@ -1,13 +1,15 @@
 #lang racket/base
 
-(require (only-in cuml fit kneighbors nearest-neighbors)
+(require (only-in cuml fit kneighbors native-model-released? nearest-neighbors with-native-models)
          (only-in cuml/neighbors
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
                   nearest-neighbors-kneighbors-graph
                   nearest-neighbors-result-effective-metric
-                  nearest-neighbors-result-effective-p)
-         (only-in rackunit check-equal?)
+                  nearest-neighbors-result-effective-p
+                  nearest-neighbors-result-fit-method
+                  nearest-neighbors-result-index)
+         (only-in rackunit check-equal? check-true)
          (only-in raft device-csr-matrix->list* device-matrix->list* list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" check-cuml-error))
@@ -22,6 +24,13 @@
 (test-gpu "the manual: fit, the effective metric and the alias refusal"
   (define nn (nearest-neighbors-fit (X) #:n-neighbors 2))
   (check-equal? (nearest-neighbors-result-effective-metric nn) 'euclidean)
+  (check-equal? (nearest-neighbors-result-fit-method nn) 'rbc)
+  (define ivf (nearest-neighbors-fit (X) #:algorithm 'ivfflat #:nlist 2 #:nprobe 2 #:n-neighbors 2))
+  (check-equal? (with-native-models ([index (nearest-neighbors-result-index ivf)])
+                  (define-values (_D I) (nearest-neighbors-kneighbors ivf (Q)))
+                  (device-matrix->list* I))
+                '((0 1) (3 4)))
+  (check-true (native-model-released? (nearest-neighbors-result-index ivf)))
   (define r1 (nearest-neighbors-fit (X) #:metric 'minkowski #:p 1))
   (check-equal? (nearest-neighbors-result-effective-metric r1) 'manhattan)
   (check-equal? (nearest-neighbors-result-effective-p r1) #f)
