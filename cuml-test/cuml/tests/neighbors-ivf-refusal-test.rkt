@@ -119,8 +119,9 @@
   (define brute (nearest-neighbors-fit X #:algorithm 'brute))
   (define rbc (nearest-neighbors-fit X #:algorithm 'rbc))
   (define index-of
-    (make-keyword-procedure
-     (lambda (kws vs X) (nearest-neighbors-result-index (keyword-apply nearest-neighbors-fit kws vs (list X))))))
+    (make-keyword-procedure (lambda (kws vs X)
+                              (nearest-neighbors-result-index
+                               (keyword-apply nearest-neighbors-fit kws vs (list X))))))
   (define fewer (index-of (on (take rows 39) 'float32) #:algorithm 'ivfflat))
   (define narrower (index-of (on (map cdr rows) 'float32) #:algorithm 'ivfflat))
   (define squared (index-of X #:algorithm 'ivfflat #:metric 'sqeuclidean))

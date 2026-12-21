@@ -81,11 +81,11 @@ struct fitted {
   int64_t opaque_bytes = 0;
 };
 
-int fit(const resources& res, const rr_view* x, fitted& into,
-        int32_t algorithm) {
-  return cuml_neighbors_fit(res.handle, x, &into.out.r, &into.model.r,
-                            CUML_NEIGHBORS_METRIC_EUCLIDEAN, 0.0, algorithm,
-                            nlist, nprobe, 0, 8, &into.opaque_bytes);
+int fit(const resources& res, const rr_view* x, fitted& into, int32_t algorithm,
+        int32_t metric = CUML_NEIGHBORS_METRIC_EUCLIDEAN) {
+  return cuml_neighbors_fit(res.handle, x, &into.out.r, &into.model.r, metric,
+                            0.0, algorithm, nlist, nprobe, 0, 8,
+                            &into.opaque_bytes);
 }
 
 std::string searched(const resources& res, const rr_view* x,
@@ -136,6 +136,59 @@ TEST(NeighborsModel, TheCApiChecksTheModelAgainstTheResult) {
       << cuml_neighbors_last_error();
   EXPECT_EQ(searched(res, fitted_x, anchor, CUML_NEIGHBORS_ALGORITHM_IVFFLAT),
             "model: expected a live model, got a released one");
+}
+
+TEST(NeighborsModel, AMetricTheIndexCannotServeIsRefusedBeforeTheBuild) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const filled<float> x(res, lcg_rows(n, d, 5U), {n, d});
+  const std::string ivf_metrics =
+      "; expected 0 (sqeuclidean), 1 (euclidean), 2 (cosine) or 6 "
+      "(inner-product)";
+  const std::size_t before = registered_models();
+  fitted flat(res);
+  fitted pq(res);
+  fitted rbc(res);
+  EXPECT_EQ(outcome(fit(res, x.view(), flat, CUML_NEIGHBORS_ALGORITHM_IVFFLAT,
+                        CUML_NEIGHBORS_METRIC_CORRELATION)),
+            "metric: code 10 is not supported by ivfflat" + ivf_metrics);
+  EXPECT_EQ(outcome(fit(res, x.view(), pq, CUML_NEIGHBORS_ALGORITHM_IVFPQ,
+                        CUML_NEIGHBORS_METRIC_CORRELATION)),
+            "metric: code 10 is not supported by ivfpq" + ivf_metrics);
+  EXPECT_EQ(outcome(fit(res, x.view(), rbc, CUML_NEIGHBORS_ALGORITHM_RBC,
+                        CUML_NEIGHBORS_METRIC_COSINE)),
+            "metric: code 2 is not supported by rbc; expected 1 (euclidean) "
+            "or 13 (haversine)");
+  EXPECT_EQ(registered_models(), before);
+  expect_untouched(flat.model);
+  expect_untouched(pq.model);
+  expect_untouched(rbc.model);
+}
+
+TEST(NeighborsModel, AnLpIndexIsCheckedForItsP) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const neighbors::index_shape shape{n,
+                                     d,
+                                     CUML_NEIGHBORS_METRIC_MINKOWSKI,
+                                     3.0,
+                                     CUML_NEIGHBORS_ALGORITHM_IVFFLAT,
+                                     nlist,
+                                     0,
+                                     8};
+  const neighbors::neighbors_model lp(handle_of(res), shape,
+                                      std::unique_ptr<ML::knnIndex>{});
+  const matrix<float, int64_t> x{nullptr, n, d};
+  EXPECT_EQ(refusal_of([&] {
+              neighbors::require_model_matches(
+                  lp, x, CUML_NEIGHBORS_METRIC_MINKOWSKI, 3.0);
+            }),
+            "accepted");
+  EXPECT_EQ(refusal_of([&] {
+              neighbors::require_model_matches(
+                  lp, x, CUML_NEIGHBORS_METRIC_MINKOWSKI, 4.0);
+            }),
+            "result: expected the index's p 3, got 4");
 }
 
 }  // namespace
