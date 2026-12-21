@@ -8,7 +8,6 @@
 #include <random>
 #include <string>
 #include <type_traits>
-#include <utility>
 #include <vector>
 
 #include "cumlrkt/svm.h"
@@ -390,6 +389,11 @@ TEST(svc_pair, a_sub_fit_names_rows_of_x) {
   messages_name_rows_of_x<double>();
 }
 
+struct empty_case {
+  call c;
+  int32_t want;
+};
+
 TEST(svc_pair, an_empty_side_is_reported_not_fitted) {
   CUMLRKT_REQUIRE_GPU();
   const data p = three_classes();
@@ -400,15 +404,16 @@ TEST(svc_pair, an_empty_side_is_reported_not_fitted) {
     no_two[i] = p.codes[i] == 2 ? 0.0 : 1.0;
   }
   const std::vector<double> none(static_cast<std::size_t>(p.n), 0.0);
-  const std::vector<std::pair<call, int32_t>> table{
+  const std::vector<empty_case> table{
       {{.n_classes = 3, .negative = -1, .positive = 1, .weight = only_one}, -2},
+      {{.n_classes = 3, .negative = -1, .positive = 2, .weight = no_two}, 2},
       {{.n_classes = 3, .negative = 0, .positive = 2, .weight = no_two}, 2},
       {{.n_classes = 3, .negative = 0, .positive = 1, .weight = no_two}, -1},
       {{.n_classes = 3, .negative = 2, .positive = 1, .weight = no_two}, 2},
       {{.n_classes = 3, .negative = -1, .positive = 0, .weight = none}, 0}};
-  for (const auto& [c, want] : table) {
-    EXPECT_EQ(run<double>(p, c).empty, want)
-        << c.negative << " against " << c.positive;
+  for (const empty_case& e : table) {
+    EXPECT_EQ(run<double>(p, e.c).empty, e.want)
+        << e.c.negative << " against " << e.c.positive;
   }
 }
 
