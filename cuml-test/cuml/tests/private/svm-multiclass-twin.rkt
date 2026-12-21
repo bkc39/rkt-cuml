@@ -114,7 +114,12 @@
   (and (eq? (trial-kernel t) 'precomputed) (eq? (multiclass-trial-shape t) 'ovo)))
 
 (define variance-ulps-departures
-  (hash '("10-class blobs 2000x10" float32 ovo) 2 '("10-class blobs 2000x10" float64 ovo) 2))
+  (hash '("10-class blobs 2000x10" float32 ovo 9)
+        2
+        '("10-class blobs 2000x10" float32 ovo 27)
+        2
+        '("10-class blobs 2000x10" float64 ovo 3)
+        2))
 
 (define (check-scale-gammas m t theirs)
   (match-define (and (struct* trial
@@ -122,14 +127,14 @@
                                                                                      [gamma gamma]))
                      (struct* multiclass-trial ([shape shape])))
     t)
-  (define ulps (hash-ref variance-ulps-departures (list name dt shape) 1))
   (when (eq? gamma 'scale)
     (define d (length (first rows)))
-    (law-case (format "the scale gamma is each binary fit's own, within ~a ulps of Python's variance"
-                      ulps)
+    (law-case "the scale gamma is each binary fit's own, within 1 ulp of Python's variance, 2 at the measured pairs"
       (for ([ours (in-list (our-gammas m))]
             [theirs-gamma (in-list (hash-ref theirs 'gammas_bits))]
-            [variance (in-list (hash-ref theirs 'variances_bits))])
+            [variance (in-list (hash-ref theirs 'variances_bits))]
+            [p (in-naturals)])
+        (define ulps (hash-ref variance-ulps-departures (list name dt shape p) 1))
         (define (at k)
           (scale-gamma d (first (bits->floats dt (list (+ variance k))))))
         (check-equal? theirs-gamma (gamma-bits (at 0)))
