@@ -201,7 +201,8 @@
     (map (lambda (e) (result->kernel-fit svc-result e)) (svc-multiclass-result-estimators result)))
   (for ([fit (in-list fits)])
     (checked-columns/who who fit X))
-  (map (lambda (fit) (device-vector->flvector (decision-values/who who fit X resources))) fits))
+  (for/list ([fit (in-list fits)])
+    (device-vector->flvector (decision-values/who who fit X resources))))
 
 (define (multiclass-rows who result X resources)
   (match-define (struct* svc-multiclass-result ([classes classes] [decision-function-shape shape]))
