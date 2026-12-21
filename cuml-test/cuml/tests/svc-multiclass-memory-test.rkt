@@ -67,5 +67,5 @@
                  #:sample-every 5
                  #:setup setup
                  #:buffers-per-round (+ ovo-buffers ovr-buffers precomputed-buffers balanced-buffers)
-                 #:buffers-per-refusal
-                 (list (+ encoded-codes first-pair-deposit) encoded-codes encoded-codes))
+                 #:buffers-per-refusal encoded-codes
+                 #:mid-fit-buffers first-pair-deposit)
