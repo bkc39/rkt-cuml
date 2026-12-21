@@ -5,7 +5,7 @@
                   cuml-family-libcuml-version
                   cuml-family-library
                   load-family)
-         (only-in ffi/unsafe _double _int32)
+         (only-in ffi/unsafe _double _int32 _int64)
          ;; whole-module: define-runtime-path needs bindings only-in strips
          racket/runtime-path
          (only-in raft/unsafe define-job))

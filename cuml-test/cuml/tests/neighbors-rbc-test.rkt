@@ -5,7 +5,7 @@
                   nearest-neighbors-kneighbors
                   nearest-neighbors-result-fit-method)
          (only-in racket/list append* take)
-         (only-in racket/match match)
+         (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-true)
          (only-in raft device-matrix->list* list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
