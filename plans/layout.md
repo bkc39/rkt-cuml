@@ -3619,3 +3619,16 @@ queries 200 from the same draw.
 | uniform 16 | euclidean | .68 | .75 | .76 | .89 |
 | clustered 32 | euclidean | .99 | .99 | .88 | .89 |
 | normal 8 | euclidean | .79 | .89 | .88 | .93 |
+
+Re-measured on the Racket fixtures, 20 builds per setting: the minimum recall@10 (bar in
+brackets). Every minimum clears its bar + 0.02 except clustered d and f, which are at
+recall 1.0, the ceiling, against a bar of .99.
+
+| data | metric | d | f | p | q |
+|---|---|---|---|---|---|
+| digits | euclidean | .983 (.95) | .995 (.96) | .988 (.95) | .996 (.96) |
+| digits | cosine | .975 (.94) | .990 (.96) | .964 (.91) | .965 (.91) |
+| digits | inner-product | .869 (.83) | .931 (.90) | .953 (.92) | .991 (.96) |
+| uniform 16 | euclidean | .713 (.68) | .786 (.75) | .815 (.76) | .923 (.89) |
+| clustered 32 | euclidean | 1.000 (.99) | 1.000 (.99) | .950 (.88) | .950 (.89) |
+| normal 8 | euclidean | .830 (.79) | .928 (.89) | .903 (.88) | .959 (.93) |
