@@ -7,6 +7,7 @@
          (only-in raft device-matrix->list* list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" law-case)
+         (only-in "private/neighbors-calls.rkt" keyword-call)
          (only-in "private/neighbors-data.rkt"
                   case-rows
                   ncase-d
@@ -26,10 +27,9 @@
 
 (define (searched X Q metric k kws)
   (define r
-    (keyword-apply nearest-neighbors-fit
-                   (append '(#:metric #:n-neighbors) (map car kws))
-                   (append (list metric k) (map cdr kws))
-                   (list (list*->device-matrix X #:dtype 'float32))))
+    (keyword-call nearest-neighbors-fit
+                  (list* (cons '#:metric metric) (cons '#:n-neighbors k) kws)
+                  (list*->device-matrix X #:dtype 'float32)))
   (define-values (D I)
     (nearest-neighbors-kneighbors r (and Q (list*->device-matrix Q #:dtype 'float32))))
   (values (device-matrix->list* D) (device-matrix->list* I)))
