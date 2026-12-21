@@ -4,6 +4,7 @@
 #include <thrust/iterator/zip_iterator.h>
 #include <thrust/sort.h>
 #include <thrust/transform.h>
+#include <thrust/tuple.h>
 #include <thrust/for_each.h>
 #include <thrust/iterator/counting_iterator.h>
 
