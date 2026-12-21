@@ -31,7 +31,8 @@
        (logic-error "~a: classes: expected a list of labels of the result's label kind, got ~e"
                     name
                     classes)]
-      [else (values sv s dual b n-support classes kind n-iter kernel degree gamma coef0 cache-size d)]))
+      [else
+       (values sv s dual b n-support classes kind n-iter kernel degree gamma coef0 cache-size d)]))
   #:property prop:label-codes
   (lambda (who result y resources)
     (match-define (struct* svc-result ([classes classes] [label-kind kind])) result)

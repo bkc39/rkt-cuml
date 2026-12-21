@@ -204,22 +204,20 @@
                   [estimators (hash-ref row 'estimators (svc-multiclass-result-estimators m))]
                   [classes (hash-ref row 'classes (svc-multiclass-result-classes m))]
                   [class-weight (hash-ref row 'class-weight (svc-multiclass-result-class-weight m))]
-                  [n-features-in (hash-ref row 'n-features-in (svc-multiclass-result-n-features-in m))])]
+                  [n-features-in
+                   (hash-ref row 'n-features-in (svc-multiclass-result-n-features-in m))])]
     [_ (struct-copy svc-result m [classes (hash-ref row 'classes (svc-result-classes m))])]))
 
 (test-gpu "the result constructors refuse a forged field"
   (define X (on-matrix rows 'float64))
   (define B (on-matrix binary-rows 'float64))
   (define fits
-    (hash 'multiclass
-          (svc-fit X labels)
-          'multiclass-int32
-          (svc-fit X (on-vector labels 'int32))
-          'binary
-          (svc-fit B binary-labels)
-          'binary-int32
-          (svc-fit B (on-vector binary-labels 'int32))))
+    (hash 'multiclass (svc-fit X labels)
+          'multiclass-int32 (svc-fit X (on-vector labels 'int32))
+          'binary (svc-fit B binary-labels)
+          'binary-int32 (svc-fit B (on-vector binary-labels 'int32))))
   (for ([row (in-list forged-rows)])
     (define message (hash-ref row 'message))
     (test-case message
-      (check-refused message (lambda () (forged (hash-ref fits (hash-ref row 'fit 'multiclass)) row))))))
+      (check-refused message
+                     (lambda () (forged (hash-ref fits (hash-ref row 'fit 'multiclass)) row))))))

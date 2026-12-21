@@ -114,8 +114,8 @@
   (and (eq? (trial-kernel t) 'precomputed) (eq? (multiclass-trial-shape t) 'ovo)))
 
 (define variance-ulps-departures
-  (for/hash ([key (in-list '((float32 9) (float32 27)
-                             (float64 3) (float64 5) (float64 12) (float64 28)))])
+  (for/hash ([key (in-list
+                   '((float32 9) (float32 27) (float64 3) (float64 5) (float64 12) (float64 28)))])
     (match-define (list dt p) key)
     (values (list "10-class blobs 2000x10" dt 'ovo p) 2)))
 
