@@ -8,6 +8,7 @@
 #include <random>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "cumlrkt/svm.h"
@@ -398,26 +399,17 @@ TEST(svc_pair, an_empty_side_is_reported_not_fitted) {
     only_one[i] = p.codes[i] == 1 ? 1.0 : 0.0;
     no_two[i] = p.codes[i] == 2 ? 0.0 : 1.0;
   }
-  const auto empty = [&](const call& c) { return run<double>(p, c).empty; };
-  EXPECT_EQ(
-      empty(
-          {.n_classes = 3, .negative = -1, .positive = 1, .weight = only_one}),
-      -2);
-  EXPECT_EQ(
-      empty({.n_classes = 3, .negative = 0, .positive = 2, .weight = no_two}),
-      2);
-  EXPECT_EQ(
-      empty({.n_classes = 3, .negative = 0, .positive = 1, .weight = no_two}),
-      -1);
-  EXPECT_EQ(
-      empty({.n_classes = 3, .negative = 2, .positive = 1, .weight = no_two}),
-      2);
-  EXPECT_EQ(empty({.n_classes = 3,
-                   .negative = -1,
-                   .positive = 0,
-                   .weight = std::vector<double>(static_cast<std::size_t>(p.n),
-                                                 0.0)}),
-            0);
+  const std::vector<double> none(static_cast<std::size_t>(p.n), 0.0);
+  const std::vector<std::pair<call, int32_t>> table{
+      {{.n_classes = 3, .negative = -1, .positive = 1, .weight = only_one}, -2},
+      {{.n_classes = 3, .negative = 0, .positive = 2, .weight = no_two}, 2},
+      {{.n_classes = 3, .negative = 0, .positive = 1, .weight = no_two}, -1},
+      {{.n_classes = 3, .negative = 2, .positive = 1, .weight = no_two}, 2},
+      {{.n_classes = 3, .negative = -1, .positive = 0, .weight = none}, 0}};
+  for (const auto& [c, want] : table) {
+    EXPECT_EQ(run<double>(p, c).empty, want)
+        << c.negative << " against " << c.positive;
+  }
 }
 
 struct refusal {

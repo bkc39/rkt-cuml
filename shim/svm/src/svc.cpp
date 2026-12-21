@@ -237,6 +237,8 @@ constexpr double svc_epsilon = 0.1;
 
 extern "C" {
 
+// The C signature's parameter order is the spec's (positive beside kernel).
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
 int cuml_svm_svc_fit(void* handle, const rr_view* x, const rr_view* codes,
                      const rr_view* sample_weight, const rr_view* class_weight,
                      rr_deposit* out, int32_t n_classes, int32_t negative,
@@ -246,6 +248,7 @@ int cuml_svm_svc_fit(void* handle, const rr_view* x, const rr_view* codes,
                      int32_t nochange_steps, double* gamma_used,
                      int32_t* n_iter, int32_t* n_negative, int32_t* n_positive,
                      int32_t* empty_class) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
   return cumlrkt::guarded(
       handle,
       {{"X", x},
