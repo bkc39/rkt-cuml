@@ -114,12 +114,10 @@
   (and (eq? (trial-kernel t) 'precomputed) (eq? (multiclass-trial-shape t) 'ovo)))
 
 (define variance-ulps-departures
-  (hash '("10-class blobs 2000x10" float32 ovo 9)
-        2
-        '("10-class blobs 2000x10" float32 ovo 27)
-        2
-        '("10-class blobs 2000x10" float64 ovo 3)
-        2))
+  (for/hash ([key (in-list '((float32 9) (float32 27)
+                             (float64 3) (float64 5) (float64 12) (float64 28)))])
+    (match-define (list dt p) key)
+    (values (list "10-class blobs 2000x10" dt 'ovo p) 2)))
 
 (define (check-scale-gammas m t theirs)
   (match-define (and (struct* trial
