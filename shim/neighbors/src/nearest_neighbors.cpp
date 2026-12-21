@@ -119,8 +119,8 @@ void fit_into(const raft::handle_t& handle, const rr_view* view,
   require_index_fits(o, x.rows.n, x.rows.d);
   std::unique_ptr<buffer<float>> copy =
       narrowed_checked(x.rows, {o.metric, o.p}, stream);
-  *into.opaque_bytes = publish_fit(handle, std::move(copy), x.rows.n,
-                                   x.rows.d, o, into.out, into.model_out);
+  *into.opaque_bytes = publish_fit(handle, std::move(copy), x.rows.n, x.rows.d,
+                                   o, into.out, into.model_out);
 }
 
 struct search {
@@ -296,8 +296,8 @@ void kneighbors(const raft::handle_t& h, const rr_view* fitted,
     search_rows(h, x, query, into, s);
     return;
   }
-  const auto use = use_model<neighbors_model>(model, "model", kind_of(algorithm),
-                                              stream_of(h));
+  const auto use = use_model<neighbors_model>(model, "model",
+                                              kind_of(algorithm), stream_of(h));
   require_model_matches(*use, x, s.metric, s.p);
   s.model = &*use;
   search_rows(h, x, query, into, s);
@@ -320,14 +320,13 @@ int cuml_neighbors_fit(void* handle, const rr_view* x, rr_deposit* out,
         .opaque_bytes = raftrkt::require(opaque_bytes, "opaque-bytes")};
     cumlrkt::neighbors::require_metric(metric);
     cumlrkt::neighbors::require_minkowski_p(metric, p);
-    const cumlrkt::neighbors::index_options o{
-        .algorithm = algorithm,
-        .metric = metric,
-        .p = p,
-        .nlist = nlist,
-        .nprobe = nprobe,
-        .pq_dim = m,
-        .n_bits = n_bits};
+    const cumlrkt::neighbors::index_options o{.algorithm = algorithm,
+                                              .metric = metric,
+                                              .p = p,
+                                              .nlist = nlist,
+                                              .nprobe = nprobe,
+                                              .pq_dim = m,
+                                              .n_bits = n_bits};
     cumlrkt::neighbors::require_index_options(o);
     cumlrkt::on_floats(x, "X", [&](auto tag) {
       cumlrkt::neighbors::fit_into<decltype(tag)>(h, x, into, o);

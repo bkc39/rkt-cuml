@@ -49,9 +49,8 @@ void require_model_matches(const neighbors_model& m,
 
 // Sorts each row by distance, refusing first a row the probed lists could
 // not fill (its padding is non-finite); name is the query's name.
-void ivf_finish(search_parts& found, int64_t m, int64_t width,
-                bool descending, const char* name,
-                rmm::cuda_stream_view stream);
+void ivf_finish(search_parts& found, int64_t m, int64_t width, bool descending,
+                const char* name, rmm::cuda_stream_view stream);
 
 search_parts ivf_searched(const raft::handle_t& handle, neighbors_model& model,
                           float* query, int64_t m, int64_t width,

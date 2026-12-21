@@ -21,10 +21,9 @@
 (define recall-k 10)
 
 (define configs
-  '((d ivfflat ())
-    (f ivfflat ((#:nlist . 16) (#:nprobe . 4)))
-    (p ivfpq ())
-    (q ivfpq ((#:nlist . 16) (#:nprobe . 8)))))
+  '((d ivfflat ()) (f ivfflat ((#:nlist . 16) (#:nprobe . 4)))
+                   (p ivfpq ())
+                   (q ivfpq ((#:nlist . 16) (#:nprobe . 8)))))
 
 (define bars
   #hash(((digits euclidean) . (0.95 0.96 0.95 0.96))
@@ -38,10 +37,15 @@
   (for/flvector #:length (length row) ([v (in-list row)]) (exact->inexact v)))
 
 (define (dot a b)
-  (for/fold ([s 0.0]) ([x (in-flvector a)] [y (in-flvector b)]) (+ s (* x y))))
+  (for/fold ([s 0.0])
+            ([x (in-flvector a)]
+             [y (in-flvector b)])
+    (+ s (* x y))))
 
 (define (squared-distance a b)
-  (for/fold ([s 0.0]) ([x (in-flvector a)] [y (in-flvector b)])
+  (for/fold ([s 0.0])
+            ([x (in-flvector a)]
+             [y (in-flvector b)])
     (define δ (- x y))
     (+ s (* δ δ))))
 
@@ -51,22 +55,27 @@
   (for/vector ([q (in-list Q)])
     (define fq (row->flvector q))
     (define qn (sqrt (dot fq fq)))
-    (for/flvector #:length (length xs) ([x (in-list xs)] [xn (in-list norms)])
-      (case metric
-        [(euclidean) (squared-distance fq x)]
-        [(cosine) (- 1.0 (/ (dot fq x) (* qn xn)))]
-        [else (- (dot fq x))]))))
+    (for/flvector #:length (length xs)
+                  ([x (in-list xs)] [xn (in-list norms)])
+                  (case metric
+                    [(euclidean) (squared-distance fq x)]
+                    [(cosine) (- 1.0 (/ (dot fq x) (* qn xn)))]
+                    [else (- (dot fq x))]))))
 
 (define (kth row k)
-  (list-ref (sort (for/list ([v (in-flvector row)]) v) <) (sub1 k)))
+  (list-ref (sort (for/list ([v (in-flvector row)])
+                    v)
+                  <)
+            (sub1 k)))
 
 (define (recall E I-rows k)
   (define per-row
-    (for/list ([row (in-vector E)] [I (in-list I-rows)])
+    (for/list ([row (in-vector E)]
+               [I (in-list I-rows)])
       (define e-k (kth row k))
       (define hits
         (for/sum ([j (in-list I)])
-          (if (<= (flvector-ref row j) (+ e-k (* 1e-6 (abs e-k)) 1e-9)) 1 0)))
+                 (if (<= (flvector-ref row j) (+ e-k (* 1e-6 (abs e-k)) 1e-9)) 1 0)))
       (/ hits (exact->inexact k))))
   (/ (apply + per-row) (length per-row)))
 

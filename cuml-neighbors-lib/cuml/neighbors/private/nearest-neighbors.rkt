@@ -185,8 +185,7 @@
                             (or searched-p 0.0)
                             (algorithm-code method)
                             nlist
-                            (or nprobe
-                                (if (eq? method 'ivfpq) 3 2))
+                            (or nprobe (if (eq? method 'ivfpq) 3 2))
                             (or M 0)
                             n-bits))
   (match-define (list copy) (deposit->list out))

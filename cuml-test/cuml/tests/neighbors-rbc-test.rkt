@@ -25,8 +25,10 @@
   (append* (for/list ([row (in-list (uniform-rows (quotient n 4) d))])
              (list row row row row))))
 
-(define kinds `((uniform ,uniform-rows) (grid ,grid-rows) (clustered ,clustered-rows)
-                                        (duplicates ,duplicated-rows)))
+(define kinds
+  `((uniform ,uniform-rows) (grid ,grid-rows)
+                            (clustered ,clustered-rows)
+                            (duplicates ,duplicated-rows)))
 
 (define (rows-of make d seed)
   (define all (seeded seed (lambda () (make (+ n 40) d))))
@@ -46,7 +48,7 @@
   (for*/list ([(D-row I-row q) (in-parallel D I Q)]
               [(dist j) (in-parallel D-row I-row)]
               [exact (in-value (sqrt (for/sum ([a (in-list q)] [b (in-list (list-ref X j))])
-                                       (expt (- (inexact->exact a) (inexact->exact b)) 2))))]
+                                              (expt (- (inexact->exact a) (inexact->exact b)) 2))))]
               #:unless (<= (abs (- (inexact->exact dist) exact)) (* γ exact)))
     (list j dist exact)))
 
@@ -89,8 +91,9 @@
       (check-equal? (list D I) (list D* I*) (format "~a k ~a" metric k)))))
 
 (test-gpu "rbc on float64 rows is rbc on their float32 rounding, bitwise"
-  (define X (seeded 74 (lambda () (map (lambda (row) (map (lambda (v) (+ v 1e-9)) row))
-                                       (uniform-rows 300 2)))))
+  (define X
+    (seeded 74
+            (lambda () (map (lambda (row) (map (lambda (v) (+ v 1e-9)) row)) (uniform-rows 300 2)))))
   (define Q (take X 20))
   (for ([query (in-list (list Q #f))])
     (define-values (D I) (searched X query 7 #:algorithm 'rbc #:dtype 'float64))

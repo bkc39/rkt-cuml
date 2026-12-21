@@ -30,7 +30,8 @@
                    (append '(#:metric #:n-neighbors) (map car kws))
                    (append (list metric k) (map cdr kws))
                    (list (list*->device-matrix X #:dtype 'float32))))
-  (define-values (D I) (nearest-neighbors-kneighbors r (and Q (list*->device-matrix Q #:dtype 'float32))))
+  (define-values (D I)
+    (nearest-neighbors-kneighbors r (and Q (list*->device-matrix Q #:dtype 'float32))))
   (values (device-matrix->list* D) (device-matrix->list* I)))
 
 (test-gpu "ivfflat probing every list satisfies the set and value laws, with X and without"
@@ -88,6 +89,8 @@
       (define-values (D I)
         (searched X query metric k `((#:algorithm . ,algorithm) (#:nlist . 8) (#:nprobe . 8))))
       (define self (not query))
-      (check-true (for/and ([row (in-list D)]) (sorted? row (descending? metric))))
-      (check-equal? (structure-violations I 2000 self) '()
+      (check-true (for/and ([row (in-list D)])
+                    (sorted? row (descending? metric))))
+      (check-equal? (structure-violations I 2000 self)
+                    '()
                     (format "~a ~a k ~a" algorithm metric k)))))

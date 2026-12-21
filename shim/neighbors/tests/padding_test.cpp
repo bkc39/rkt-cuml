@@ -47,8 +47,8 @@ TEST(IvfPadding, ARowTheProbedListsCannotFillIsRefused) {
     auto model = neighbors::built_model(handle_of(res), {x.data(), n, d},
                                         ivf_options(algorithm, n, 1));
     const std::string refusal = refusal_of([&] {
-      static_cast<void>(neighbors::ivf_searched(handle_of(res), *model,
-                                                x.data(), n, k, "X"));
+      static_cast<void>(
+          neighbors::ivf_searched(handle_of(res), *model, x.data(), n, k, "X"));
     });
     EXPECT_TRUE(refusal.starts_with("X: row 0: the probed lists hold "))
         << refusal;

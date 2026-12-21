@@ -14,7 +14,12 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" check-cuml-error prefixed)
          (only-in "private/linear-data.rkt" dtypes)
-         (only-in "private/neighbors-calls.rkt" call-search keyword-call refused search-prefix searches)
+         (only-in "private/neighbors-calls.rkt"
+                  call-search
+                  keyword-call
+                  refused
+                  search-prefix
+                  searches)
          (only-in "private/neighbors-data.rkt" seeded uniform-rows))
 
 (define rows (seeded 31 (lambda () (uniform-rows 40 3))))
@@ -41,9 +46,8 @@
     ("n-bits: expected an integer from 4 to 8, got 8.0" (#:n-bits . 8.0))
     ("n-bits: expected an integer from 4 to 8, got #f" (#:n-bits . #f))
     ("algorithm: expected 'auto, 'brute, 'ivfflat, 'ivfpq or 'rbc, got 'ivf" (#:algorithm . ivf)
-                                                                              (#:nlist . 0))
-    ("p: expected a real from 1 to 3.4028234663852886e+38, or +inf.0, got 0" (#:p . 0)
                                                                              (#:nlist . 0))
+    ("p: expected a real from 1 to 3.4028234663852886e+38, or +inf.0, got 0" (#:p . 0) (#:nlist . 0))
     (,(format "nlist: ~a 0" count-refused) (#:nlist . 0) (#:nprobe . 0) (#:n-bits . 3))
     (,(format "nprobe: ~a 0" count-refused) (#:nprobe . 0) (#:M . 0) (#:n-bits . 3))
     (,(format "metric: 'correlation is not supported by 'ivfflat; ~a" ivf-metrics)
@@ -52,9 +56,8 @@
     (,(format "metric: 'correlation is not supported by 'ivfpq; ~a" ivf-metrics)
      (#:algorithm . ivfpq)
      (#:metric . correlation))
-    (,(format "metric: 'manhattan is not supported by 'ivfpq; ~a" ivf-metrics)
-     (#:algorithm . ivfpq)
-     (#:metric . manhattan))
+    (,(format "metric: 'manhattan is not supported by 'ivfpq; ~a" ivf-metrics) (#:algorithm . ivfpq)
+                                                                               (#:metric . manhattan))
     (,(format "metric: 'minkowski is not supported by 'ivfflat; ~a" ivf-metrics)
      (#:algorithm . ivfflat)
      (#:metric . minkowski)
@@ -69,9 +72,9 @@
      (#:algorithm . rbc)
      (#:metric . minkowski)
      (#:p . 1))
-    ("metric: 'cosine is not supported by 'rbc; expected 'euclidean or 'haversine"
-     (#:algorithm . rbc)
-     (#:metric . cosine))
+    ("metric: 'cosine is not supported by 'rbc; expected 'euclidean or 'haversine" (#:algorithm . rbc)
+                                                                                   (#:metric .
+                                                                                             cosine))
     ("nlist: expected at most 40 (the rows of X), got 41" (#:algorithm . ivfflat) (#:nlist . 41))
     ("nlist: expected at most 40 (the rows of X), got 41" (#:algorithm . ivfpq) (#:nlist . 41))
     ("M: expected at most 3 (the columns of X), got 4" (#:algorithm . ivfpq) (#:M . 4))
@@ -90,12 +93,15 @@
 
 (test-gpu "the algorithm's metrics are refused before X's shape, and 'rbc's columns after it"
   (for ([dt (in-list dtypes)])
-    (refused "nearest-neighbors-fit: metric: 'cosine is not supported by 'rbc; expected 'euclidean or 'haversine"
-             (lambda () (nearest-neighbors-fit (device-matrix 0 3 #:dtype dt) #:algorithm 'rbc #:metric 'cosine)))
+    (refused
+     "nearest-neighbors-fit: metric: 'cosine is not supported by 'rbc; expected 'euclidean or 'haversine"
+     (lambda ()
+       (nearest-neighbors-fit (device-matrix 0 3 #:dtype dt) #:algorithm 'rbc #:metric 'cosine)))
     (refused "nearest-neighbors-fit: algorithm 'rbc: X: expected at most 3 columns, got 4"
              (fit-with dt '((#:algorithm . rbc)) wide-rows))
-    (refused "nearest-neighbors-fit: metric 'haversine: X: expected 2 columns (latitude and longitude in radians), got 4"
-             (fit-with dt '((#:algorithm . rbc) (#:metric . haversine)) wide-rows))
+    (refused
+     "nearest-neighbors-fit: metric 'haversine: X: expected 2 columns (latitude and longitude in radians), got 4"
+     (fit-with dt '((#:algorithm . rbc) (#:metric . haversine)) wide-rows))
     (refused "nearest-neighbors-fit: nlist: expected at most 2 (the rows of X), got 8"
              (fit-with dt '((#:algorithm . ivfpq) (#:M . 3)) (take rows 2)))))
 
@@ -157,9 +163,5 @@
   (for* ([algorithm (in-list '(ivfflat ivfpq))]
          [search-with (in-list searches)])
     (define r (nearest-neighbors-fit X #:algorithm algorithm #:nlist 40 #:nprobe 1 #:n-neighbors 10))
-    (check-cuml-error 'logic
-                      (padded-message search-with "X" 10)
-                      (lambda () (search-with r X)))
-    (check-cuml-error 'logic
-                      (padded-message search-with "result" 11)
-                      (lambda () (search-with r)))))
+    (check-cuml-error 'logic (padded-message search-with "X" 10) (lambda () (search-with r X)))
+    (check-cuml-error 'logic (padded-message search-with "result" 11) (lambda () (search-with r)))))

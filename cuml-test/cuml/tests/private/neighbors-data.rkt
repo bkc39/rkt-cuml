@@ -152,10 +152,11 @@
       (and (positive? centred) (>= centred (* 8 (+ (length row) 2) (expt 2 -24) squared)))))
 
 (define (search X metric k #:p [p 2] #:query [Q #f] #:dtype [dt 'float32])
-  (define r (nearest-neighbors-fit (list*->device-matrix X #:dtype dt)
-                                   #:algorithm 'brute
-                                   #:metric metric
-                                   #:p p))
+  (define r
+    (nearest-neighbors-fit (list*->device-matrix X #:dtype dt)
+                           #:algorithm 'brute
+                           #:metric metric
+                           #:p p))
   (nearest-neighbors-kneighbors r (and Q (list*->device-matrix Q #:dtype dt)) #:n-neighbors k))
 
 (define (listed D I)

@@ -21,11 +21,12 @@
 (define library (cuml-family-library neighbors))
 (define libcuml-version (cuml-family-libcuml-version neighbors))
 
-(define-job cuml-neighbors-fit-job
-            library
-            "cuml_neighbors_fit_job"
-            (handle view deposit deposit _int32 _double _int32 _int32 _int32 _int32 _int32 (out _int64))
-            #:exn exn:fail:cuml)
+(define-job
+ cuml-neighbors-fit-job
+ library
+ "cuml_neighbors_fit_job"
+ (handle view deposit deposit _int32 _double _int32 _int32 _int32 _int32 _int32 (out _int64))
+ #:exn exn:fail:cuml)
 
 (define-job cuml-neighbors-kneighbors-job
             library

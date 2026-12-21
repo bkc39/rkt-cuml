@@ -76,20 +76,19 @@ std::unique_ptr<ML::knnIndex> built_ivf(const raft::handle_t& handle,
   auto index = std::make_unique<ML::knnIndex>();
   ML::IVFFlatParam flat;
   ML::IVFPQParam pq;
-  ML::IVFParam& params =
-      o.algorithm == CUML_NEIGHBORS_ALGORITHM_IVFFLAT
-          ? static_cast<ML::IVFParam&>(flat)
-          : static_cast<ML::IVFParam&>(pq);
+  ML::IVFParam& params = o.algorithm == CUML_NEIGHBORS_ALGORITHM_IVFFLAT
+                             ? static_cast<ML::IVFParam&>(flat)
+                             : static_cast<ML::IVFParam&>(pq);
   params.nlist = o.nlist;
   params.nprobe = o.nprobe;
   pq.M = o.pq_dim;
   pq.n_bits = o.n_bits;
   pq.usePrecomputedTables = false;
-  ML::approx_knn_build_index(
-      const_cast<raft::handle_t&>(handle), index.get(), &params,
-      static_cast<ML::distance::DistanceType>(o.metric),
-      searched_p(o.metric, o.p), x.data, static_cast<int>(x.n),
-      static_cast<int>(x.d));
+  ML::approx_knn_build_index(const_cast<raft::handle_t&>(handle), index.get(),
+                             &params,
+                             static_cast<ML::distance::DistanceType>(o.metric),
+                             searched_p(o.metric, o.p), x.data,
+                             static_cast<int>(x.n), static_cast<int>(x.d));
   return index;
 }
 
@@ -134,9 +133,9 @@ void require_index_options(const index_options& o) {
 
 void require_index_fits(const index_options& o, int64_t n, int64_t d) {
   if (o.algorithm == CUML_NEIGHBORS_ALGORITHM_RBC && d > most_rbc_columns) {
-    throw logic_error(std::format(
-        "algorithm 'rbc: X: expected at most {} columns, got {}",
-        most_rbc_columns, d));
+    throw logic_error(
+        std::format("algorithm 'rbc: X: expected at most {} columns, got {}",
+                    most_rbc_columns, d));
   }
   if (ivf(o.algorithm) && o.nlist > n) {
     throw logic_error(std::format(
@@ -153,8 +152,8 @@ std::unique_ptr<neighbors_model> built_model(const raft::handle_t& handle,
                                              const index_options& o) {
   require_index_options(o);
   require_index_fits(o, x.n, x.d);
-  const index_shape shape{x.n,         x.d,     o.metric, o.p, o.algorithm,
-                          o.nlist,     o.pq_dim, o.n_bits};
+  const index_shape shape{x.n,         x.d,     o.metric, o.p,
+                          o.algorithm, o.nlist, o.pq_dim, o.n_bits};
   if (o.algorithm == CUML_NEIGHBORS_ALGORITHM_RBC) {
     rbc_index index = built_rbc(handle, x, o.metric);
     settle(handle);
@@ -199,14 +198,13 @@ void require_model_matches(const neighbors_model& m,
                     m.shape.metric, metric));
   }
   if (searched_p(m.shape.metric, m.shape.p) != searched_p(metric, p)) {
-    throw logic_error(std::format("result: expected the index's p {}, got {}",
-                                  m.shape.p, p));
+    throw logic_error(
+        std::format("result: expected the index's p {}, got {}", m.shape.p, p));
   }
 }
 
-void ivf_finish(search_parts& found, int64_t m, int64_t width,
-                bool descending, const char* name,
-                rmm::cuda_stream_view stream) {
+void ivf_finish(search_parts& found, int64_t m, int64_t width, bool descending,
+                const char* name, rmm::cuda_stream_view stream) {
   const padded_row padded =
       first_padded_row(found.distances.data(), m, width, stream);
   if (padded.row >= 0) {

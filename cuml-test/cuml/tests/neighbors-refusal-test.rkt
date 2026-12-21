@@ -15,7 +15,12 @@
          (only-in "private/common-data.rkt" scaled-rows)
          (only-in "private/cuml-error.rkt" check-message prefixed)
          (only-in "private/linear-data.rkt" dtypes)
-         (only-in "private/neighbors-calls.rkt" call-search keyword-call refused search-prefix searches)
+         (only-in "private/neighbors-calls.rkt"
+                  call-search
+                  keyword-call
+                  refused
+                  search-prefix
+                  searches)
          (only-in "private/neighbors-data.rkt" listed)
          (only-in "private/neighbors-graph-data.rkt" graph-parts))
 

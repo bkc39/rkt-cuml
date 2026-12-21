@@ -29,8 +29,8 @@ TEST(IvfFlatNprobe, EachSortedRowIsNonIncreasingInNprobe) {
     const std::vector<float> distances =
         read_back(found.distances.data(), found.distances.size());
     for (std::size_t e = 0; e < previous.size(); ++e) {
-      EXPECT_LE(distances[e], previous[e]) << "nprobe " << nprobe << " at "
-                                           << e;
+      EXPECT_LE(distances[e], previous[e])
+          << "nprobe " << nprobe << " at " << e;
     }
     previous = distances;
   }

@@ -1,3 +1,5 @@
+#include "cumlrkt/model.hpp"
+
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -5,7 +7,6 @@
 #include <string>
 #include <vector>
 
-#include "cumlrkt/model.hpp"
 #include "index_fixture.hpp"
 
 namespace cumlrkt::test {
@@ -44,8 +45,9 @@ TEST(NeighborsModel, AThrowBetweenBuildAndPublishFreesTheIndex) {
   const std::vector<float> host = lcg_rows(n, d, 2U);
   auto x = on_device(host);
   for (const int32_t algorithm : algorithms()) {
-    static_cast<void>(neighbors::built_model(
-        handle_of(res), {x.data(), n, d}, ivf_options(algorithm, nlist, nprobe)));
+    static_cast<void>(
+        neighbors::built_model(handle_of(res), {x.data(), n, d},
+                               ivf_options(algorithm, nlist, nprobe)));
   }
   for (const int32_t algorithm : algorithms()) {
     const allocation_meter meter;
@@ -91,10 +93,9 @@ std::string searched(const resources& res, const rr_view* x,
                      int32_t metric = CUML_NEIGHBORS_METRIC_EUCLIDEAN,
                      int64_t k = 3) {
   record out(res);
-  return outcome(cuml_neighbors_kneighbors(res.handle, x, model, nullptr,
-                                           &out.r, k, metric, 0.0,
-                                           CUML_NEIGHBORS_LAYOUT_MATRICES,
-                                           algorithm));
+  return outcome(cuml_neighbors_kneighbors(
+      res.handle, x, model, nullptr, &out.r, k, metric, 0.0,
+      CUML_NEIGHBORS_LAYOUT_MATRICES, algorithm));
 }
 
 TEST(NeighborsModel, TheCApiChecksTheModelAgainstTheResult) {
@@ -123,9 +124,9 @@ TEST(NeighborsModel, TheCApiChecksTheModelAgainstTheResult) {
                      CUML_NEIGHBORS_ALGORITHM_RBC,
                      CUML_NEIGHBORS_METRIC_EUCLIDEAN, neighbors::isqrt(n) + 1),
             "accepted");
-  EXPECT_EQ(searched(res, other.view(), anchor,
-                     CUML_NEIGHBORS_ALGORITHM_IVFFLAT),
-            "result: expected the index's 400 rows of 2 columns, got 399 by 2");
+  EXPECT_EQ(
+      searched(res, other.view(), anchor, CUML_NEIGHBORS_ALGORITHM_IVFFLAT),
+      "result: expected the index's 400 rows of 2 columns, got 399 by 2");
   EXPECT_EQ(searched(res, fitted_x, anchor, CUML_NEIGHBORS_ALGORITHM_IVFFLAT,
                      CUML_NEIGHBORS_METRIC_SQEUCLIDEAN),
             "result: expected the index's metric code 1, got 0");
