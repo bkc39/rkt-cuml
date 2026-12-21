@@ -133,14 +133,14 @@
   (for ([c (in-list classes)]
         [v (in-list multipliers)])
     (define v* (narrowed dt v))
-    (cond
-      [(zero? v*) (logic-error "~a: class-weight: class ~e: ~a rounds to 0 in ~a" who c v dt)]
-      [(zero? (narrowed dt (fl* C* v*)))
-       (logic-error "~a: class-weight: class ~e: C*~a rounds to 0 in ~a; raise #:C or the weight"
-                    who
-                    c
-                    v
-                    dt)]))
+    (when (zero? v*)
+      (logic-error "~a: class-weight: class ~e: ~a rounds to 0 in ~a" who c v dt))
+    (when (zero? (narrowed dt (fl* C* v*)))
+      (logic-error "~a: class-weight: class ~e: C*~a rounds to 0 in ~a; raise #:C or the weight"
+                   who
+                   c
+                   v
+                   dt)))
   multipliers)
 
 (define/who (class-multipliers who kind classes codes cw dt C)
