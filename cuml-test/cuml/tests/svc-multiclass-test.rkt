@@ -9,6 +9,7 @@
                   svc-result-classes
                   svc-result-support
                   svc-result?)
+         (only-in racket/function curry)
          (only-in racket/list remove-duplicates)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-pred check-true test-case)
@@ -87,7 +88,12 @@
     (test-case (format "~a ~a" dt form)
       (check-equal? (shape D) '(0 4))
       (check-equal? (dtype D) (if (eq? form 'ovo) 'float64 dt))
-      (check-equal? (svc-predict m empty) '()))))
+      (check-equal? (svc-predict m empty) '())))
+  (define coded (svc-fit (on-matrix rows 'float64) (on-vector labels 'int32) #:kernel 'linear))
+  (define none (svc-predict coded (device-matrix 0 3 #:dtype 'float64)))
+  (check-pred device-vector? none)
+  (check-equal? (shape none) '(0))
+  (check-equal? (dtype none) 'int32))
 
 (define encodings
   `((reals (10 20 30 40) #f) (strings ("a" "b" "c" "d") #f)
@@ -101,9 +107,7 @@
   (define codes-prediction (svc-predict (svc-fit X labels #:kernel 'linear) X))
   (for ([enc (in-list encodings)])
     (match-define (list name classes device) enc)
-    (define named
-      (for/list ([l (in-list labels)])
-        (list-ref classes l)))
+    (define named (map (curry list-ref classes) labels))
     (define y
       (if device
           (on-vector named device)
@@ -115,9 +119,7 @@
                     (if (eq? device 'float64)
                         (map exact->inexact classes)
                         classes))
-      (define expected
-        (for/list ([c (in-list codes-prediction)])
-          (list-ref (svc-multiclass-result-classes m) c)))
+      (define expected (map (curry list-ref (svc-multiclass-result-classes m)) codes-prediction))
       (cond
         [device
          (check-pred device-vector? got)

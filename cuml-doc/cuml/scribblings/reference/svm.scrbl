@@ -44,7 +44,7 @@ y·α, positive for the second class; the intercept; and the count of support ve
 which predict requires. With @racket['precomputed] there are no support vectors and no γ, so both
 are @racket[#f]. Unlike Python cuML's total, @racket[n-support] counts each class, as
 scikit-learn's does. @racket[label-kind] is opaque, as
-@racket[logistic-regression-result]'s.}
+@racket[logistic-regression-result]'s; the constructor refuses classes that are not its labels.}
 
 @defstruct*[svc-multiclass-result ([estimators (listof svc-result?)]
                                    [classes list?]
@@ -59,7 +59,8 @@ whose classes are 0 and 1, 1 being the pair's second class or the class against 
 @racket[class-weight]). Python cuML's @tt{support_}, @tt{intercept_} and @tt{n_iter_} are the
 estimators' concatenated in this order; like Python cuML it has no @tt{dual_coef_} or
 @tt{n_support_} of its own. The constructor refuses a field outside its contract, fewer than three
-classes, a number of estimators other than the shape's, or class weights not one per class.}
+classes or classes that are not labels of @racket[label-kind], a number of estimators other than
+the shape's, or class weights not one per class.}
 
 @defproc[(svc-fit [X device-matrix?]
                   [y (or/c device-vector? list?)]
@@ -130,10 +131,10 @@ With k ≥ 3 it is an @racket[svc-multiclass-result] of k(k−1)/2 (@racket['ovo
 @racket['scale] γ is each binary fit's own, as Python cuML's; scikit-learn's SVC computes one over
 X. A @racket['precomputed] @racket['ovo] fit reads each pair's rows and columns of the matrix
 (Python cuML 26.08 refuses it). @racket[class-weight] multiplies each row's weight by its class's,
-the product rounded to X's dtype: @racket['balanced] gives class c n/(k·n_c), first rounded to X's
-dtype, n_c its rows whatever their weights, as scikit-learn's @tt{compute_class_weight}; a hash
-gives its classes their values and the rest 1, and is refused when it misses a class and names a
-label that is none, or when a value rounds to 0 in X's dtype. The weights are
+each rounded to X's dtype. @racket['balanced] gives class c n/(k·n_c), n_c its rows whatever their
+weights, as scikit-learn's @tt{compute_class_weight}. A hash gives its classes their values and the
+rest 1, and is refused when it misses a class and names a label that is none. Either is refused
+when a class's weight, or C times it, rounds to 0. The weights are
 the whole fit's in every binary fit, as scikit-learn's SVC; Python cuML recomputes them per binary
 fit and ignores @racket[sample-weight] when k ≥ 3.
 @examples[#:eval ev #:label #f

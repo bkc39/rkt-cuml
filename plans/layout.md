@@ -3577,14 +3577,14 @@ Probed on the 3090 Ti against Python cuML 26.08 and sklearn 1.8.0, base bd595a7.
 5a. `decision-function-shape: expected 'ovo or 'ovr, got ~e`, at every k.
 5b. `class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got ~e`; a value is refused unless its flonum is finite and positive.
 6. `y: expected at least two classes, got one (~e)`.
-6a. The hash against the classes through `class-weights/who`, with logistic regression's messages; then `class-weight: class ~e: ~a rounds to 0 in float32` for a value whose float32 is 0 (V0's message for `#:C`).
+6a. The hash against the classes through `class-weights/who`, with logistic regression's messages; then `class-weight: class ~e: ~a rounds to 0 in float32` for a value whose float32 is 0 (V0's message for `#:C`), and `class-weight: class ~e: C*~a rounds to 0 in ~a; raise #:C or the weight` for a hash or `'balanced` multiplier c with fl_T(fl_T(C)·fl_T(c)) = 0, the device's C·w with no sample weight, so the shim's empty-class code (named `sample-weight`) cannot come from class weights alone.
 7+. The estimators in order, each V0's steps 7–15 on its rows, plus `class-weight: row i: the weight times its class weight overflows T; rescale the class weights`; an empty class is V0's message naming the lowest empty class (`'ovr` checks the class before the rest); a penalty overflow takes the prefix `class-weight:` when only class weights were given. A refusal raised by a sub-fit names rows of X and ends `; fitting class A against class B` or `; fitting class A against the rest`.
 
 The shim refuses a bad problem before any allocation: `n-classes: expected at least 2`, `positive: expected a class code below n-classes`, `negative: expected -1 or a class code other than positive`, and a class-weight view whose length is not n-classes or whose value is not finite and positive.
 
 Predict and the decision function: `result: expected an svc-result or svc-multiclass-result, got ~e`, then V0's column, dtype and intercept checks on every estimator before any decision. A zero-row X gives a 0×k decision and no labels.
 
-The `svc-multiclass-result` constructor refuses, prefixed `svc-multiclass-result: `, a label kind, shape or class list (k ≥ 3) outside its contract, an estimator count other than the shape's, `estimators: expected svc-results, got ~e`, `class-weight: expected k flonums, got ~e` and `n-features-in: expected an exact positive integer, got ~e`. `svc-result` lives in `svc-result.rkt` so the guard can read it.
+The `svc-multiclass-result` constructor refuses, prefixed `svc-multiclass-result: `, a label kind, shape or class list (k ≥ 3) outside its contract, `classes: expected a list of labels of the result's label kind, got ~e` (as `svc-result`'s guard, prefixed `svc-result: `; `classes-of-kind?`), an estimator count other than the shape's, `estimators: expected svc-results, got ~e`, `class-weight: expected k flonums, got ~e` and `n-features-in: expected an exact positive integer, got ~e`. `svc-result` lives in `svc-result.rkt` so the guard can read it.
 
 ### Measured on the branch
 

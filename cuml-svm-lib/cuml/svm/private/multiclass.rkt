@@ -2,7 +2,11 @@
 
 (require (only-in cuml/core/private/define-who define/who)
          (only-in cuml/core/private/label-codes prop:label-codes)
-         (only-in cuml/core/private/labels class-weights/who label-codes/who label-kind?)
+         (only-in cuml/core/private/labels
+                  class-weights/who
+                  classes-of-kind?
+                  label-codes/who
+                  label-kind?)
          (only-in cuml/core/private/logic-error logic-error)
          (only-in racket/flonum
                   fl*
@@ -56,6 +60,10 @@
        (logic-error "~a: decision-function-shape: expected 'ovo or 'ovr, got ~e" name shape)]
       [(not (and k (>= k 3)))
        (logic-error "~a: classes: expected a list of at least three classes, got ~e" name classes)]
+      [(not (classes-of-kind? kind classes))
+       (logic-error "~a: classes: expected a list of labels of the result's label kind, got ~e"
+                    name
+                    classes)]
       [(not (and (list? estimators) (= (length estimators) (problem-count k shape))))
        (logic-error "~a: estimators: expected ~a binary fits for ~a classes, got ~e"
                     name
@@ -120,23 +128,35 @@
   (for/list ([count (in-vector counts)])
     (narrowed dt (real->double-flonum (/ n (* k count))))))
 
-(define (unrounded who classes multipliers dt)
+(define (nonzero-multipliers who classes multipliers dt C)
+  (define C* (narrowed dt C))
   (for ([c (in-list classes)]
-        [v (in-list multipliers)]
-        #:when (zero? (narrowed dt v)))
-    (logic-error "~a: class-weight: class ~e: ~a rounds to 0 in ~a" who c v dt))
+        [v (in-list multipliers)])
+    (define v* (narrowed dt v))
+    (cond
+      [(zero? v*) (logic-error "~a: class-weight: class ~e: ~a rounds to 0 in ~a" who c v dt)]
+      [(zero? (narrowed dt (fl* C* v*)))
+       (logic-error "~a: class-weight: class ~e: C*~a rounds to 0 in ~a; raise #:C or the weight"
+                    who
+                    c
+                    v
+                    dt)]))
   multipliers)
 
-(define/who (class-multipliers who kind classes codes cw dt)
+(define/who (class-multipliers who kind classes codes cw dt C)
   (match cw
     [#f #f]
     ['balanced
-     (balanced classes
-               (if (list? codes)
-                   codes
-                   (device-vector->list codes))
-               dt)]
-    [_ (unrounded who classes (class-weights/who who kind classes cw) dt)]))
+     (nonzero-multipliers who
+                          classes
+                          (balanced classes
+                                    (if (list? codes)
+                                        codes
+                                        (device-vector->list codes))
+                                    dt)
+                          dt
+                          C)]
+    [_ (nonzero-multipliers who classes (class-weights/who who kind classes cw) dt C)]))
 
 (define (row-count decisions)
   (match decisions

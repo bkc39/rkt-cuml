@@ -30,7 +30,7 @@
                   fit-settings/who
                   float-matrix/who
                   result->kernel-fit)
-         (only-in "kernel.rkt" precomputed? svm-kernel svm-solver)
+         (only-in "kernel.rkt" precomputed? svm-kernel svm-solver svm-solver-C)
          (only-in "multiclass.rkt"
                   binary-problem
                   binary-problems
@@ -80,7 +80,6 @@
 (define (empty-label classes problem code)
   (match-define (binary-problem _ _ positive) problem)
   (match code
-    [-1 #f]
     [-2 (list-ref classes (if (zero? positive) 1 0))]
     [c (list-ref classes c)]))
 
@@ -129,9 +128,8 @@
                             cache
                             max-iter₀
                             nochange)))
-  (define empty-one (empty-label classes problem empty))
-  (when empty-one
-    (empty-class who empty-one))
+  (unless (= empty -1)
+    (empty-class who (empty-label classes problem empty)))
   (match-define (list support-vectors support dual intercept) (fit-regions out kernel))
   (svc-result support-vectors
               support
@@ -163,7 +161,8 @@
   (define-values (classes codes)
     (class-codes/who who svm-label-jobs kind y (two-or-more who) resources))
   (define k (length classes))
-  (define multipliers (class-multipliers/who who kind classes codes cw (dtype X)))
+  (define multipliers
+    (class-multipliers/who who kind classes codes cw (dtype X) (svm-solver-C solver-settings)))
   (define cw-view
     (and multipliers (list->device-vector multipliers #:dtype 'float64 #:resources resources)))
   (define settings (list kernel-settings solver-settings kernel))
@@ -198,7 +197,8 @@
 
 (define (estimator-decisions who result X resources)
   (define fits
-    (map (lambda (e) (result->kernel-fit svc-result e)) (svc-multiclass-result-estimators result)))
+    (for/list ([e (in-list (svc-multiclass-result-estimators result))])
+      (result->kernel-fit svc-result e)))
   (for ([fit (in-list fits)])
     (checked-columns/who who fit X))
   (for/list ([fit (in-list fits)])
