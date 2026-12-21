@@ -6,6 +6,7 @@
                   nearest-neighbors-kneighbors
                   nearest-neighbors-result-index)
          (only-in racket/flonum flvector-ref for/flvector in-flvector)
+         (only-in racket/match match-define)
          (only-in rackunit check-true)
          (only-in raft device-matrix->list* list*->device-matrix)
          (only-in "linear-data.rkt" law-case))
@@ -85,7 +86,7 @@
   (define Q-matrix (list*->device-matrix Q #:dtype 'float32))
   (for ([config (in-list configs)]
         [bar (in-list (hash-ref bars (list data metric)))])
-    (define-values (name method kws) (apply values config))
+    (match-define (list name method kws) config)
     (law-case (format "~a ~a ~a" data metric name)
       (for ([build (in-range builds)])
         (define r (build-recall X-matrix Q-matrix E metric method kws))

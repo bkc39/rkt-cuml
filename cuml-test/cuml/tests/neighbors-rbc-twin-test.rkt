@@ -28,7 +28,7 @@
                                                          (haversine 2 #f)))]
               [k (in-list '(7 25))]
               [query? (in-list '(#t #f))])
-    (define-values (name d make) (apply values data))
+    (match-define (list name d make) data)
     (define all
       (seeded (+ 90 d)
               (lambda ()
@@ -57,8 +57,8 @@
                                                 (sqeuclidean 2)))]
               #:unless (and (eq? (car config) 'haversine) (not (= d 2)))
               [shape (in-list '((100 10) (100 11) (99 10) (121 11) (120 11)))])
-    (define-values (metric p) (apply values config))
-    (define-values (n k) (apply values shape))
+    (match-define (list metric p) config)
+    (match-define (list n k) shape)
     (define X
       (seeded (+ n d)
               (lambda ()

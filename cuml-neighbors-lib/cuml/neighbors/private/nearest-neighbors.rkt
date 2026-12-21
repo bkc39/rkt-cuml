@@ -6,7 +6,7 @@
          (only-in cuml/core/private/logic-error logic-error)
          (only-in cuml/core/private/model deposit->native-model/who live-anchor/who)
          (only-in cuml/core/private/scalars bounded-count/who flonum-of)
-         (only-in racket/match match* match-define struct*)
+         (only-in racket/match match* match-define match-define-values struct*)
          (only-in raft current-device-resources device-matrix? dtype shape)
          (only-in raft/unsafe deposit->device-csr-matrix deposit->list)
          (only-in "native.rkt"
@@ -190,17 +190,26 @@
                             (or M 0)
                             n-bits))
   (match-define (list copy) (deposit->list out))
-  (nearest-neighbors-result copy rows columns k searched searched-p method (index-of who method model-out opaque-bytes)))
+  (nearest-neighbors-result copy
+                            rows
+                            columns
+                            k
+                            searched
+                            searched-p
+                            method
+                            (index-of who method model-out opaque-bytes)))
 
 (define (index-of who method model-out opaque-bytes)
-  (and (not (eq? method 'brute))
-       (let-values ([(model _regions)
-                     (deposit->native-model/who who
-                                                method
-                                                model-out
-                                                cuml-neighbors-model-release-job
-                                                #:opaque-bytes opaque-bytes)])
-         model)))
+  (cond
+    [(eq? method 'brute) #f]
+    [else
+     (match-define-values (model _)
+       (deposit->native-model/who who
+                                  method
+                                  model-out
+                                  cuml-neighbors-model-release-job
+                                  #:opaque-bytes opaque-bytes))
+     model]))
 
 (define (index-anchor who method index)
   (cond

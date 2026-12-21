@@ -1,6 +1,7 @@
 #lang racket/base
 
 (require (only-in racket/list drop take)
+         (only-in racket/match match-define)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/neighbors-data.rkt" clustered-rows normal-rows seeded uniform-rows)
          (only-in "private/neighbors-recall.rkt" check-recall-bars))
@@ -13,6 +14,6 @@
   (for ([data (in-list `((uniform ,uniform-rows 16) (clustered ,clustered-rows 32)
                                                     (normal ,normal-rows 8)))]
         [seed (in-naturals 51)])
-    (define-values (name make d) (apply values data))
+    (match-define (list name make d) data)
     (define-values (X Q) (rows-of make d seed))
     (check-recall-bars name X Q 'euclidean)))

@@ -36,5 +36,30 @@ TEST(IvfFlatNprobe, EachSortedRowIsNonIncreasingInNprobe) {
   }
 }
 
+TEST(IvfFlatSearch, RowsWiderThan256AreSorted) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  constexpr int64_t n = 2000;
+  constexpr int64_t d = 8;
+  constexpr int64_t m = 50;
+  constexpr int64_t k = 300;
+  constexpr int32_t nlist = 8;
+  auto x = on_device(lcg_rows(n, d, 13U));
+  auto q = on_device(lcg_rows(m, d, 14U));
+  auto model = neighbors::built_model(
+      handle_of(res), {x.data(), n, d},
+      ivf_options(CUML_NEIGHBORS_ALGORITHM_IVFFLAT, nlist, nlist));
+  const neighbors::search_parts found =
+      neighbors::ivf_searched(handle_of(res), *model, q.data(), m, k, "X");
+  const std::vector<float> distances =
+      read_back(found.distances.data(), found.distances.size());
+  for (int64_t r = 0; r < m; ++r) {
+    for (int64_t j = 1; j < k; ++j) {
+      const auto e = static_cast<std::size_t>((r * k) + j);
+      EXPECT_LE(distances[e - 1], distances[e]) << "row " << r << " at " << j;
+    }
+  }
+}
+
 }  // namespace
 }  // namespace cumlrkt::test
