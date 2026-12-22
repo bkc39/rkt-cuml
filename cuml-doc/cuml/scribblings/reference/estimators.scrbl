@@ -169,7 +169,7 @@ row i without @racket[X], weighted by distance under @racket['distance] and by 1
 
 @defproc[(radius-neighbors-graph [neighbors neighbors?]
                                  [X any/c #f]
-                                 [#:radius radius (or/c #f (and/c real? positive?)) #f]
+                                 [#:radius radius (or/c #f (and/c real? positive? (</c +inf.0))) #f]
                                  [#:mode mode (or/c 'connectivity 'distance) 'connectivity])
          any/c]{
 
