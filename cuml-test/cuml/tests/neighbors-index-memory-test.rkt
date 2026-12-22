@@ -1,6 +1,6 @@
 #lang racket/base
 
-(require (only-in cuml exn:fail:cuml? native-model-release! native-model-released? with-native-models)
+(require (only-in cuml native-model-release! native-model-released? with-native-models)
          (only-in cuml/neighbors
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
@@ -9,15 +9,15 @@
          (only-in ffi/unsafe void/reference-sink)
          (only-in racket/format ~r)
          (only-in racket/match match-define)
-         (only-in rackunit check-equal? check-pred check-true)
+         (only-in rackunit check-equal? check-true)
          (only-in raft device-matrix)
          (only-in raft/private/foreign/memory release-failure-count)
          (only-in raft/private/job executor-threads jobs-live)
          (only-in raft/tests/private/collect collect-until settled-count)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/cuml-error.rkt" check-cuml-error raised)
+         (only-in "private/cuml-error.rkt" prefixed)
          (only-in "private/linear-data.rkt" on-matrix)
-         (only-in "private/neighbors-calls.rkt" call-search)
+         (only-in "private/neighbors-calls.rkt" call-search refused search-prefix searches)
          (only-in "private/neighbors-data.rkt" seeded uniform-rows)
          (only-in "private/process-memory.rkt"
                   baseline-sample
@@ -32,25 +32,44 @@
 (define sample-every 100)
 (define refusals-per-sample 20)
 (define algorithms '(ivfflat ivfpq rbc))
+(define fitted-rows 1000)
+(define past-rbc-root (add1 (integer-sqrt fitted-rows)))
+(define past-ivf-sort 300)
 
 (define (one-round algorithm i X Q)
-  (define r (nearest-neighbors-fit X #:algorithm algorithm #:n-neighbors 5 #:nprobe 8))
+  (define r (nearest-neighbors-fit X #:algorithm algorithm #:n-neighbors 5))
   (nearest-neighbors-kneighbors r Q)
   (nearest-neighbors-kneighbors r)
   (nearest-neighbors-kneighbors-graph r Q #:mode 'distance)
-  (nearest-neighbors-kneighbors r Q #:n-neighbors (if (eq? algorithm 'rbc) 32 300))
+  (define full-probe
+    (if (eq? algorithm 'rbc)
+        r
+        (nearest-neighbors-fit X #:algorithm algorithm #:nprobe 8)))
+  (nearest-neighbors-kneighbors full-probe
+                                Q
+                                #:n-neighbors (if (eq? algorithm 'rbc) past-rbc-root past-ivf-sort))
   (when (even? i)
     (native-model-release! (nearest-neighbors-result-index r))))
 
 (define refusals
-  '((fit X (#:algorithm . ivfflat) (#:nlist . 1001)) (fit X (#:algorithm . ivfpq) (#:M . 4))
-                                                     (fit X (#:algorithm . ivfpq) (#:n-bits . 5))
-                                                     (fit X (#:algorithm . rbc) (#:metric . cosine))
-                                                     (fit wide (#:algorithm . rbc))
-                                                     (fit X (#:n-bits . 9))
-                                                     (kneighbors released Q)
-                                                     (graph released)
-                                                     (kneighbors padded Q)))
+  (list
+   '(fit "nlist: expected at most 1000 (the rows of X), got 1001"
+         X
+         ((#:algorithm . ivfflat) (#:nlist . 1001)))
+   '(fit "M: expected at most 3 (the columns of X), got 4" X ((#:algorithm . ivfpq) (#:M . 4)))
+   '(fit "M: expected M times n-bits to be a multiple of 8, got 2 (cuVS's choice for d = 3) times 5; change #:M or #:n-bits"
+         X
+         ((#:algorithm . ivfpq) (#:n-bits . 5)))
+   '(fit "metric: 'cosine is not supported by 'rbc; expected 'euclidean or 'haversine"
+         X
+         ((#:algorithm . rbc) (#:metric . cosine)))
+   '(fit "algorithm 'rbc: X: expected at most 3 columns, got 4" wide ((#:algorithm . rbc)))
+   '(fit "n-bits: expected an exact integer from 4 to 8, got 9" X ((#:n-bits . 9)))
+   '(kneighbors "model: expected a live model, got a released one" released Q)
+   '(graph "model: expected a live model, got a released one" released)
+   '(kneighbors #rx"^X: row [0-9]+: the probed lists hold [0-9]+ rows, fewer than 20; raise #:nprobe or lower #:nlist$"
+                padded
+                Q)))
 
 (define (refusal-values X Q)
   (define released (nearest-neighbors-fit X #:algorithm 'ivfflat))
@@ -70,24 +89,25 @@
           'kneighbors nearest-neighbors-kneighbors
           'graph nearest-neighbors-kneighbors-graph))
 
+(define (expected-message search-with message)
+  (define prefix (search-prefix search-with))
+  (if (regexp? message)
+      (prefixed prefix message)
+      (string-append prefix message)))
+
 (define (refuse-all named)
   (for* ([row (in-list refusals)]
          [_ (in-range refusals-per-sample)])
-    (match-define (list* procedure args) row)
-    (check-pred exn:fail:cuml?
-                (raised (lambda ()
-                          (apply call-search
-                                 (hash-ref procedures procedure)
-                                 (for/list ([a (in-list args)])
-                                   (if (symbol? a)
-                                       (hash-ref named a)
-                                       (list a))))))
-                (format "~a" row))))
+    (match-define (list* procedure message args) row)
+    (define search-with (hash-ref procedures procedure))
+    (define values-of (map (lambda (a) (hash-ref named a a)) args))
+    (refused (expected-message search-with message)
+             (lambda () (apply call-search search-with values-of)))))
 
 (test-process-memory (format
                       "~a rounds of ivfflat, ivfpq and rbc fits and searches leave device memory flat"
                       rounds)
-  (define X (on-matrix (seeded 81 (lambda () (uniform-rows 1000 3))) 'float32))
+  (define X (on-matrix (seeded 81 (lambda () (uniform-rows fitted-rows 3))) 'float32))
   (define Q (on-matrix (seeded 82 (lambda () (uniform-rows 100 3))) 'float32))
   (define named (refusal-values X Q))
   (for ([i (in-range 6)]
@@ -138,13 +158,11 @@
     (native-model-release! index)
     (native-model-release! index)
     (check-true (native-model-released? index))
-    (check-cuml-error 'logic
-                      "nearest-neighbors-kneighbors: model: expected a live model, got a released one"
-                      (lambda () (nearest-neighbors-kneighbors r X)))
-    (check-cuml-error
-     'logic
-     "nearest-neighbors-kneighbors-graph: model: expected a live model, got a released one"
-     (lambda () (nearest-neighbors-kneighbors-graph r)))
+    (for* ([search-with (in-list searches)]
+           [query (in-list (list X #f))])
+      (refused (string-append (search-prefix search-with)
+                              "model: expected a live model, got a released one")
+               (lambda () (search-with r query))))
     (define escaped (nearest-neighbors-fit X #:algorithm algorithm))
     (define escaped-index (nearest-neighbors-result-index escaped))
     (let/ec leave
