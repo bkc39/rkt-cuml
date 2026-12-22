@@ -26,7 +26,9 @@
           'wide (seeded 32 (lambda () (uniform-rows 40 4)))
           'two (take base-rows 2)
           'one-column (seeded 33 (lambda () (uniform-rows 40 1)))
-          'sixteen (seeded 34 (lambda () (uniform-rows 40 16)))))
+          'sixteen (seeded 34 (lambda () (uniform-rows 40 16)))
+          'query (take base-rows 5)
+          'other (seeded 35 (lambda () (uniform-rows 40 3)))))
 
 (define (X-of name dt)
   (case name
@@ -147,13 +149,8 @@
                 (keyword-call nearest-neighbors-fit kws (X-of X 'float32))
                 (format "~a ~a" X kws))))
 
-(define X (on base-rows 'float32))
-(define Q (on (take base-rows 5) 'float32))
-(define other-rows (on (seeded 35 (lambda () (uniform-rows 40 3))) 'float32))
-
-(define search-rows (list (list "query" Q) (list "self" #f)))
-
 (define (refuse-searches message forged)
+  (define search-rows (list (list "query" (X-of 'query 'float32)) (list "self" #f)))
   (for* ([search-row (in-list search-rows)]
          [search-with (in-list searches)])
     (match-define (list label query) search-row)
@@ -165,6 +162,8 @@
   (nearest-neighbors-result-index r))
 
 (test-gpu "a result's index is checked against the result before any search"
+  (define X (X-of 'base 'float32))
+  (define other-rows (X-of 'other 'float32))
   (define ivfflat (nearest-neighbors-fit X #:algorithm 'ivfflat))
   (define brute (nearest-neighbors-fit X #:algorithm 'brute))
   (define rbc (nearest-neighbors-fit X #:algorithm 'rbc))
@@ -205,6 +204,7 @@
      (refuse-searches message forged))))
 
 (test-gpu "an index keeps the rows it was built on alive, so another fit's rows never take their place"
+  (define X (X-of 'base 'float32))
   (define-values (kept held)
     (let ([r (nearest-neighbors-fit X #:algorithm 'ivfflat)])
       (values (index-of r) (make-weak-box (nearest-neighbors-result-X r)))))
@@ -232,6 +232,7 @@
             (regexp (format "^[0-9]+ rows, fewer than ~a; raise #:nprobe or lower #:nlist$" width))))
 
 (test-gpu "an IVF row the probed lists cannot fill is refused, naming the row, under every metric"
+  (define X (X-of 'base 'float32))
   (for* ([algorithm (in-list '(ivfflat ivfpq))]
          [metric (in-list '(euclidean sqeuclidean cosine inner-product))])
     (define r
