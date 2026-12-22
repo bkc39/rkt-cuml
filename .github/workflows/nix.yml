@@ -32,7 +32,7 @@ jobs:
   check:
     name: nix flake check
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       # The CUDA 13 redistributables are unfree, so no public cache has them
       # and they unpack on the runner.
