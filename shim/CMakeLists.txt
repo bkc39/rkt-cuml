@@ -228,6 +228,7 @@ cumlrkt_family(neighbors
         neighbors/tests/padding_test.cpp neighbors/tests/sort_test.cpp
         neighbors/tests/pq_bits_test.cpp neighbors/tests/rbc_width_test.cpp
         neighbors/tests/cosine_columns_test.cpp neighbors/tests/radius_test.cpp
+        neighbors/tests/front_padded_test.cpp
         neighbors/src/approximate.cpp neighbors/src/knn_checks.cu
         neighbors/src/knn_device.cu neighbors/src/radius_device.cu
         neighbors/src/radius_graph.cpp common/src/rows.cu
