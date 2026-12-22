@@ -5,6 +5,7 @@
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
                   nearest-neighbors-result
+                  nearest-neighbors-result-X
                   nearest-neighbors-result-index
                   nearest-neighbors-result?)
          (only-in racket/list take)
@@ -205,8 +206,11 @@
      (refuse-searches message forged))))
 
 (test-gpu "an index keeps the rows it was built on alive, so another fit's rows never take their place"
-  (define kept (index-of (nearest-neighbors-fit X #:algorithm 'ivfflat)))
+  (define-values (kept held)
+    (let ([r (nearest-neighbors-fit X #:algorithm 'ivfflat)])
+      (values (index-of r) (make-weak-box (nearest-neighbors-result-X r)))))
   (drain-finalizers!)
+  (check-not-false (weak-box-value held) "the index keeps its X alive")
   (define later (nearest-neighbors-fit X #:algorithm 'ivfflat))
   (with-native-models ([kept-index kept]
                        [later-index (index-of later)])
