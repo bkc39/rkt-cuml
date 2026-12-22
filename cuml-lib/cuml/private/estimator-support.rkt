@@ -122,16 +122,26 @@
                   [else (cons (cons '#:sample-weight sample-weight) named)])))
 
 (begin-for-syntax
+  (define-syntax-class neighbors-search
+    #:attributes (name [formal 1] [supplied 1])
+    #:datum-literals (kneighbors kneighbors-graph radius-neighbors-graph)
+    (pattern (~and name kneighbors)
+      #:with (formal ...) #'(#:n-neighbors [k #f])
+      #:with (supplied ...) #'(#:n-neighbors k))
+    (pattern (~and name kneighbors-graph)
+      #:with (formal ...) #'(#:n-neighbors [k #f] #:mode [mode 'connectivity])
+      #:with (supplied ...) #'(#:mode mode #:n-neighbors k))
+    (pattern (~and name radius-neighbors-graph)
+      #:with (formal ...) #'(#:radius [radius #f] #:mode [mode 'connectivity])
+      #:with (supplied ...) #'(#:mode mode #:radius radius)))
+
   (define-syntax-class applied
     #:attributes (generic kind [method 1])
     #:datum-literals (decision-function fit-transform
                                         inverse-transform
-                                        kneighbors
-                                        kneighbors-graph
                                         predict
                                         predict-log-proba
                                         predict-proba
-                                        radius-neighbors-graph
                                         score
                                         transform)
     (pattern [predict proc:expr]
@@ -168,25 +178,12 @@
       #:with generic #'gen:transformer
       #:with (method ...) #'((define (inverse-transform e X)
                                (on-model proc 'inverse-transform e X))))
-    (pattern [kneighbors proc:expr]
+    (pattern [search:neighbors-search proc:expr]
       #:attr kind #f
       #:with generic #'gen:neighbors
-      #:with (method ...) #'((define (kneighbors e [X #f] #:n-neighbors [k #f])
-                               (on-model (supplying proc #:n-neighbors k) 'kneighbors e X))))
-    (pattern [kneighbors-graph proc:expr]
-      #:attr kind #f
-      #:with generic #'gen:neighbors
-      #:with
-      (method ...)
-      #'((define (kneighbors-graph e [X #f] #:n-neighbors [k #f] #:mode [mode 'connectivity])
-           (on-model (supplying proc #:mode mode #:n-neighbors k) 'kneighbors-graph e X))))
-    (pattern [radius-neighbors-graph proc:expr]
-      #:attr kind #f
-      #:with generic #'gen:neighbors
-      #:with
-      (method ...)
-      #'((define (radius-neighbors-graph e [X #f] #:radius [radius #f] #:mode [mode 'connectivity])
-           (on-model (supplying proc #:mode mode #:radius radius) 'radius-neighbors-graph e X))))
+      #:with method-name (datum->syntax #'generic (syntax-e #'search.name))
+      #:with (method ...) #'((define (method-name e [X #f] search.formal ...)
+                               (on-model (supplying proc search.supplied ...) 'search.name e X))))
     (pattern [score proc:expr (~optional (~and weighted #:sample-weight))]
       #:attr kind #f
       #:attr weight (and (attribute weighted) #'w)
