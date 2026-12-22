@@ -240,6 +240,7 @@ packet (§4) has the detail.
 | N2 #120 | Lanes past a landmark's size carry the sentinel float(INT64_MAX) as distance, counted in range once fl32(r)² ≥ 2⁶³ (r ≥ 3.0370004e9): degree 768 on 400 rows, 1840 duplicates of 3840; reads other landmarks' entries (past the array for the last one, read from source). Python returns it for inf and 1e20 (U-N25) | `eps_nn` | refused (S7) |
 | N2 #120 | Python accepts a NaN radius and returns an empty graph (U-N26) | `NearestNeighbors.radius_neighbors_graph` | radius refused (R4, S3) |
 | N2 #120 | The candidate column is cast to `uint32` (`R_1nn_cols`), so n ≥ 2³² would wrap; latent (U-N27) | `eps_nn` | `require_index` bounds n·d by 2³¹−1 |
+| N2 #120 | The build sets landmark i's radius to `R_1nn_dists[R_indptr[i+1]−1]`, so when landmark 0 owns no rows it reads the 4 bytes before `R_1nn_dists`, and the build faults (`cudaErrorIllegalAddress`) when they are unmapped. Landmark 0 empties when it duplicates another landmark, and on distinct rows when expanded-L2 rounding hands its own row to a neighbour (σ 1e-3 clusters, n 4000: d 1 at offset 1000 in 5 of 5 seeds, d 2 at offset 100 in 1 of 5). An empty landmark i > 0 reads landmark i−1's last entry, in bounds; an empty landmark's radius only gates a scan of zero rows (U-N28) | `rbc_build_index` (cuVS `ball_cover::detail::compute_landmark_radii`) | `built_rbc` builds over a resource that puts a zeroed 256-byte pad before every allocation, so the read sees 0; every rbc fit and temporary radius index goes through it |
 
 ## Tooling
 
