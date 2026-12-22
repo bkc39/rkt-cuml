@@ -4,7 +4,8 @@
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
                   nearest-neighbors-kneighbors-graph
-                  nearest-neighbors-radius-neighbors-graph)
+                  nearest-neighbors-radius-neighbors-graph
+                  nearest-neighbors-result-index)
          (only-in racket/function negate)
          (only-in racket/list append* splitf-at)
          (only-in racket/match match)
@@ -13,6 +14,7 @@
 
 (provide call-search
          fit-search
+         index-of
          keyword-call
          message-of
          on
@@ -20,6 +22,9 @@
          refused
          search-prefix
          searches)
+
+(define (index-of r)
+  (nearest-neighbors-result-index r))
 
 (define (refused message thunk)
   (check-cuml-error 'logic message thunk))

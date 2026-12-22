@@ -6,7 +6,6 @@
                   nearest-neighbors-kneighbors
                   nearest-neighbors-result
                   nearest-neighbors-result-X
-                  nearest-neighbors-result-index
                   nearest-neighbors-result?)
          (only-in racket/list take)
          (only-in racket/match match-define)
@@ -17,6 +16,7 @@
          (only-in "private/cuml-error.rkt" check-cuml-error prefixed raised)
          (only-in "private/linear-data.rkt" dtypes)
          (only-in "private/neighbors-calls.rkt"
+                  index-of
                   keyword-call
                   message-of
                   on
@@ -131,9 +131,6 @@
     (test-case (format "~a~a (~a)" (search-prefix search-with) message label)
       (refused (string-append (search-prefix search-with) message)
                (lambda () (search-with forged query))))))
-
-(define (index-of r)
-  (nearest-neighbors-result-index r))
 
 (test-gpu "a result's index is checked against the result before any search"
   (define X (X-of 'base 'float32))

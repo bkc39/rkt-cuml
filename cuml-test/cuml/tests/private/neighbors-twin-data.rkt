@@ -26,7 +26,7 @@
                   ncase-seed
                   referee-cases)
          (only-in "neighbors-graph-data.rkt" graph-parts graph-rows)
-         (only-in "neighbors-oracle.rkt" check-rows exact-terms tie-equal? u)
+         (only-in "neighbors-oracle.rkt" check-rows exact-terms tie-equal? γ η)
          (only-in "neighbors-radius-oracle.rkt" exact-squared graph-lists radius-rows radius-searched)
          (only-in "python-env.rkt"
                   bits->floats
@@ -252,11 +252,6 @@
       (check-equal? (map dtype (list G (csr-indices G) (csr-indptr G))) '(float32 int32 int32))
       (check-true (andmap subset? their-rows mine))
       (check-equal? mine their-rows))))
-
-(define η (expt 2 -149))
-
-(define (γ k)
-  (/ (* k u) (- 1 (* k u))))
 
 (define (check-sklearn-radius-twins twins)
   (for ([t (in-list twins)]

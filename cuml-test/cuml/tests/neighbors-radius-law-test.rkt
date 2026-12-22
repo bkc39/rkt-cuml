@@ -17,13 +17,8 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" float32-rows)
          (only-in "private/neighbors-data.rkt" grid-rows kind-rows seeded uniform-rows)
-         (only-in "private/neighbors-oracle.rkt" exact-terms u)
+         (only-in "private/neighbors-oracle.rkt" exact-terms u γ η)
          (only-in "private/neighbors-radius-oracle.rkt" exact-squared graph-lists radius-rows radius-searched))
-
-(define η (expt 2 -149))
-
-(define (γ k)
-  (/ (* k u) (- 1 (* k u))))
 
 (define (entries G)
   (match-define (list indptr indices data) (graph-lists G))

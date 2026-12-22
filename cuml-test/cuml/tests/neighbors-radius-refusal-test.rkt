@@ -5,15 +5,14 @@
                   nearest-neighbors-fit
                   nearest-neighbors-radius-neighbors-graph
                   nearest-neighbors-result
-                  nearest-neighbors-result-X
-                  nearest-neighbors-result-index)
+                  nearest-neighbors-result-X)
          (only-in racket/match match-define)
          (only-in rackunit test-case)
          (only-in raft device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" prefixed)
          (only-in "private/linear-data.rkt" dtypes)
-         (only-in "private/neighbors-calls.rkt" call-search message-of on refused search-prefix))
+         (only-in "private/neighbors-calls.rkt" call-search index-of message-of on refused search-prefix))
 
 (define rows
   (for/list ([i (in-range 12)])
@@ -88,9 +87,6 @@
          [row (in-list (argument-rows dt))])
     (match-define (cons spec call) row)
     (refused-row spec call)))
-
-(define (index-of r)
-  (nearest-neighbors-result-index r))
 
 (test-gpu "a forged index is refused as kneighbors refuses it, with X and without"
   (define X (on rows 'float32))
