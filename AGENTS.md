@@ -367,16 +367,21 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   bytes from `opaque_bytes()`, a lower bound). kneighbors checks the index
   against the result before any search: `#f` exactly under `'brute`, else a
   live model of the fit-method's kind (`live-anchor/who`), and natively the
-  model's n, d, metric and p against the result's. The estimator's refit
+  model's n, d, metric and p against the result's, then the device pointer
+  of the rows it was built on against the result's X (the result keeps X
+  alive, so the pointer is unique while both live). The estimator's refit
   leaves the previous index live.
 - *nn-ivf.* IVF takes euclidean, sqeuclidean, cosine and inner-product
-  (correlation refused, U-N14). After every search `ivf_finish` refuses a
+  (correlation refused, U-N14). ivfpq refuses M times n-bits off a multiple
+  of 8 before the build, with M #f read as cuVS's own pq_dim heuristic
+  (`cuvs-pq-dim`, `cuvs_pq_dim`; U-N21). After every search `ivf_finish` refuses a
   row holding a non-finite distance (padding, U-N11), then `sort_rows`
   stable-sorts each row (descending under inner-product; U-N12). No seed:
   IVF fits are not reproducible, so IVF tests use recall bars
   (`neighbors-recall`), never twins.
 - *nn-rbc.* d ≤ 3 (refused at fit); when the searched width (k, k + 1 in
-  self mode) exceeds ⌊√n⌋ the search is brute force on the fitted rows and
+  self mode) exceeds ⌊√n⌋ or 1024 (`most_rbc_width`; rbc returns garbage
+  rows above it, U-N20) the search is brute force on the fitted rows and
   `fit-method` stays `'rbc`. Exact to N0's L2 ε, not exactly (U-N16).
   `'auto` is rbc on 2 or 3 columns under euclidean or haversine with
   n-neighbors² ≤ n, else brute (Python's rule).

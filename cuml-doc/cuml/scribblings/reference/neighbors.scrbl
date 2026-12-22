@@ -65,21 +65,27 @@ values.
 scikit-learn's default metric is @racket['minkowski] (the same distances at p 2), it accepts p
 above 0, and it computes in float64.
 
-@racket['brute] searches every fitted row and takes every metric. @racket['ivfflat] and
-@racket['ivfpq] cluster the rows into @racket[nlist] lists (at most n) and search the
-@racket[nprobe] lists nearest each query (@racket[#f]: 2 under @racket['ivfflat], 3 under
-@racket['ivfpq]; above @racket[nlist] it probes them all); @racket['ivfpq] also compresses each row
-to @racket[M] codes of @racket[n-bits] bits (@racket[M] at most d, @racket[#f]: cuVS chooses). They
-take @racket['euclidean], @racket['sqeuclidean], @racket['cosine] and @racket['inner-product]. They
-are approximate, and no fit is reproducible: there is no seed. @racket['ivfflat] with
-@racket[nprobe] at least @racket[nlist] returns exact distances; @racket['ivfpq]'s are
-approximate. A search row the probed lists cannot fill is refused. @racket['rbc] (random ball
-cover) takes @racket['euclidean] or @racket['haversine] on at most 3 columns, exact to the rounding
-of the expanded form above; when k (k + 1 without X) exceeds ⌊√n⌋ it searches brute force.
-@racket['auto] is @racket['rbc] when X has 2 or 3 columns, the metric is @racket['euclidean] or
-@racket['haversine] and n-neighbors² ≤ n, else @racket['brute]. The four index keys are checked
-whenever given and used only by the algorithms that take them. The index is a native model:
-@racket[native-model-release!] or @racket[with-native-models] frees it, else the collector does.
+@itemlist[
+ @item{@racket['brute] searches every fitted row and takes every metric.}
+ @item{@racket['ivfflat] and @racket['ivfpq] cluster the rows into @racket[nlist] lists (at most n)
+   and search the @racket[nprobe] lists nearest each query (@racket[#f]: 2 under
+   @racket['ivfflat], 3 under @racket['ivfpq]; above @racket[nlist] it probes them all). They take
+   @racket['euclidean], @racket['sqeuclidean], @racket['cosine] and @racket['inner-product], are
+   approximate, and no fit is reproducible: there is no seed. @racket['ivfflat] with
+   @racket[nprobe] at least @racket[nlist] returns exact distances. A search row the probed lists
+   cannot fill is refused.}
+ @item{@racket['ivfpq] also compresses each row to @racket[M] codes of @racket[n-bits] bits:
+   @racket[M] is at most d, @racket[#f] lets cuVS choose (d rounded down to a multiple of 32, after
+   halving from 128 columns, else the largest power of two at most d), and @racket[M] times
+   @racket[n-bits] must be a multiple of 8. Its distances are approximate.}
+ @item{@racket['rbc] (random ball cover) takes @racket['euclidean] or @racket['haversine] on at
+   most 3 columns, exact to the rounding of the expanded form above; when k (k + 1 without X)
+   exceeds ⌊√n⌋ or 1024 it searches brute force.}
+ @item{@racket['auto] is @racket['rbc] when X has 2 or 3 columns, the metric is
+   @racket['euclidean] or @racket['haversine] and n-neighbors² ≤ n, else @racket['brute].}]
+The four index keys are checked whenever given and used only by the algorithms that take them.
+The index is a native model: @racket[native-model-release!] or @racket[with-native-models] frees
+it, else the collector does.
 @examples[#:eval ev #:label #f
 (define nn (nearest-neighbors-fit X #:n-neighbors 2))
 (nearest-neighbors-result-fit-method nn)

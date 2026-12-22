@@ -3596,6 +3596,16 @@ N1-a, N1-c..N1-k and N1-o as recommended in the N1 spec; N1-b came out **keep**:
     N' by D'", "result: expected the index's metric code C, got C'", "result: expected the
     index's p P, got P'". No index metric is minkowski, so no fit reaches the p check
     today; it guards a future Lp index, and a gtest builds an Lp-shaped model to cover it.
+    Last, the model records the device pointer of the copy it was built on and refuses a
+    result whose X is any other matrix: "result: expected the rows the index was built on,
+    got other rows of N by D" (review round 1, L1).
+- **rbc width.** rbc returns garbage rows past width 1024 (U-N20), so the fallback is at
+  min(⌊√n⌋, 1024), natively (`most_rbc_width`). The self-mode boundary at n ≥ 1025² is not
+  tested end to end: a self search there deposits n × 1025 distances and indices, about
+  13 GB; gtest `RbcWidth` covers the query boundary at n = 1025² and the width rule.
+- **ivfpq codes.** cuVS throws unless M times n-bits is a multiple of 8 (U-N21); Racket and
+  the shim refuse it before the build, reading M #f as cuVS 26.8.1's `calculate_pq_dim`
+  (halve from 128 columns, round down to 32, else the largest power of two at most d).
 - **U-N15.** `rbc_build_index` `new`s its index before `build`, so a throw in `build` loses
   it. Every input `build` refuses (d > 3, metric, n) is refused first; the integer handle
   is owned by an `rbc_index` (which calls `rbc_free_index`) the moment the call returns. An allocation failure inside the

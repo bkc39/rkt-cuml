@@ -231,7 +231,9 @@ packet (§4) has the detail.
 | N1 #119 | rbc misses true neighbours by up to 39% relative on σ 1e-3 clusters (n 20000), so "exact" holds only to the expanded-L2 ε (U-N16) | `rbc_knn_query` | documented; A8 tests the set law at N0's euclidean ε |
 | N1 #119 | rbc accepts d ≥ 4 at build and throws at query; k > ⌊√n⌋ throws; k = 0 gives cudaErrorInvalidValue. Python checks d only at kneighbors (U-N17) | `rbc_build_index`, `rbc_knn_query` | d > 3 and k = 0 refused at fit; width > ⌊√n⌋ searched by brute force (N1-h) |
 | N1 #119 | ivfpq has no bound on M (65536 → cuSOLVER geqrf error); nprobe < 0 is silently a full probe (U-N18) | `approx_knn_build_index` | M above d and nprobe below 1 refused (N1-j) |
+| N1 #119 | ivfpq throws a raw RAFT failure ("`pq_bits * pq_dim` must be a multiple of 8") when M times n-bits is not a multiple of 8, with M 0 meaning its own `calculate_pq_dim` (d = 3 at n-bits 5, d = 1 at n-bits 6); cuML's docs promise any n-bits 4 to 8 (U-N21) | `approx_knn_build_index` | refused before the build in Racket and natively, with cuVS 26.8.1's heuristic for M #f |
 | N1 #119 | IVF builds are not reproducible and take no seed (a note, not a bug) (U-N19) | `approx_knn_build_index` | documented; IVF tests use recall bars, never twins (N1-o) |
+| N1 #119 | rbc returns rows of index 2⁶³−1 at distance inf, silently, for widths 1025 to ⌊√n⌋ (probed at n 1.1M d 3 and n 1.3M d 2; Python cuML returns the same garbage) (U-N20) | `rbc_knn_query` | widths above min(⌊√n⌋, 1024) searched by brute force (`most_rbc_width`); gtest `RbcWidth` at n = 1025² |
 
 ## Tooling
 
