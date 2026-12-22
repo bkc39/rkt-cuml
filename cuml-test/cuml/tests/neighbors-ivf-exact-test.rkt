@@ -16,7 +16,8 @@
                   referee-cases
                   seeded
                   uniform-rows)
-         (only-in "private/neighbors-oracle.rkt" check-rows
+         (only-in "private/neighbors-oracle.rkt"
+                  check-rows
                   descending?
                   exact-terms
                   ratio-of
