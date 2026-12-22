@@ -82,26 +82,32 @@ double squared(const std::vector<float>& rows, int64_t i) {
   return s;
 }
 
-void expect_expanded_l2(const found& f, const std::vector<float>& x,
-                        const std::vector<float>& q, int64_t k) {
+void expect_row_expanded_l2(const found& f, const std::vector<float>& x,
+                            const std::vector<float>& q, int64_t row,
+                            int64_t k) {
   constexpr double u = 0x1p-24;
   constexpr double slack = 4.0 * (d + 3);
+  for (int64_t j = 0; j < k; ++j) {
+    const int64_t i = f.indices[at(row, j, k)];
+    ASSERT_TRUE(i >= 0 && i < n) << "row " << row << " index " << i;
+    double exact = 0.0;
+    for (int64_t c = 0; c < d; ++c) {
+      const double delta = static_cast<double>(q[at(row, c, d)]) -
+                           static_cast<double>(x[at(i, c, d)]);
+      exact += delta * delta;
+    }
+    const double got = f.distances[at(row, j, k)];
+    EXPECT_LE(std::abs((got * got) - exact),
+              slack * u * (squared(q, row) + squared(x, i)))
+        << "row " << row << " index " << i;
+  }
+}
+
+void expect_expanded_l2(const found& f, const std::vector<float>& x,
+                        const std::vector<float>& q, int64_t k) {
   ASSERT_EQ(f.indices.size(), static_cast<std::size_t>(m * k));
   for (int64_t row = 0; row < m; ++row) {
-    for (int64_t j = 0; j < k; ++j) {
-      const int64_t i = f.indices[at(row, j, k)];
-      ASSERT_TRUE(i >= 0 && i < n) << "row " << row << " index " << i;
-      double exact = 0.0;
-      for (int64_t c = 0; c < d; ++c) {
-        const double delta = static_cast<double>(q[at(row, c, d)]) -
-                             static_cast<double>(x[at(i, c, d)]);
-        exact += delta * delta;
-      }
-      const double got = f.distances[at(row, j, k)];
-      EXPECT_LE(std::abs((got * got) - exact),
-                slack * u * (squared(q, row) + squared(x, i)))
-          << "row " << row << " index " << i;
-    }
+    expect_row_expanded_l2(f, x, q, row, k);
   }
 }
 

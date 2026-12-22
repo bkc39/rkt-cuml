@@ -187,8 +187,8 @@ std::unique_ptr<neighbors_model> built_model(const raft::handle_t& handle,
                                              const index_options& o) {
   require_index_options(o);
   require_index_fits(o, x.n, x.d);
-  const index_shape shape{x.n,      x.d,      o.metric, o.p,   o.algorithm,
-                          o.nlist,  o.pq_dim, o.n_bits, x.data};
+  const index_shape shape{x.n,     x.d,      o.metric, o.p,   o.algorithm,
+                          o.nlist, o.pq_dim, o.n_bits, x.data};
   if (o.algorithm == CUML_NEIGHBORS_ALGORITHM_RBC) {
     rbc_index index = built_rbc(handle, x, o.metric);
     settle(handle);

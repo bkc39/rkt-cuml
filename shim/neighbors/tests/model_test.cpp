@@ -129,6 +129,9 @@ TEST(NeighborsModel, TheCApiChecksTheModelAgainstTheResult) {
   const rr_view* anchor = &ivfflat.model.r.regions[0];
   const std::string fewer_rows =
       "result: expected the index's 400 rows of 2 columns, got 399 by 2";
+  const std::string other_rows =
+      "result: expected the rows the index was built on, got other rows of "
+      "400 by 2";
   const std::vector<std::string> outcomes{
       searched(res, fitted_x, anchor, CUML_NEIGHBORS_ALGORITHM_IVFFLAT),
       searched(res, fitted_x, anchor, CUML_NEIGHBORS_ALGORITHM_BRUTE),
@@ -153,11 +156,7 @@ TEST(NeighborsModel, TheCApiChecksTheModelAgainstTheResult) {
                 "model: expected none under brute force, got a model anchor",
                 "model: expected a ivfflat model, got a rbc model", "accepted",
                 fewer_rows, "result: expected the index's metric code 1, got 0",
-                "result: expected the rows the index was built on, got other "
-                "rows of 400 by 2",
-                "result: expected the rows the index was built on, got other "
-                "rows of 400 by 2",
-                "accepted", "accepted",
+                other_rows, other_rows, "accepted", "accepted",
                 "model: expected a live model, got a released one"}));
 }
 

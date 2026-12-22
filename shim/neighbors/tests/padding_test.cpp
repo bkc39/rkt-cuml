@@ -1,6 +1,5 @@
-#include <gtest/gtest.h>
-
 #include <cuda_runtime_api.h>
+#include <gtest/gtest.h>
 
 #include <cmath>
 #include <cstddef>
@@ -46,8 +45,9 @@ struct first_padding {
   float value = 0.0F;
 };
 
-first_padding raw_padding(const resources& res, neighbors::neighbors_model& model,
-                          float* query, int64_t m, int64_t k) {
+first_padding raw_padding(const resources& res,
+                          neighbors::neighbors_model& model, float* query,
+                          int64_t m, int64_t k) {
   auto& handle = *static_cast<raft::handle_t*>(res.handle);
   rmm::device_uvector<float> distances(m * k, handle.get_stream());
   rmm::device_uvector<int64_t> indices(m * k, handle.get_stream());
@@ -56,8 +56,8 @@ first_padding raw_padding(const resources& res, neighbors::neighbors_model& mode
                         static_cast<int>(m));
   handle.sync_stream();
   std::vector<float> host(static_cast<std::size_t>(m * k));
-  EXPECT_EQ(cudaMemcpy(host.data(), distances.data(), host.size() * sizeof(float),
-                       cudaMemcpyDeviceToHost),
+  EXPECT_EQ(cudaMemcpy(host.data(), distances.data(),
+                       host.size() * sizeof(float), cudaMemcpyDeviceToHost),
             cudaSuccess);
   for (int64_t i = 0; i < m; ++i) {
     first_padding found{.row = i};
@@ -76,26 +76,32 @@ first_padding raw_padding(const resources& res, neighbors::neighbors_model& mode
   return {};
 }
 
-void expect_padding_refused(const resources& res, float* x, int64_t n,
-                            int64_t d, int32_t algorithm, int32_t metric) {
+struct ivf_case {
+  int32_t algorithm;
+  int32_t metric;
+};
+
+void expect_padding_refused(const resources& res,
+                            const matrix<float, int64_t>& x, ivf_case c) {
   constexpr int64_t k = 10;
   constexpr float inf = std::numeric_limits<float>::infinity();
-  neighbors::index_options o = ivf_options(algorithm, static_cast<int32_t>(n), 1);
-  o.metric = metric;
-  auto model = neighbors::built_model(handle_of(res), {x, n, d}, o);
-  const first_padding raw = raw_padding(res, *model, x, n, k);
-  ASSERT_GE(raw.row, 0) << metric;
+  neighbors::index_options o =
+      ivf_options(c.algorithm, static_cast<int32_t>(x.n), 1);
+  o.metric = c.metric;
+  auto model = neighbors::built_model(handle_of(res), x, o);
+  const first_padding raw = raw_padding(res, *model, x.data, x.n, k);
+  ASSERT_GE(raw.row, 0) << c.metric;
   EXPECT_EQ(raw.value,
-            metric == CUML_NEIGHBORS_METRIC_INNER_PRODUCT ? -inf : inf)
-      << metric;
+            c.metric == CUML_NEIGHBORS_METRIC_INNER_PRODUCT ? -inf : inf)
+      << c.metric;
   EXPECT_EQ(refusal_of([&] {
               static_cast<void>(neighbors::ivf_searched(handle_of(res), *model,
-                                                        x, n, k, "X"));
+                                                        x.data, x.n, k, "X"));
             }),
             std::format("X: row {}: the probed lists hold {} rows, fewer than "
                         "10; raise #:nprobe or lower #:nlist",
                         raw.row, raw.held))
-      << metric;
+      << c.metric;
 }
 
 TEST(IvfPadding, ARowTheProbedListsCannotFillIsRefusedUnderEveryMetric) {
@@ -109,7 +115,7 @@ TEST(IvfPadding, ARowTheProbedListsCannotFillIsRefusedUnderEveryMetric) {
     for (const int32_t metric :
          {CUML_NEIGHBORS_METRIC_EUCLIDEAN, CUML_NEIGHBORS_METRIC_SQEUCLIDEAN,
           CUML_NEIGHBORS_METRIC_COSINE, CUML_NEIGHBORS_METRIC_INNER_PRODUCT}) {
-      expect_padding_refused(res, x.data(), n, d, algorithm, metric);
+      expect_padding_refused(res, {x.data(), n, d}, {algorithm, metric});
     }
   }
 }
