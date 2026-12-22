@@ -25,18 +25,30 @@
         '(pq-16-8 ivfpq ((#:nlist . 16) (#:nprobe . 8)))))
 
 (define bars
-  (hash '(digits euclidean)
-        #hasheq((flat-default . 0.95) (flat-16-4 . 0.96) (pq-default . 0.95) (pq-16-8 . 0.96))
-        '(digits cosine)
-        #hasheq((flat-default . 0.94) (flat-16-4 . 0.96) (pq-default . 0.91) (pq-16-8 . 0.91))
-        '(digits inner-product)
-        #hasheq((flat-default . 0.83) (flat-16-4 . 0.90) (pq-default . 0.92) (pq-16-8 . 0.96))
-        '(uniform euclidean)
-        #hasheq((flat-default . 0.68) (flat-16-4 . 0.75) (pq-default . 0.76) (pq-16-8 . 0.89))
-        '(clustered euclidean)
-        #hasheq((flat-default . 0.99) (flat-16-4 . 0.99) (pq-default . 0.88) (pq-16-8 . 0.89))
-        '(normal euclidean)
-        #hasheq((flat-default . 0.79) (flat-16-4 . 0.89) (pq-default . 0.88) (pq-16-8 . 0.93))))
+  (hash '(digits euclidean) #hasheq((flat-default . 0.95)
+                                    (flat-16-4 . 0.96)
+                                    (pq-default . 0.95)
+                                    (pq-16-8 . 0.96))
+        '(digits cosine) #hasheq((flat-default . 0.94)
+                                 (flat-16-4 . 0.96)
+                                 (pq-default . 0.91)
+                                 (pq-16-8 . 0.91))
+        '(digits inner-product) #hasheq((flat-default . 0.83)
+                                        (flat-16-4 . 0.90)
+                                        (pq-default . 0.92)
+                                        (pq-16-8 . 0.96))
+        '(uniform euclidean) #hasheq((flat-default . 0.68)
+                                     (flat-16-4 . 0.75)
+                                     (pq-default . 0.76)
+                                     (pq-16-8 . 0.89))
+        '(clustered euclidean) #hasheq((flat-default . 0.99)
+                                       (flat-16-4 . 0.99)
+                                       (pq-default . 0.88)
+                                       (pq-16-8 . 0.89))
+        '(normal euclidean) #hasheq((flat-default . 0.79)
+                                    (flat-16-4 . 0.89)
+                                    (pq-default . 0.88)
+                                    (pq-16-8 . 0.93))))
 
 (define (row->flvector row)
   (for/flvector #:length (length row) ([v (in-list row)]) (exact->inexact v)))
@@ -63,15 +75,15 @@
   (for/vector ([q (in-list Q)])
     (define fq (row->flvector q))
     (define qn (norm fq))
-    (for/flvector #:length (length xs)
-                  ([x (in-list xs)] [xn (in-list norms)])
-                  (case metric
-                    [(euclidean) (squared-distance fq x)]
-                    [(cosine) (- 1.0 (/ (dot fq x) (* qn xn)))]
-                    [(inner-product) (- (dot fq x))]
-                    [else (raise-argument-error 'exact-distances
-                                                "(or/c 'euclidean 'cosine 'inner-product)"
-                                                metric)]))))
+    (for/flvector
+     #:length (length xs)
+     ([x (in-list xs)] [xn (in-list norms)])
+     (case metric
+       [(euclidean) (squared-distance fq x)]
+       [(cosine) (- 1.0 (/ (dot fq x) (* qn xn)))]
+       [(inner-product) (- (dot fq x))]
+       [else
+        (raise-argument-error 'exact-distances "(or/c 'euclidean 'cosine 'inner-product)" metric)]))))
 
 (define (kth row k)
   (list-ref (sort (sequence->list (in-flvector row)) <) (sub1 k)))

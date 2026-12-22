@@ -27,8 +27,8 @@ std::vector<columns_row> columns_rows() {
            "accepted"},
           {CUML_NEIGHBORS_ALGORITHM_IVFPQ, CUML_NEIGHBORS_METRIC_COSINE, 1,
            "accepted"},
-          {CUML_NEIGHBORS_ALGORITHM_IVFFLAT, CUML_NEIGHBORS_METRIC_EUCLIDEAN,
-           1, "accepted"},
+          {CUML_NEIGHBORS_ALGORITHM_IVFFLAT, CUML_NEIGHBORS_METRIC_EUCLIDEAN, 1,
+           "accepted"},
           {CUML_NEIGHBORS_ALGORITHM_IVFFLAT,
            CUML_NEIGHBORS_METRIC_INNER_PRODUCT, 1, "accepted"}};
 }

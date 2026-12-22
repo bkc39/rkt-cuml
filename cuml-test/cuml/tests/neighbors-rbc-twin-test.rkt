@@ -17,10 +17,10 @@
 
 (define (rbc-twins)
   (for*/list ([data (in-list (list '(uniform 2 euclidean)
-                                    '(uniform 3 euclidean)
-                                    '(clustered 2 euclidean)
-                                    '(clustered 3 euclidean)
-                                    '(haversine 2 haversine)))]
+                                   '(uniform 3 euclidean)
+                                   '(clustered 2 euclidean)
+                                   '(clustered 3 euclidean)
+                                   '(haversine 2 haversine)))]
               [k (in-list '(7 25))]
               [query? (in-list '(#t #f))])
     (match-define (list kind d metric) data)
@@ -79,8 +79,7 @@
     (> a b)))
 
 (define (recall-against I I*)
-  (/ (for/sum ([row (in-list I)] [row* (in-list I*)])
-              (count (lambda (j) (member j row*)) row))
+  (/ (for/sum ([row (in-list I)] [row* (in-list I*)]) (count (lambda (j) (member j row*)) row))
      (exact->inexact (* (length I) (length (car I))))))
 
 (test-twin "Python cuML's raw IVF still pads, leaves k > 256 unsorted and breaks correlation"

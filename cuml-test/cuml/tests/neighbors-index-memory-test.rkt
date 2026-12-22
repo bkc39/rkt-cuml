@@ -57,9 +57,10 @@
          X
          ((#:algorithm . ivfflat) (#:nlist . 1001)))
    '(fit "M: expected at most 3 (the columns of X), got 4" X ((#:algorithm . ivfpq) (#:M . 4)))
-   '(fit "M: expected M times n-bits to be a multiple of 8, got 2 (cuVS's choice for d = 3) times 5; change #:M or #:n-bits"
-         X
-         ((#:algorithm . ivfpq) (#:n-bits . 5)))
+   '(fit
+     "M: expected M times n-bits to be a multiple of 8, got 2 (cuVS's choice for d = 3) times 5; change #:M or #:n-bits"
+     X
+     ((#:algorithm . ivfpq) (#:n-bits . 5)))
    '(fit "metric: 'cosine is not supported by 'rbc; expected 'euclidean or 'haversine"
          X
          ((#:algorithm . rbc) (#:metric . cosine)))
@@ -67,9 +68,10 @@
    '(fit "n-bits: expected an exact integer from 4 to 8, got 9" X ((#:n-bits . 9)))
    '(kneighbors "model: expected a live model, got a released one" released Q)
    '(graph "model: expected a live model, got a released one" released)
-   '(kneighbors #rx"^X: row [0-9]+: the probed lists hold [0-9]+ rows, fewer than 20; raise #:nprobe or lower #:nlist$"
-                padded
-                Q)))
+   '(kneighbors
+     #rx"^X: row [0-9]+: the probed lists hold [0-9]+ rows, fewer than 20; raise #:nprobe or lower #:nlist$"
+     padded
+     Q)))
 
 (define (refusal-values X Q)
   (define released (nearest-neighbors-fit X #:algorithm 'ivfflat))

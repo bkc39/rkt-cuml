@@ -115,16 +115,11 @@
      bits)))
 
 (define index-checks
-  (hasheq 'rbc-columns
-          check-rbc-columns
-          'cosine-columns
-          check-cosine-columns
-          'nlist
-          check-nlist
-          'M
-          check-M
-          'whole-codes
-          check-whole-codes))
+  (hasheq 'rbc-columns check-rbc-columns
+          'cosine-columns check-cosine-columns
+          'nlist check-nlist
+          'M check-M
+          'whole-codes check-whole-codes))
 
 (struct index-method (metrics nprobe checks))
 
@@ -134,16 +129,11 @@
 (define ivf-metrics '(euclidean sqeuclidean cosine inner-product))
 
 (define index-methods
-  (hasheq 'brute
-          (method #f #f)
-          'auto
-          (method #f #f)
-          'ivfflat
-          (method ivf-metrics 2 'cosine-columns 'nlist)
-          'ivfpq
-          (method ivf-metrics 3 'nlist 'M 'whole-codes)
-          'rbc
-          (method '(euclidean haversine) #f 'rbc-columns)))
+  (hasheq 'brute (method #f #f)
+          'auto (method #f #f)
+          'ivfflat (method ivf-metrics 2 'cosine-columns 'nlist)
+          'ivfpq (method ivf-metrics 3 'nlist 'M 'whole-codes)
+          'rbc (method '(euclidean haversine) #f 'rbc-columns)))
 
 (define (method-of algorithm)
   (hash-ref index-methods algorithm))
