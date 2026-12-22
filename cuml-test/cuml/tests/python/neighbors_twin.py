@@ -1,6 +1,7 @@
 """Twin of cuml/tests/neighbors-twin-*.rkt: cuML-Python's NearestNeighbors on
 the rows as sent, and sklearn's on their float64 copy; ivf-raw records
-upstream IVF behaviour (padding, k > 256, correlation), not parity."""
+upstream IVF behaviour (padding, k > 256, correlation, a failed launch),
+not parity."""
 
 import math
 
@@ -60,12 +61,15 @@ def ivf_raw(case):
     X = cp.asarray(rows(case, "X"))
     Q = cp.asarray(rows(case, "Q"))
     X0, Q0 = X.copy(), Q.copy()
-    m = CuNN(
-        **dict(settings(case), algorithm=case["algorithm"]),
-        algo_params=case["params"],
-        output_type="numpy",
-    ).fit(X)
-    D, I = m.kneighbors(Q)
+    try:
+        m = CuNN(
+            **dict(settings(case), algorithm=case["algorithm"]),
+            algo_params=case["params"],
+            output_type="numpy",
+        ).fit(X)
+        D, I = m.kneighbors(Q)
+    except RuntimeError as e:
+        return {"error": str(e)}
     out = {
         "indices": np.asarray(host(I), dtype=np.int64).tolist(),
         "x_changed": int(cp.count_nonzero(X != X0)),

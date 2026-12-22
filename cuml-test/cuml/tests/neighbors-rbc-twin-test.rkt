@@ -9,9 +9,10 @@
          (only-in racket/match match-define)
          (only-in racket/math infinite?)
          (only-in racket/sequence in-slice sequence->list)
-         (only-in rackunit check-equal? check-not-false check-true test-case)
-         (only-in raft device-matrix->list* list*->device-matrix)
-         (only-in "private/neighbors-data.rkt" kind-rows seeded uniform-rows)
+         (only-in rackunit check-equal? check-not-false check-regexp-match check-true test-case)
+         (only-in raft device-matrix->list*)
+         (only-in "private/neighbors-calls.rkt" on)
+         (only-in "private/neighbors-data.rkt" ivfpq-launch-steps kind-rows seeded uniform-rows)
          (only-in "private/neighbors-twin-data.rkt" answers check-cuml-twins request twin)
          (only-in "private/python-env.rkt" bits->floats test-twin))
 
@@ -60,7 +61,7 @@
     (match-define (twin name X _ metric p k _) t)
     (test-case name
       (define r
-        (nearest-neighbors-fit (list*->device-matrix X #:dtype 'float32)
+        (nearest-neighbors-fit (on X 'float32)
                                #:metric metric
                                #:p p
                                #:n-neighbors k))
@@ -102,12 +103,27 @@
   (check-not-false (check-duplicates padded-indices) "U-N11: a padded row repeats an index")
   (check-true (ormap unsorted? (distance-rows unsorted 300)) "U-N12: a row past k 256 is unsorted")
   (define r
-    (nearest-neighbors-fit (list*->device-matrix corr #:dtype 'float32)
+    (nearest-neighbors-fit (on corr 'float32)
                            #:algorithm 'brute
                            #:metric 'correlation
                            #:n-neighbors 10))
   (define-values (_D I)
-    (nearest-neighbors-kneighbors r (list*->device-matrix (take corr 100) #:dtype 'float32)))
+    (nearest-neighbors-kneighbors r (on (take corr 100) 'float32)))
   (define recall (recall-against (hash-ref correlated 'indices) (device-matrix->list* I)))
   (check-true (< recall 0.9) (format "U-N14: full-probe correlation recall ~a" recall))
   (check-true (positive? (hash-ref correlated 'x_changed)) "U-N14: the caller's X is changed"))
+
+(define (launch-twins)
+  (for/list ([step (in-list ivfpq-launch-steps)]
+             [seed (in-naturals 100)])
+    (match-define (list metric n d nlist) step)
+    (define X (seeded seed (lambda () (uniform-rows n d))))
+    (raw (twin (format "ivfpq ~a n ~a d ~a nlist ~a" metric n d nlist) X (take X 1) metric 2 1 'float32)
+         'ivfpq
+         (hasheq 'nlist nlist 'nprobe nlist 'M 0 'n_bits 8))))
+
+(test-twin "Python cuML's raw ivfpq fails to launch the fifth of five small searches (U-N23)"
+  (define-values (launched failed) (split-at (answers (launch-twins)) 4))
+  (check-equal? (map (lambda (theirs) (hash-ref theirs 'error #f)) launched) '(#f #f #f #f))
+  (check-regexp-match #rx"AlgorithmLauncher\\.cpp line=47: .*cudaErrorInvalidValue"
+                      (hash-ref (car failed) 'error "")))

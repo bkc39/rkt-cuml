@@ -1,6 +1,6 @@
 #lang racket/base
 
-(require (only-in cuml exn:fail:cuml? native-model-release! with-native-models)
+(require (only-in cuml exn:fail:cuml? native-model-release! native-model-released? with-native-models)
          (only-in cuml/neighbors
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
@@ -9,14 +9,20 @@
                   nearest-neighbors-result-index
                   nearest-neighbors-result?)
          (only-in racket/list take)
-         (only-in racket/match match match-define)
-         (only-in rackunit check-not-false check-pred test-case)
+         (only-in racket/match match-define)
+         (only-in rackunit check-false check-not-false check-pred check-true test-case)
          (only-in raft device-matrix)
          (only-in raft/tests/private/collect drain-finalizers!)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" check-cuml-error prefixed raised)
          (only-in "private/linear-data.rkt" dtypes)
-         (only-in "private/neighbors-calls.rkt" keyword-call on refused search-prefix searches)
+         (only-in "private/neighbors-calls.rkt"
+                  keyword-call
+                  message-of
+                  on
+                  refused
+                  search-prefix
+                  searches)
          (only-in "private/neighbors-data.rkt" seeded uniform-rows))
 
 (define base-rows (seeded 31 (lambda () (uniform-rows 40 3))))
@@ -31,41 +37,9 @@
           'other (seeded 35 (lambda () (uniform-rows 40 3)))))
 
 (define (X-of name dt)
-  (case name
-    [(empty) (device-matrix 0 3 #:dtype dt)]
-    [else (on (hash-ref named-rows name) dt)]))
-
-(define (message-of spec)
-  (match spec
-    [`(count ,key ,v) (format "~a: expected an exact integer from 1 to 2147483647, got ~e" key v)]
-    [`(n-bits ,v) (format "n-bits: expected an exact integer from 4 to 8, got ~e" v)]
-    [`(algorithm ,v)
-     (format "algorithm: expected 'auto, 'brute, 'ivfflat, 'ivfpq or 'rbc, got '~a" v)]
-    [`(p ,v) (format "p: expected a real from 1 to 3.4028234663852886e+38, or +inf.0, got ~a" v)]
-    [`(ivf ,metric ,method)
-     (format
-      "metric: '~a is not supported by '~a; expected 'euclidean, 'sqeuclidean, 'cosine or 'inner-product"
-      metric
-      method)]
-    [`(rbc ,metric)
-     (format "metric: '~a is not supported by 'rbc; expected 'euclidean or 'haversine" metric)]
-    [`(nlist-rows ,nlist ,rows)
-     (format "nlist: expected at most ~a (the rows of X), got ~a" rows nlist)]
-    [`(M-columns ,M ,columns) (format "M: expected at most ~a (the columns of X), got ~a" columns M)]
-    [`(haversine-columns ,d)
-     (format "metric 'haversine: X: expected 2 columns (latitude and longitude in radians), got ~a"
-             d)]
-    [`(rbc-columns ,d) (format "algorithm 'rbc: X: expected at most 3 columns, got ~a" d)]
-    [`(cosine-columns ,d)
-     (format "metric 'cosine: algorithm 'ivfflat: X: expected at least 2 columns, got ~a" d)]
-    [`(whole-codes ,M ,bits) (whole-codes-message M bits)]
-    [`(chosen-codes ,pq-dim ,d ,bits)
-     (whole-codes-message (format "~a (cuVS's choice for d = ~a)" pq-dim d) bits)]))
-
-(define (whole-codes-message M bits)
-  (format "M: expected M times n-bits to be a multiple of 8, got ~a times ~a; change #:M or #:n-bits"
-          M
-          bits))
+  (if (eq? name 'empty)
+      (device-matrix 0 3 #:dtype dt)
+      (on (hash-ref named-rows name) dt)))
 
 (define fit-rows
   (list '((count nlist 0) base ((#:nlist . 0)))
@@ -107,8 +81,9 @@
         '((nlist-rows 8 2) two ((#:algorithm . ivfpq) (#:M . 3)))
         '((nlist-rows 8 2) two ((#:algorithm . ivfpq) (#:n-bits . 5)))
         '((M-columns 4 3) base ((#:algorithm . ivfpq) (#:M . 4) (#:n-bits . 5)))
-        '((cosine-columns 1) one-column
-                             ((#:algorithm . ivfflat) (#:metric . cosine) (#:nlist . 41)))))
+        '((cosine-columns 1)
+          one-column
+          ((#:algorithm . ivfflat) (#:metric . cosine) (#:nlist . 41)))))
 
 (define (refuse-fits table)
   (for* ([dt (in-list dtypes)]
@@ -149,11 +124,11 @@
                 (keyword-call nearest-neighbors-fit kws (X-of X 'float32))
                 (format "~a ~a" X kws))))
 
-(define (refuse-searches message forged)
-  (define search-rows (list (list "query" (X-of 'query 'float32)) (list "self" #f)))
-  (for* ([search-row (in-list search-rows)]
+(define (refuse-searches spec forged)
+  (define message (message-of spec))
+  (for* ([query (in-list (list (X-of 'query 'float32) #f))]
          [search-with (in-list searches)])
-    (match-define (list label query) search-row)
+    (define label (if query "query" "self"))
     (test-case (format "~a~a (~a)" (search-prefix search-with) message label)
       (refused (string-append (search-prefix search-with) message)
                (lambda () (search-with forged query))))))
@@ -179,29 +154,30 @@
     [same-shape (index-of (nearest-neighbors-fit other-rows #:algorithm 'ivfflat))]
     [rbc-same-shape (index-of (nearest-neighbors-fit other-rows #:algorithm 'rbc))]
     [identical (index-of (nearest-neighbors-fit X #:algorithm 'ivfflat))])
-   (define other "result: expected the rows the index was built on, got other rows of 40 by 3")
-   (for ([row (in-list `(("model: expected a native model, got #f"
-                          ,(struct-copy nearest-neighbors-result ivfflat [index #f]))
-                         (,(format "result: index: expected #f under 'brute, got ~e" ivf-index)
+   (for ([row (in-list `(((not-native #f) ,(struct-copy nearest-neighbors-result ivfflat [index #f]))
+                         ((brute-index ,ivf-index)
                           ,(struct-copy nearest-neighbors-result brute [index ivf-index]))
-                         ("model: expected a ivfflat model, got a rbc model"
+                         ((model-kind ivfflat rbc)
                           ,(struct-copy nearest-neighbors-result ivfflat [index rbc-index]))
-                         ("model: expected a rbc model, got a ivfflat model"
+                         ((model-kind rbc ivfflat)
                           ,(struct-copy nearest-neighbors-result rbc [index ivf-index]))
-                         ("result: expected the index's 39 rows of 3 columns, got 40 by 3"
+                         ((index-shape 39 3 40 3)
                           ,(struct-copy nearest-neighbors-result ivfflat [index fewer]))
-                         ("result: expected the index's 40 rows of 2 columns, got 40 by 3"
+                         ((index-shape 40 2 40 3)
                           ,(struct-copy nearest-neighbors-result ivfflat [index narrower]))
-                         ("result: expected the index's metric code 0, got 1"
+                         ((metric-code 0 1)
                           ,(struct-copy nearest-neighbors-result ivfflat [index squared]))
-                         ("result: expected the index's metric code 1, got 2"
+                         ((metric-code 1 2)
                           ,(struct-copy nearest-neighbors-result ivfflat [effective-metric 'cosine]))
-                         (,other ,(struct-copy nearest-neighbors-result ivfflat [index same-shape]))
-                         (,other ,(struct-copy nearest-neighbors-result rbc [index rbc-same-shape]))
-                         (,other ,(struct-copy nearest-neighbors-result ivfflat [index identical]))
-                         ("model: expected a live model, got a released one" ,released)))])
-     (match-define (list message forged) row)
-     (refuse-searches message forged))))
+                         ((other-rows 40 3)
+                          ,(struct-copy nearest-neighbors-result ivfflat [index same-shape]))
+                         ((other-rows 40 3)
+                          ,(struct-copy nearest-neighbors-result rbc [index rbc-same-shape]))
+                         ((other-rows 40 3)
+                          ,(struct-copy nearest-neighbors-result ivfflat [index identical]))
+                         ((released) ,released)))])
+     (match-define (list spec forged) row)
+     (refuse-searches spec forged))))
 
 (test-gpu "an index keeps the rows it was built on alive, so another fit's rows never take their place"
   (define X (X-of 'base 'float32))
@@ -213,8 +189,27 @@
   (define later (nearest-neighbors-fit X #:algorithm 'ivfflat))
   (with-native-models
    ([kept-index kept] [later-index (index-of later)])
-   (refuse-searches "result: expected the rows the index was built on, got other rows of 40 by 3"
+   (refuse-searches '(other-rows 40 3)
                     (struct-copy nearest-neighbors-result later [index kept-index]))))
+
+(define release-rows (list '(ivfflat direct) '(ivfpq scoped) '(rbc direct)))
+
+(define (release-by how index)
+  (if (eq? how 'direct)
+      (native-model-release! index)
+      (with-native-models ([m index]) m)))
+
+(test-gpu "releasing an index lets go of its X while the index itself is still held"
+  (define X (X-of 'base 'float32))
+  (for ([row (in-list release-rows)])
+    (match-define (list algorithm how) row)
+    (define-values (kept held)
+      (let ([r (nearest-neighbors-fit X #:algorithm algorithm)])
+        (values (index-of r) (make-weak-box (nearest-neighbors-result-X r)))))
+    (release-by how kept)
+    (drain-finalizers!)
+    (check-false (weak-box-value held) (format "~a ~a: a released index holds no X" algorithm how))
+    (check-true (native-model-released? kept))))
 
 (define (padded? r row width)
   (exn:fail:cuml?

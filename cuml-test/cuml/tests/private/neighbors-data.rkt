@@ -15,6 +15,7 @@
          grid-rows
          haversine-rows
          integer-rows
+         ivfpq-launch-steps
          kind-rows
          kinds
          listed
@@ -30,6 +31,9 @@
          usable)
 
 (struct ncase (name n m d kind seed) #:transparent)
+
+(define ivfpq-launch-steps
+  '((euclidean 1 3 1) (euclidean 2 3 1) (euclidean 2 3 2) (euclidean 3 2 3) (sqeuclidean 1 3 1)))
 
 (define all-metrics
   '(sqeuclidean euclidean

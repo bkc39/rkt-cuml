@@ -14,6 +14,7 @@
          check-rows
          descending?
          distance-violations
+         exact-row
          exact-terms
          expanded-l2-bound
          metric-p
@@ -282,26 +283,27 @@
        (and (set=? (list->set (below I D)) (list->set (below I* D*))) (= (length I) (length I*)))]
       [else #f])))
 
-(define (squared-norm row)
-  (for/sum ([v (in-list row)]) (sqr (inexact->exact v))))
-
-(define (squared-distance q x)
-  (for/sum ([a (in-list q)] [b (in-list x)]) (sqr (- (inexact->exact a) (inexact->exact b)))))
+(define (exact-row row)
+  (for/vector ([v (in-list row)])
+    (inexact->exact v)))
 
 (define (expanded-l2-bound q x)
-  (* 4 (γ (+ (length q) 3)) (+ (squared-norm q) (squared-norm x))))
+  (* 4 (γ (+ (vector-length q) 3)) (+ (squared q) (squared x))))
 
-(define (within? form dist q x)
-  (define exact (squared-distance q x))
-  (define got (inexact->exact dist))
-  (case form
-    [(direct) (<= (abs (- got (sqrt exact))) (* (γ (+ (length q) 3)) (sqrt exact)))]
-    [(expanded) (<= (abs (- (sqr got) exact)) (expanded-l2-bound q x))]
-    [else (raise-argument-error 'distance-violations "(or/c 'direct 'expanded)" form)]))
+(define distance-forms
+  (hasheq 'direct
+          (lambda (got exact q _x)
+            (define root (sqrt exact))
+            (<= (abs (- got root)) (* (γ (+ (vector-length q) 3)) root)))
+          'expanded
+          (lambda (got exact q x) (<= (abs (- (sqr got) exact)) (expanded-l2-bound q x)))))
 
 (define (distance-violations X Q D I #:form form)
-  (define rows (list->vector X))
-  (for*/list ([(D-row I-row q) (in-parallel D I Q)]
+  (define within? (hash-ref distance-forms form))
+  (define rows (for/vector ([row (in-list X)]) (exact-row row)))
+  (for*/list ([(D-row I-row q-row) (in-parallel D I Q)]
+              #:do [(define q (exact-row q-row))]
               [(dist j) (in-parallel D-row I-row)]
-              #:unless (within? form dist q (vector-ref rows j)))
+              #:do [(define x (vector-ref rows j))]
+              #:unless (within? (inexact->exact dist) (+ (squared q) (squared x) (* -2 (dot q x))) q x))
     (list j dist)))

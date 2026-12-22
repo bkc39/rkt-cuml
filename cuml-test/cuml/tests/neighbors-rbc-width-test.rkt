@@ -8,7 +8,11 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/neighbors-calls.rkt" on)
          (only-in "private/neighbors-data.rkt" seeded uniform-rows)
-         (only-in "private/neighbors-oracle.rkt" distance-violations expanded-l2-bound tie-equal?))
+         (only-in "private/neighbors-oracle.rkt"
+                  distance-violations
+                  exact-row
+                  expanded-l2-bound
+                  tie-equal?))
 
 (define most-width 1024)
 (define n (sqr (add1 most-width)))
@@ -22,12 +26,13 @@
 (define (kth-near? rows q D-row I-row D*-row I*-row)
   (define (squared-last distances)
     (sqr (inexact->exact (last distances))))
+  (define exact-q (exact-row q))
   (<= (abs (- (squared-last D-row) (squared-last D*-row)))
-      (+ (expanded-l2-bound q (vector-ref rows (last I-row)))
-         (expanded-l2-bound q (vector-ref rows (last I*-row))))))
+      (+ (expanded-l2-bound exact-q (vector-ref rows (last I-row)))
+         (expanded-l2-bound exact-q (vector-ref rows (last I*-row))))))
 
 (define (kth-violations X Q D I D* I*)
-  (define rows (list->vector X))
+  (define rows (for/vector ([row (in-list X)]) (exact-row row)))
   (for/list ([q (in-list Q)]
              [D-row (in-list D)]
              [I-row (in-list I)]
@@ -49,9 +54,9 @@
   (define-values (D I) (searched rbc most-width))
   (check-equal? (outside-violations I) '())
   (check-equal? (distance-violations X Q D I #:form 'expanded) '())
-  (define-values (D° I°) (searched brute most-width))
-  (check-equal? (kth-violations X Q D I D° I°) '())
-  (define-values (D₊ I₊) (searched rbc (add1 most-width)))
-  (define-values (D* I*) (searched brute (add1 most-width)))
-  (check-equal? D₊ D*)
-  (check-true (tie-equal? D₊ I₊ D* I*)))
+  (define-values (D-brute I-brute) (searched brute most-width))
+  (check-equal? (kth-violations X Q D I D-brute I-brute) '())
+  (define-values (D-wide I-wide) (searched rbc (add1 most-width)))
+  (define-values (D-wide-brute I-wide-brute) (searched brute (add1 most-width)))
+  (check-equal? D-wide D-wide-brute)
+  (check-true (tie-equal? D-wide I-wide D-wide-brute I-wide-brute)))
