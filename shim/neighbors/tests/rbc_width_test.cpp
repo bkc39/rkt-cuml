@@ -82,11 +82,17 @@ double squared(const std::vector<float>& rows, int64_t i) {
   return s;
 }
 
+constexpr double u = 0x1p-24;
+constexpr double slack = 4.0 * (d + 3);
+
+double expanded_l2_bound(const std::vector<float>& x,
+                         const std::vector<float>& q, int64_t row, int64_t i) {
+  return slack * u * (squared(q, row) + squared(x, i));
+}
+
 void expect_row_expanded_l2(const found& f, const std::vector<float>& x,
                             const std::vector<float>& q, int64_t row,
                             int64_t k) {
-  constexpr double u = 0x1p-24;
-  constexpr double slack = 4.0 * (d + 3);
   for (int64_t j = 0; j < k; ++j) {
     const int64_t i = f.indices[at(row, j, k)];
     ASSERT_TRUE(i >= 0 && i < n) << "row " << row << " index " << i;
@@ -97,8 +103,7 @@ void expect_row_expanded_l2(const found& f, const std::vector<float>& x,
       exact += delta * delta;
     }
     const double got = f.distances[at(row, j, k)];
-    EXPECT_LE(std::abs((got * got) - exact),
-              slack * u * (squared(q, row) + squared(x, i)))
+    EXPECT_LE(std::abs((got * got) - exact), expanded_l2_bound(x, q, row, i))
         << "row " << row << " index " << i;
   }
 }
@@ -108,6 +113,21 @@ void expect_expanded_l2(const found& f, const std::vector<float>& x,
   ASSERT_EQ(f.indices.size(), static_cast<std::size_t>(m * k));
   for (int64_t row = 0; row < m; ++row) {
     expect_row_expanded_l2(f, x, q, row, k);
+  }
+}
+
+void expect_kth_near(const found& f, const found& brute,
+                     const std::vector<float>& x, const std::vector<float>& q,
+                     int64_t k) {
+  ASSERT_EQ(brute.indices.size(), static_cast<std::size_t>(m * k));
+  for (int64_t row = 0; row < m; ++row) {
+    const double got = f.distances[at(row, k - 1, k)];
+    const double want = brute.distances[at(row, k - 1, k)];
+    const int64_t i = f.indices[at(row, k - 1, k)];
+    const int64_t j = brute.indices[at(row, k - 1, k)];
+    EXPECT_LE(std::abs((got * got) - (want * want)),
+              expanded_l2_bound(x, q, row, i) + expanded_l2_bound(x, q, row, j))
+        << "row " << row;
   }
 }
 
@@ -130,9 +150,13 @@ TEST(RbcWidth, RbcServesK1024AndSearchesK1025ByBruteForce) {
       << cuml_neighbors_last_error();
   const rr_view* fitted = &out.r.regions[0];
   const rr_view* anchor = &model.r.regions[0];
-  expect_expanded_l2(search(res, fitted, anchor, q.view(), most_width,
-                            CUML_NEIGHBORS_ALGORITHM_RBC),
-                     host_x, host_q, most_width);
+  const found served = search(res, fitted, anchor, q.view(), most_width,
+                              CUML_NEIGHBORS_ALGORITHM_RBC);
+  expect_expanded_l2(served, host_x, host_q, most_width);
+  expect_kth_near(served,
+                  search(res, fitted, nullptr, q.view(), most_width,
+                         CUML_NEIGHBORS_ALGORITHM_BRUTE),
+                  host_x, host_q, most_width);
   expect_tie_equal(search(res, fitted, anchor, q.view(), most_width + 1,
                           CUML_NEIGHBORS_ALGORITHM_RBC),
                    search(res, fitted, nullptr, q.view(), most_width + 1,
