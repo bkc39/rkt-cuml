@@ -83,6 +83,27 @@ struct weighted_target {
 };
 
 template <typename T>
+struct asymmetric_at {
+  const T* x;
+  int64_t n;
+
+  __device__ bool operator()(int64_t k) const {
+    const int64_t i = k / n;
+    const int64_t j = k % n;
+    return i < j && x[k] != x[(j * n) + i];
+  }
+};
+
+struct outside {
+  const int32_t* idx;
+  int64_t bound;
+
+  __device__ bool operator()(int64_t k) const {
+    return idx[k] < 0 || idx[k] >= bound;
+  }
+};
+
+template <typename T>
 struct squared_norm {
   const T* x;
   int64_t d;
@@ -204,6 +225,25 @@ std::pair<double, double> target_extremes(const T* y, const T* w, int64_t n,
 }
 
 template <typename T>
+int64_t first_asymmetric(const T* x, int64_t n, rmm::cuda_stream_view stream) {
+  const auto begin = thrust::counting_iterator<int64_t>(0);
+  const int64_t count = n * n;
+  const auto found = thrust::find_if(rmm::exec_policy(stream), begin,
+                                     begin + count, asymmetric_at<T>{x, n});
+  const int64_t k = *found;
+  return k < count ? k : -1;
+}
+
+int64_t first_outside(const int32_t* idx, int64_t n, int64_t bound,
+                      rmm::cuda_stream_view stream) {
+  const auto begin = thrust::counting_iterator<int64_t>(0);
+  const auto found = thrust::find_if(rmm::exec_policy(stream), begin, begin + n,
+                                     outside{idx, bound});
+  const int64_t k = *found;
+  return k < n ? k : -1;
+}
+
+template <typename T>
 double largest_squared_norm(const T* x, int64_t n, int64_t d,
                             rmm::cuda_stream_view stream) {
   const auto begin = thrust::counting_iterator<int64_t>(0);
@@ -249,6 +289,8 @@ void threshold_labels(const T* decision, int64_t n, const L* classes, L* out,
                                    rmm::cuda_stream_view);                     \
   template std::pair<double, double> target_extremes<T>(                       \
       const T*, const T*, int64_t, double, rmm::cuda_stream_view);             \
+  template int64_t first_asymmetric<T>(const T*, int64_t,                      \
+                                       rmm::cuda_stream_view);                 \
   template double largest_squared_norm<T>(const T*, int64_t, int64_t,          \
                                           rmm::cuda_stream_view);              \
   template double absolute_total<T>(const T*, int64_t, rmm::cuda_stream_view); \

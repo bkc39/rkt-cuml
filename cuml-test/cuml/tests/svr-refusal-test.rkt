@@ -7,13 +7,15 @@
                   svr-result
                   svr-result?
                   svr-result-n-support
+                  svr-result-support
                   svr-result-support-vectors)
          (only-in racket/list argmax first make-list)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-not-equal? check-pred check-true test-case)
-         (only-in raft device-matrix dtype list->device-vector)
+         (only-in raft device-matrix device-vector->list dtype list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
+         (only-in "private/linear-refusal-rows.rkt" [with-cell gram-with])
          (only-in "private/svm-data.rkt"
                   check-refused
                   dyadic-blobs
@@ -21,9 +23,17 @@
                   fit-tol
                   refusal-rows)
          (only-in "private/svm-oracle.rkt" narrow narrowed)
+         (only-in "private/svm-precomputed.rkt" gram-asymmetric gram-noisy gram-scaled linear-gram)
          (only-in "private/svr-oracle.rkt" half-span initial-gap span-epsilon))
 
 (define-values (rows targets) (dyadic-regression 40 3 17))
+
+(define gram (linear-gram rows))
+
+(define huge (hasheq 'float32 3e38 'float64 1e308))
+
+(define (with-intercept result b dt)
+  (struct-copy svr-result result [intercept (list->device-vector (list b) #:dtype dt)]))
 
 (define (with-cell v)
   (match-define (cons (cons _ rest) more) rows)
@@ -40,7 +50,23 @@
   (refusal-rows
    `(["svr-fit: X: expected a device-matrix of float32 or float64, got 'x" (raw-X . x)]
      ["svr-fit: y: expected a device-vector, got '(1 2)" (raw-y . (1 2))]
-     ["svr-fit: kernel: expected 'linear, 'poly, 'rbf or 'sigmoid, got 'cubic" (#:kernel . cubic)]
+     ["svr-fit: kernel: expected 'linear, 'poly, 'rbf, 'sigmoid or 'precomputed, got 'cubic"
+      (#:kernel . cubic)]
+     ["svr-fit: X: expected a square kernel matrix, got 40x3" (#:kernel . precomputed)]
+     ["svr-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0"
+      (#:kernel . precomputed)
+      (#:gamma . -1.0)
+      (X . ,gram)]
+     ["svr-fit: degree: expected an exact integer from 0 to 2147483647, got 2.5"
+      (#:kernel . precomputed)
+      (#:degree . 2.5)
+      (X . ,gram)]
+     ["svr-fit: X: row 0, column 1: expected a finite value, got nan"
+      (#:kernel . precomputed)
+      (X . ,(gram-with gram 0 1 +nan.0))]
+     ["svr-fit: X: element (0, 1) is " (#:kernel . precomputed) (X . ,(gram-asymmetric gram))]
+     ["svr-fit: X: element (0, 1) is " (#:kernel . precomputed) (X . ,(gram-noisy gram 23))]
+     [,no-support (#:kernel . precomputed) (#:epsilon . 100) (X . ,gram)]
      ["svr-fit: degree: expected an exact integer from 0 to 2147483647, got -1" (#:degree . -1)]
      ["svr-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0" (#:gamma . -1.0)]
      ["svr-fit: coef0: expected a finite real, got +nan.0" (#:coef0 . +nan.0)]
@@ -93,7 +119,13 @@
       (y . ,(with-target 3e38))
       (#:epsilon . 1e38)]
      ["svr-fit: cache-size: 16384 MiB overflows the kernel cache's index for 40 rows; pass at most "
-      (#:cache-size . 16384)])))
+      (#:cache-size . 16384)]
+     ["svr-fit: X: the kernel matrix can overflow float32 (bound "
+      (#:kernel . precomputed)
+      (X . ,(gram-scaled gram 1e36))]
+     ["svr-fit: X: element (0, 1) is "
+      (#:kernel . precomputed)
+      (X . ,(gram-with (gram-scaled gram 1e36) 0 1 0.5))])))
 
 (define float64-rows
   (refusal-rows
@@ -101,7 +133,10 @@
       (y . ,(with-target 1e308))]
      ["svr-fit: sample-weight: row 0: C*w overflows float64; lower #:C or rescale the weights"
       (host-weights . ,(cons 1e300 (make-list 39 1.0)))
-      (#:C . 1e10)])))
+      (#:C . 1e10)]
+     ["svr-fit: X: the kernel matrix can overflow float64 (bound "
+      (#:kernel . precomputed)
+      (X . ,(gram-scaled gram 1e306))])))
 
 (define (fit-call dt row)
   (define X (hash-ref row 'raw-X (lambda () (on-matrix (hash-ref row 'X rows) dt))))
@@ -175,6 +210,17 @@
   (check-refused
    "svr-predict: cache-size: expected a positive value, got -1"
    (lambda () (svr-predict (struct-copy svr-result r64 [cache-size -1.0]) (on-matrix rows 'float64))))
+  (check-refused "svr-predict: n-features-in: expected an exact positive integer, got #f"
+                 (lambda ()
+                   (svr-predict (struct-copy svr-result r64 [n-features-in #f])
+                                (on-matrix rows 'float64))))
+  (check-refused "svr-predict: gamma: expected a flonum for kernel rbf, got #f"
+                 (lambda ()
+                   (svr-predict (struct-copy svr-result r64 [gamma #f]) (on-matrix rows 'float64))))
+  (for ([b (in-list (list +nan.0 (hash-ref huge 'float64)))])
+    (check-refused "svr-predict: intercept: expected a finite value with |b| + "
+                   (lambda ()
+                     (svr-predict (with-intercept r64 b 'float64) (on-matrix rows 'float64)))))
   (check-equal? (dtype (svr-result-support-vectors r64)) 'float64))
 
 (define (refused? dt extremes ε)
@@ -246,3 +292,48 @@
                               (list->device-vector ys #:dtype dt)
                               #:sample-weight (list->device-vector w #:dtype dt)
                               #:epsilon (+ (half-span kept) fit-tol))))))
+
+(test-gpu "precomputed predict refusals"
+  (for ([dt (in-list dtypes)])
+    (define G (on-matrix gram dt))
+    (define p (svr-fit G (list->device-vector targets #:dtype dt) #:kernel 'precomputed))
+    (define support (device-vector->list (svr-result-support p)))
+    (define (outside index)
+      (struct-copy svr-result
+                   p
+                   [support
+                    (list->device-vector (append (cdr support) (list index)) #:dtype 'int32)]))
+    (define forged
+      `((,(struct-copy svr-result p [cache-size -1.0])
+         "cache-size: expected a positive value, got -1")
+        (,(struct-copy svr-result p [n-features-in #f])
+         "n-features-in: expected an exact positive integer, got #f")
+        (,(struct-copy svr-result p [kernel 'rbf] [support-vectors G])
+         "gamma: expected a flonum for kernel rbf, got #f")
+        (,(with-intercept p +nan.0 dt) "intercept: expected a finite value with |b| + ")
+        (,(with-intercept p (hash-ref huge dt) dt) "intercept: expected a finite value with |b| + ")
+        ,@(if (eq? dt 'float32)
+              `((,(struct-copy svr-result p [coef0 1e39]) "coef0: expected a value finite in float32")
+                (,(struct-copy svr-result p [cache-size 1e39])
+                 "cache-size: expected a value finite in float32"))
+              '())))
+    (test-case (format "~a" dt)
+      (check-refused "svr-predict: X: expected 40 columns, got 41"
+                     (lambda () (svr-predict p (on-matrix (map (lambda (r) (cons 0.0 r)) gram) dt))))
+      (check-refused "svr-predict: X: row 0, column 1: expected a finite value, got nan"
+                     (lambda () (svr-predict p (on-matrix (gram-with gram 0 1 +nan.0) dt))))
+      (for ([f (in-list forged)])
+        (match-define (list result message) f)
+        (test-case message
+          (check-refused (format "svr-predict: ~a" message) (lambda () (svr-predict result G)))))
+      (for ([index (in-list '(40 -1))])
+        (check-refused (format "svr-predict: support: element ~a: expected an index below 40, got ~a"
+                               (- (length support) 1)
+                               index)
+                       (lambda () (svr-predict (outside index) G))))
+      (check-refused
+       "svr-predict: support-vectors: expected none for kernel 4"
+       (lambda () (svr-predict (struct-copy svr-result p [support-vectors (on-matrix rows dt)]) G)))
+      (when (eq? dt 'float32)
+        (check-refused "svr-predict: X: the kernel rows can overflow float32 (bound "
+                       (lambda () (svr-predict p (on-matrix (gram-scaled gram 1e36) dt))))))))

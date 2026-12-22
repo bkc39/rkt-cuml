@@ -2,6 +2,7 @@
 
 (require (for-syntax racket/base
                      syntax/parse/pre)
+         (only-in cuml/svm/private/kernel precomputed?)
          (only-in math/bigfloat bf bf-precision bfexp bftanh bigfloat->rational)
          (only-in racket/flonum flsingle)
          (only-in racket/list append* count first make-list)
@@ -18,12 +19,16 @@
                   decisions
                   fit-tol
                   fresh-rows
+                  gram-source-kernel
+                  gram-source-points
+                  gram-rows
                   kernels
                   result->svm-fit
                   svm-case
                   svm-case-dtype
                   svm-case-kernel
                   svm-case-name
+                  svm-case-source
                   svm-fit
                   svm-fit-classes
                   svr-case-epsilon
@@ -50,7 +55,9 @@
          narrowed
          penalties
          penalties-of
+         referee-rows
          rounded
+         rounded-rows
          signed-labels
          spread-duals
          stepped
@@ -110,6 +117,10 @@
 
 (define (rounded dt v)
   (exact (narrow dt v)))
+
+(define (rounded-rows dt rows)
+  (for/list ([row (in-list rows)])
+    (map (lambda (v) (rounded dt v)) row)))
 
 (define (stepped dt v k)
   (define size (if (eq? dt 'float32) 4 8))
@@ -172,8 +183,17 @@
   (match-define (variable y a C _) v)
   (or (and (< y 0) (< a C)) (and (> y 0) (> a 0))))
 
+(define (gram-sums G support dual)
+  (for/list ([row (in-list G)])
+    (define at (list->vector row))
+    (for/sum ([s (in-list support)] [d (in-list dual)]) (* d (vector-ref at s)))))
+
+(define (kernel-sums X sv dual k)
+  (for/list ([x (in-list X)])
+    (for/sum ([s (in-list sv)] [d (in-list dual)]) (* d (k s x)))))
+
 (define (kkt-of c fit)
-  (match-define (struct* svm-case ([X X₀] [dtype dt])) c)
+  (match-define (struct* svm-case ([X X₀] [dtype dt] [source source])) c)
   (match-define (struct* svm-fit
                          ([sv sv₀] [support support]
                                    [dual dual₀]
@@ -182,15 +202,15 @@
                                    [n-iter n-iter]))
     fit)
   (define X (exact-rows X₀))
-  (define sv (exact-rows sv₀))
+  (define sv (and sv₀ (exact-rows sv₀)))
   (define dual (map exact dual₀))
   (define b (exact b₀))
   (define Cs (penalties c))
-  (define k (fit-kernel fit))
   (define duals (spread-duals (length X) support dual))
   (define gs
-    (for/list ([x (in-list X)])
-      (for/sum ([s (in-list sv)] [d (in-list dual)]) (* d (k s x)))))
+    (if source
+        (gram-sums (rounded-rows dt X₀) support dual)
+        (kernel-sums X sv dual (fit-kernel fit))))
   (define vs (variables c fit gs duals Cs))
   (define (over pred)
     (for/list ([v (in-list vs)]
@@ -210,14 +230,17 @@
       (max worst (/ (variable-alpha v) (variable-C v)))))
   (define zero-weight-alpha
     (for/sum ([v (in-list vs)] #:when (zero? (variable-C v))) (abs (variable-alpha v))))
-  (define lengths-agree (= (length sv) (length support) (length dual) (apply + n-support)))
+  (define lengths-agree (= (length support) (length dual) (apply + n-support)))
   (define support-exact
     (and lengths-agree (andmap (lambda (d) (not (zero? d))) dual) (apply < support)))
   (define rows-exact
-    (and lengths-agree
-         (for/and ([s (in-list sv)]
-                   [i (in-list support)])
-           (equal? s (map (lambda (v) (rounded dt v)) (vector-ref rows i))))))
+    (if source
+        (not sv)
+        (and lengths-agree
+             (= (length sv) (length support))
+             (for/and ([s (in-list sv)]
+                       [i (in-list support)])
+               (equal? s (map (lambda (v) (rounded dt v)) (vector-ref rows i)))))))
   (define counts (equal? n-support (support-counts c dual)))
   (define balance (/ (abs (apply + dual)) (balance-bound dt n-iter Cs dual total)))
   (define gap (- highest-low lowest-up))
@@ -232,11 +255,22 @@
        rows-exact
        counts))
 
-(define (exact-decision fit x)
-  (match-define (struct* svm-fit ([sv sv] [dual dual] [b b])) fit)
-  (define k (fit-kernel fit))
+(define (kernel-terms fit x)
+  (match-define (struct* svm-fit ([sv sv] [support support] [kernel kernel])) fit)
   (define ex (map exact x))
-  (+ (for/sum ([s (in-list sv)] [d (in-list dual)]) (* (exact d) (k (map exact s) ex))) (exact b)))
+  (cond
+    [(precomputed? kernel)
+     (define row (list->vector ex))
+     (for/list ([s (in-list support)])
+       (vector-ref row s))]
+    [else
+     (define k (fit-kernel fit))
+     (for/list ([s (in-list sv)])
+       (k (map exact s) ex))]))
+
+(define (exact-decision fit x)
+  (match-define (struct* svm-fit ([dual dual] [b b])) fit)
+  (+ (for/sum ([v (in-list (kernel-terms fit x))] [d (in-list dual)]) (* (exact d) v)) (exact b)))
 
 (define (kernel-error fit u s x)
   (match-define (struct* svm-fit ([kernel kernel] [gamma g] [degree degree] [coef0 coef0])) fit)
@@ -256,15 +290,20 @@
      (* k (+ eᵣ (* eᵣ eᵣ) (* 4 u)))]
     ['sigmoid (+ eₐ (* 4 u))]))
 
-(define (decision-bound fit dt x)
-  (match-define (struct* svm-fit ([sv sv] [dual dual] [b b])) fit)
-  (define u (exact (unit-roundoff dt)))
-  (define k (fit-kernel fit))
+(define (kernel-errors fit u x)
+  (match-define (struct* svm-fit ([sv sv] [dual dual] [kernel kernel])) fit)
   (define ex (map exact x))
-  (define rows (map (lambda (s) (map exact s)) sv))
-  (+ (for/sum ([s (in-list rows)] [d (in-list dual)]) (* (abs (exact d)) (kernel-error fit u s ex)))
-     (* (gamma (+ (length sv) 1) u)
-        (+ (for/sum ([s (in-list rows)] [d (in-list dual)]) (abs (* (exact d) (k s ex))))
+  (if (precomputed? kernel)
+      0
+      (for/sum ([s (in-list sv)] [d (in-list dual)])
+               (* (abs (exact d)) (kernel-error fit u (map exact s) ex)))))
+
+(define (decision-bound fit dt x)
+  (match-define (struct* svm-fit ([dual dual] [b b])) fit)
+  (define u (exact (unit-roundoff dt)))
+  (+ (kernel-errors fit u x)
+     (* (gamma (+ (length dual) 1) u)
+        (+ (for/sum ([v (in-list (kernel-terms fit x))] [d (in-list dual)]) (abs (* (exact d) v)))
            (abs (exact b))))))
 
 (define (decision-ratio fit dt rows decisions)
@@ -301,11 +340,13 @@
 
 (define (cases-of cases
                   #:dtypes [chosen-dtypes dtypes]
-                  #:kernels [chosen-kernels kernels]
-                  #:epsilon [epsilon #f])
+                  #:kernels [chosen-kernels (cons 'precomputed kernels)]
+                  #:epsilon [epsilon #f]
+                  #:sources [sources #f])
   (for/list ([c (in-list cases)]
              #:when (memq (svm-case-dtype c) chosen-dtypes)
              #:when (memq (svm-case-kernel c) chosen-kernels)
+             #:when (or (not sources) (memq (gram-source-kernel (svm-case-source c)) sources))
              #:when (or (not epsilon) (and (svr-case? c) (eqv? (svr-case-epsilon c) epsilon))))
     c))
 
@@ -318,10 +359,18 @@
 
 (define fresh 200)
 
+(define (referee-rows c)
+  (match-define (struct* svm-case ([X X] [dtype dt] [source source])) c)
+  (cond
+    [source
+     (define points (gram-source-points source))
+     (rounded-rows dt (gram-rows source (fresh-rows fresh (length (first points)) (length X))))]
+    [else (fresh-rows fresh (length (first X)) (length X))]))
+
 (define (referee c)
-  (match-define (struct* svm-case ([X X] [dtype dt])) c)
+  (match-define (struct* svm-case ([dtype dt])) c)
   (define r (case-fit c))
-  (define rows (fresh-rows fresh (length (first X)) (length X)))
+  (define rows (referee-rows c))
   (check-law-case "R1"
                   (decision-ratio (result->svm-fit r) dt rows (decisions r (on-matrix rows dt)))
                   1))

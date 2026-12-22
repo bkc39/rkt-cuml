@@ -17,7 +17,8 @@
          (only-in threading ~>)
          (only-in "private/common-data.rkt" on-vector)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" alternating-weights dyadic-blobs result->svm-fit))
+         (only-in "private/svm-data.rkt" alternating-weights dyadic-blobs result->svm-fit)
+         (only-in "private/svm-precomputed.rkt" linear-gram))
 
 (test-case "parameters round-trip and print"
   (define e (svc #:C 2.5 #:kernel 'poly #:degree 2 #:gamma 'auto))
@@ -50,3 +51,13 @@
        (result->svm-fit
         (svc-model (fit (svc) X labels #:sample-weight (on-vector (make-list 120 1.0) dt))))
        (result->svm-fit (svc-model (fit (svc) X labels)))))))
+
+(test-gpu "E: a precomputed estimator predicts and scores on kernel rows"
+  (for ([dt (in-list dtypes)])
+    (test-case (format "~a" dt)
+      (define G (on-matrix (linear-gram rows) dt))
+      (define e (fit (svc #:kernel 'precomputed) G labels))
+      (define r (svc-fit G labels #:kernel 'precomputed))
+      (check-equal? (predict e G) (svc-predict r G))
+      (check-equal? (score e G labels)
+                    (~> (count equal? (svc-predict r G) labels) (/ 120) exact->inexact)))))

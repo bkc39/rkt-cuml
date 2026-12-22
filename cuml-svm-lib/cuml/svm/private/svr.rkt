@@ -6,14 +6,15 @@
          (only-in cuml/core/private/logic-error logic-error)
          (only-in racket/match match-define struct*)
          (only-in raft current-device-resources device-vector? dtype)
-         (only-in raft/unsafe deposit->list)
          (only-in "apply.rkt"
                   checked-columns/who
+                  columns-of
                   decision-values/who
+                  fit-regions
                   fit-settings/who
                   float-matrix/who
-                  svm-kernel-fit)
-         (only-in "kernel.rkt" svm-kernel svm-solver)
+                  result->kernel-fit)
+         (only-in "kernel.rkt" precomputed? svm-kernel svm-solver)
          (only-in "native.rkt" cuml-svm-svr-fit-job))
 
 (provide (struct-out svr-result)
@@ -33,7 +34,8 @@
                          degree
                          gamma
                          coef0
-                         cache-size))
+                         cache-size
+                         n-features-in))
 
 (define-hyperparameters svr-params
   [kernel 'rbf]
@@ -84,7 +86,7 @@
                           cache
                           max-iter₀
                           nochange))
-  (match-define (list support-vectors support dual intercept) (deposit->list out))
+  (match-define (list support-vectors support dual intercept) (fit-regions out kernel))
   (svr-result support-vectors
               support
               dual
@@ -93,24 +95,14 @@
               n-iter
               kernel
               degree₀
-              resolved
+              (and (not (precomputed? kernel)) resolved)
               coef0₀
-              cache))
+              cache
+              (columns-of X)))
 
 (define/who (svr-predict who result X #:resources [resources (current-device-resources)])
   (unless (svr-result? result)
     (logic-error "~a: result: expected an svr-result, got ~e" who result))
-  (match-define (struct* svr-result
-                         ([support-vectors sv] [dual-coef dual]
-                                               [intercept intercept]
-                                               [kernel kernel]
-                                               [degree degree]
-                                               [gamma gamma]
-                                               [coef0 coef0]
-                                               [cache-size cache]))
-    result)
-  (checked-columns/who who sv X)
-  (decision-values/who who
-                       (svm-kernel-fit sv dual intercept kernel degree gamma coef0 cache)
-                       X
-                       resources))
+  (define fit (result->kernel-fit svr-result result))
+  (checked-columns/who who fit X)
+  (decision-values/who who fit X resources))

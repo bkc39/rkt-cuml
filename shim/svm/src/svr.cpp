@@ -70,14 +70,14 @@ fit_report fit_into(const raft::handle_t& handle, const fit_views& views,
   require_settings<T>(s);
   require_epsilon<T>(s.epsilon);
   const rmm::cuda_stream_view stream = stream_of(handle);
-  const matrix<T, int64_t> x = fit_rows<T>(views.x);
+  const matrix<T, int64_t> x = fit_rows<T>(views.x, s);
   const T* y = raftrkt::vector_data<T, int32_t>(views.y, "y", x.n);
   require_finite_elements("y", y, x.n, stream);
   const T* w = checked_weights<T>(views.weight, x.n, stream);
   require_some_penalty(w, x.n, s.C, stream);
   require_finite_penalties(w, x.n, s.C, stream);
   const double epsilon = static_cast<T>(s.epsilon);
-  const double gamma = require_fit_bounds(s, x, w, stream, [&] {
+  const double gamma = require_bounds(s, x, w, stream, [&] {
     require_targets<T>(
         {.largest_abs_y = largest_magnitude(y, x.n, stream),
          .epsilon = epsilon},
@@ -96,7 +96,7 @@ fit_report fit_into(const raft::handle_t& handle, const fit_views& views,
                                w);
       });
   const fit_report report{gamma, n_iter, parts.n_support};
-  deposit_parts(handle, std::move(parts), x.d, out);
+  deposit_parts(handle, std::move(parts), x.d, s, out);
   return report;
 }
 

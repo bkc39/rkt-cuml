@@ -70,15 +70,18 @@ svm_parts<T> copy_out(const raft::handle_t& handle,
   const rmm::cuda_stream_view stream = stream_of(handle);
   const int64_t ns = model.n_support;
   const int64_t d = model.n_cols;
-  svm_parts<T> parts{scratch<T>(ns * d, stream),
+  const bool stored = model.support_matrix.data != nullptr;
+  svm_parts<T> parts{scratch<T>(stored ? ns * d : 0, stream),
                      scratch<int32_t>(ns, stream),
                      scratch<T>(ns, stream),
                      scratch<T>(1, stream),
                      ns,
                      0,
                      0};
-  to_rows(handle, model.support_matrix.data, ns, d,
-          static_cast<const T*>(nullptr), parts.support_vectors.data());
+  if (stored) {
+    to_rows(handle, model.support_matrix.data, ns, d,
+            static_cast<const T*>(nullptr), parts.support_vectors.data());
+  }
   copy_device(model.support_idx, ns, parts.support.data(), stream);
   copy_device(model.dual_coefs, ns, parts.dual.data(), stream);
   raftrkt::cuda_check(
@@ -99,6 +102,7 @@ struct model_parts {
   T b;
   T* dual;
   T* support_columns;
+  int32_t* support = nullptr;
 };
 
 template <typename T>
@@ -110,7 +114,7 @@ ML::SVM::SvmModel<T> rebuilt(const model_parts<T>& parts) {
   model.dual_coefs = parts.dual;
   model.support_matrix.nnz = -1;
   model.support_matrix.data = parts.support_columns;
-  model.support_idx = nullptr;
+  model.support_idx = parts.support;
   model.n_classes = 0;
   model.unique_labels = nullptr;
   return model;

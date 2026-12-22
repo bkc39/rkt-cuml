@@ -73,11 +73,12 @@
                     (out _int32))
             #:exn exn:fail:cuml)
 
-(define-job cuml-svm-apply-job
-            library
-            "cuml_svm_apply_job"
-            (handle view view view view view deposit _int32 _int32 _double _double _double _int32)
-            #:exn exn:fail:cuml)
+(define-job
+ cuml-svm-apply-job
+ library
+ "cuml_svm_apply_job"
+ (handle view view view view view view deposit _int32 _int32 _double _double _double _int32)
+ #:exn exn:fail:cuml)
 
 (define-job cuml-svm-label-classes-job
             library

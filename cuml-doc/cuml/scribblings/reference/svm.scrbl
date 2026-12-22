@@ -20,7 +20,7 @@
 (define y '(a a a b b b))
 ]
 
-@defstruct*[svc-result ([support-vectors device-matrix?]
+@defstruct*[svc-result ([support-vectors (or/c #f device-matrix?)]
                         [support device-vector?]
                         [dual-coef device-matrix?]
                         [intercept device-vector?]
@@ -30,19 +30,22 @@
                         [n-iter exact-nonnegative-integer?]
                         [kernel symbol?]
                         [degree exact-nonnegative-integer?]
-                        [gamma flonum?]
+                        [gamma (or/c #f flonum?)]
                         [coef0 flonum?]
-                        [cache-size flonum?])]{
+                        [cache-size flonum?]
+                        [n-features-in exact-positive-integer?])]{
 A fitted binary C-SVC: the rows of X with nonzero dual coefficient, in row order; their indices;
 y·α, positive for the second class; the intercept; and the count of support vectors in each class.
-@racket[gamma] is the value the fit used. Unlike Python cuML's total, @racket[n-support] counts
-each class, as scikit-learn's does. @racket[label-kind] is opaque, as
+@racket[gamma] is the value the fit used, and @racket[n-features-in] the columns of X the fit saw,
+which predict requires. With @racket['precomputed] there are no support vectors and no γ, so both
+are @racket[#f]. Unlike Python cuML's total, @racket[n-support] counts each class, as
+scikit-learn's does. @racket[label-kind] is opaque, as
 @racket[logistic-regression-result]'s.}
 
 @defproc[(svc-fit [X device-matrix?]
                   [y (or/c device-vector? list?)]
                   [#:sample-weight sample-weight (or/c #f device-vector?) #f]
-                  [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid) 'rbf]
+                  [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid 'precomputed) 'rbf]
                   [#:degree degree #,int32-natural 3]
                   [#:gamma gamma (or/c 'scale 'auto (and/c rational? (>=/c 0))) 'scale]
                   [#:coef0 coef0 rational? 0.0]
@@ -75,6 +78,29 @@ The fit repeats bitwise.
 (device-vector->list (svc-result-support r))
 (eval:error (svc-fit X '(a a a a a a)))
 (eval:error (svc-fit X y #:gamma -1.0))
+]
+
+With @racket['precomputed], X is the n×n kernel matrix, entry (i, j) being k(xᵢ, xⱼ): it must be
+square, finite and symmetric, and it is refused when max|Kᵢⱼ|·ΣC·wᵢ can overflow X's dtype.
+@racket[degree], @racket[gamma] and @racket[coef0] are checked but unused. Predict then takes, for
+each new point, its kernel row against the n training points. @racket[tol] is absolute, so a matrix
+far from order 1 may never converge; scale it. A matrix that is not positive semidefinite gives one
+stationary point among several, as @racket['sigmoid] does. On rows whose Gram X·Xᵀ is exact in the
+dtype, @racket['precomputed] with that Gram is the @racket['linear] fit, bit for bit.
+@examples[#:eval ev #:hidden
+(define rows '((0.0 0.0) (0.0 1.0) (1.0 0.0) (3.0 3.0) (3.0 4.0) (4.0 3.0)))
+(define (gram as bs)
+  (list*->device-matrix (for/list ([a (in-list as)])
+                          (for/list ([b (in-list bs)])
+                            (for/sum ([x (in-list a)] [z (in-list b)]) (* x z))))
+                        #:dtype 'float64))
+]
+@examples[#:eval ev #:label #f
+(define p (svc-fit (gram rows rows) y #:kernel 'precomputed))
+(device-vector->list (svc-result-support p))
+(svc-result-support-vectors p)
+(svc-predict p (gram '((0.5 0.5) (3.5 3.5)) rows))
+(eval:error (svc-fit (gram rows '((0.0 0.0) (1.0 1.0))) y #:kernel 'precomputed))
 ]}
 
 @defproc[(svc-decision-function [result svc-result?]
@@ -84,7 +110,9 @@ The fit repeats bitwise.
 Σᵢ dual-coefᵢ·k(svᵢ, x) + intercept for each row, in the fit's dtype. The result's
 @racket[cache-size] only batches the rows here, so it need only be positive and finite in that dtype.
 X is refused when one batch's kernel tile, its rows by the support vectors, overflows an int index,
-naming how many rows to predict on at a time.
+naming how many rows to predict on at a time. The result is refused when its intercept is not
+finite or can overflow the dtype once added to the kernel sum. With a @racket['precomputed] fit, X holds kernel rows
+against the training points, one column per training row.
 @examples[#:eval ev #:label #f
 (device-vector->list (svc-decision-function r X))
 ]}
@@ -100,7 +128,7 @@ given.
 ]}
 
 @defproc[(svc-params [base (or/c #f hash?) #f]
-                     [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid) 'rbf]
+                     [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid 'precomputed) 'rbf]
                      [#:degree degree #,int32-natural 3]
                      [#:gamma gamma (or/c 'scale 'auto (and/c rational? (>=/c 0))) 'scale]
                      [#:coef0 coef0 rational? 0.0]
@@ -119,7 +147,7 @@ The hyperparameters of @racket[svc-fit] and @racket[svc], as @racket[kmeans-para
 (define yr (list->device-vector '(1.1 4.0 5.0 3.9 1.0) #:dtype 'float32))
 ]
 
-@defstruct*[svr-result ([support-vectors device-matrix?]
+@defstruct*[svr-result ([support-vectors (or/c #f device-matrix?)]
                         [support device-vector?]
                         [dual-coef device-matrix?]
                         [intercept device-vector?]
@@ -127,17 +155,20 @@ The hyperparameters of @racket[svc-fit] and @racket[svc], as @racket[kmeans-para
                         [n-iter exact-nonnegative-integer?]
                         [kernel symbol?]
                         [degree exact-nonnegative-integer?]
-                        [gamma flonum?]
+                        [gamma (or/c #f flonum?)]
                         [coef0 flonum?]
-                        [cache-size flonum?])]{
+                        [cache-size flonum?]
+                        [n-features-in exact-positive-integer?])]{
 A fitted ε-SVR: the rows of X with nonzero dual coefficient, in row order; their indices;
 α − α*, positive where y lies above the tube; the intercept; their count; and the solver's
-pair updates. @racket[gamma] is the value the fit used.}
+pair updates. @racket[gamma] is the value the fit used, and @racket[n-features-in] the columns of X
+the fit saw, which predict requires. With @racket['precomputed] there are no support vectors and no
+γ, so both are @racket[#f].}
 
 @defproc[(svr-fit [X device-matrix?]
                   [y device-vector?]
                   [#:sample-weight sample-weight (or/c #f device-vector?) #f]
-                  [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid) 'rbf]
+                  [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid 'precomputed) 'rbf]
                   [#:degree degree #,int32-natural 3]
                   [#:gamma gamma (or/c 'scale 'auto (and/c rational? (>=/c 0))) 'scale]
                   [#:coef0 coef0 rational? 0.0]
@@ -159,6 +190,7 @@ and the refusals of @racket[C], @racket[tol], @racket[gamma] and the weights are
 2·ε + @racket[tol] the fit would have no support vectors, so it is refused; lower
 @racket[epsilon]. Scaling y, @racket[epsilon], @racket[C] and @racket[tol] by a power of two
 scales the fit exactly. scikit-learn's @racket[cache-size] default is 200. The fit repeats bitwise.
+@racket['precomputed] takes the n×n kernel matrix as for @racket[svc-fit].
 @examples[#:eval ev #:label #f
 (define s (svr-fit Xr yr #:C 10.0))
 (svr-result-n-support s)
@@ -171,11 +203,11 @@ scales the fit exactly. scikit-learn's @racket[cache-size] default is 200. The f
                       [X device-matrix?]
                       [#:resources resources device-resources? (current-device-resources)])
          device-vector?]{
-Σᵢ dual-coefᵢ·k(svᵢ, x) + intercept for each row, in the fit's dtype; batching and its
-refusals as for @racket[svc-decision-function].}
+Σᵢ dual-coefᵢ·k(svᵢ, x) + intercept for each row, in the fit's dtype; batching and its refusals,
+the intercept's refusal and the kernel rows of a @racket['precomputed] fit as for @racket[svc-decision-function].}
 
 @defproc[(svr-params [base (or/c #f hash?) #f]
-                     [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid) 'rbf]
+                     [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid 'precomputed) 'rbf]
                      [#:degree degree #,int32-natural 3]
                      [#:gamma gamma (or/c 'scale 'auto (and/c rational? (>=/c 0))) 'scale]
                      [#:coef0 coef0 rational? 0.0]
@@ -193,7 +225,7 @@ The hyperparameters of @racket[svr-fit] and @racket[svr], as @racket[kmeans-para
 @declare-exporting[cuml]
 
 @defproc[(svc [params (or/c #f hash?) #f]
-              [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid) 'rbf]
+              [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid 'precomputed) 'rbf]
               [#:degree degree #,int32-natural 3]
               [#:gamma gamma (or/c 'scale 'auto (and/c rational? (>=/c 0))) 'scale]
               [#:coef0 coef0 rational? 0.0]
@@ -222,7 +254,7 @@ The @racket[svc-result] of the fit that made @racket[estimator], or @racket[#f].
 @declare-exporting[cuml]
 
 @defproc[(svr [params (or/c #f hash?) #f]
-              [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid) 'rbf]
+              [#:kernel kernel (or/c 'linear 'poly 'rbf 'sigmoid 'precomputed) 'rbf]
               [#:degree degree #,int32-natural 3]
               [#:gamma gamma (or/c 'scale 'auto (and/c rational? (>=/c 0))) 'scale]
               [#:coef0 coef0 rational? 0.0]

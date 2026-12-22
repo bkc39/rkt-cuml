@@ -7,6 +7,7 @@
                   svc-predict
                   svc-result-n-support
                   svc-result-support
+                  svc-result-support-vectors
                   svr-fit
                   svr-predict
                   svr-result-n-support)
@@ -41,6 +42,23 @@
   (check-cuml-error 'logic
                     "svc-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0"
                     (lambda () (svc-fit (X) y #:gamma -1.0))))
+
+(define (gram as bs)
+  (list*->device-matrix (for/list ([a (in-list as)])
+                          (for/list ([b (in-list bs)])
+                            (for/sum ([x (in-list a)] [z (in-list b)]) (* x z))))
+                        #:dtype 'float64))
+
+(define rows '((0.0 0.0) (0.0 1.0) (1.0 0.0) (3.0 3.0) (3.0 4.0) (4.0 3.0)))
+
+(test-gpu "the manual: svc-fit on a precomputed kernel matrix"
+  (define p (svc-fit (gram rows rows) y #:kernel 'precomputed))
+  (check-equal? (device-vector->list (svc-result-support p)) '(1 2 3))
+  (check-equal? (svc-result-support-vectors p) #f)
+  (check-equal? (svc-predict p (gram '((0.5 0.5) (3.5 3.5)) rows)) '(a b))
+  (check-cuml-error 'logic
+                    "svc-fit: X: expected a square kernel matrix, got 6x2"
+                    (lambda () (svc-fit (gram rows '((0.0 0.0) (1.0 1.0))) y #:kernel 'precomputed))))
 
 (test-gpu "the manual: the estimator scores its training rows"
   (check-equal? (score (fit (svc #:kernel 'linear) (X) y) (X) y) 1.0))
