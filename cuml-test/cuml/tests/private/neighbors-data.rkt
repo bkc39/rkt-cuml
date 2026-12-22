@@ -20,6 +20,7 @@
          kinds
          listed
          normal-rows
+         offset-clustered-rows
          offset-rows
          referee-cases
          referee-ks
@@ -90,6 +91,17 @@
                   (for/list ([c (in-list (list-ref centres (modulo i 5)))])
                     (+ c (* 1e-3 (gaussian)))))))
 
+(define (offset-clustered-rows n d offset seed)
+  (seeded seed
+          (lambda ()
+            (define centres
+              (for/vector ([_ (in-range 8)])
+                (for/list ([_ (in-range d)])
+                  (gaussian))))
+            (float32-rows (for/list ([_ (in-range n)])
+                            (for/list ([c (in-list (vector-ref centres (random 8)))])
+                              (+ offset c (* 1e-3 (gaussian)))))))))
+
 (define (grid-rows n d)
   (float32-rows (for/list ([_ (in-range n)])
                   (for/list ([_ (in-range d)])
@@ -135,6 +147,7 @@
     [(clustered) (clustered-rows n d)]
     [(grid) (grid-rows n d)]
     [(normal) (normal-rows n d)]
+    [(dyadic) (dyadic-rows n d)]
     [(duplicates) (duplicated-rows n d)]
     [(haversine) (haversine-rows n)]))
 

@@ -26,7 +26,8 @@
                   ncase-seed
                   referee-cases)
          (only-in "neighbors-graph-data.rkt" graph-parts graph-rows)
-         (only-in "neighbors-oracle.rkt" check-rows exact-terms tie-equal?)
+         (only-in "neighbors-oracle.rkt" check-rows exact-terms tie-equal? u)
+         (only-in "neighbors-radius-oracle.rkt" graph-lists radius-rows radius-searched)
          (only-in "python-env.rkt"
                   bits->floats
                   floats->bits
@@ -35,8 +36,12 @@
                   twin-default-params
                   twin-results))
 
-(provide (struct-out twin)
+(provide (struct-out radius-twin)
+         (struct-out twin)
          answers
+         check-cuml-radius-twins
+         check-sklearn-radius-twins
+         radius-request
          check-cuml-graph-twins
          check-cuml-twins
          graph-search
@@ -212,6 +217,81 @@
       (check-equal? (floats->bits 'float32 data) (floats->bits 'float32 data*))
       (check-true
        (tie-equal? D (graph-rows k indices) D (graph-rows k (hash-ref theirs 'indices)))))))
+
+(struct radius-twin (name X Q radius algorithm) #:transparent)
+
+(define (radius-request op t)
+  (match-define (radius-twin _ X Q radius algorithm) t)
+  (hasheq 'op op
+          'dtype "float32"
+          'd (length (car X))
+          'X (matrix->bits 'float32 X)
+          'Q (if Q
+                 (matrix->bits 'float32 Q)
+                 (json-null))
+          'radius radius
+          'algorithm (symbol->string algorithm)))
+
+(define (subset? small large)
+  (for/and ([j (in-list small)])
+    (and (memv j large) #t)))
+
+(define (radius-graph-of t)
+  (match-define (radius-twin _ X Q radius algorithm) t)
+  (radius-searched X Q radius 'connectivity #:algorithm algorithm))
+
+(define (check-cuml-radius-twins twins)
+  (for ([t (in-list twins)]
+        [theirs (in-list (answers (map (curry radius-request "cuml-radius-graph") twins)))])
+    (test-case (format "radius ~a" (radius-twin-name t))
+      (define G (radius-graph-of t))
+      (define mine (radius-rows G))
+      (define their-rows (hash-ref theirs 'rows))
+      (check-equal? (shape G) (hash-ref theirs 'shape))
+      (check-equal? (hash-ref theirs 'dtypes) '("float64" "int32" "int32"))
+      (check-equal? (map dtype (list G (csr-indices G) (csr-indptr G))) '(float32 int32 int32))
+      (check-true (andmap subset? their-rows mine))
+      (check-equal? mine their-rows))))
+
+(define η (expt 2 -149))
+
+(define (γ k)
+  (/ (* k u) (- 1 (* k u))))
+
+(define (exact-squared q x)
+  (for/sum ([a (in-list q)] [b (in-list x)]) (expt (- (inexact->exact a) (inexact->exact b)) 2)))
+
+(define (check-sklearn-radius-twins twins)
+  (for ([t (in-list twins)]
+        [theirs (in-list (answers (map (curry radius-request "sklearn-radius-graph") twins)))])
+    (match-define (radius-twin name X Q radius _) t)
+    (test-case (format "sklearn radius ~a" name)
+      (define d (length (car X)))
+      (define r² (expt (inexact->exact radius) 2))
+      (define slack (* (+ d 2) η))
+      (define (in-band? q j)
+        (define e (exact-squared q (list-ref X j)))
+        (<= (- (* r² (- 1 (γ (+ d 4)))) slack) e (+ (* r² (+ 1 (γ (+ d 4)))) slack)))
+      (match-define (list indptr indices data) (graph-lists (radius-searched X Q radius 'distance)))
+      (define cols (list->vector indices))
+      (define vals (list->vector data))
+      (for ([q (in-list (or Q X))]
+            [a (in-list indptr)]
+            [b (in-list (cdr indptr))]
+            [Ds (in-list (hash-ref theirs 'distances))]
+            [Is (in-list (hash-ref theirs 'indices))])
+        (define mine
+          (for/hash ([e (in-range a b)])
+            (values (vector-ref cols e) (vector-ref vals e))))
+        (define their (for/hash ([j (in-list Is)] [v (in-list Ds)]) (values j v)))
+        (for ([j (in-list (append (hash-keys mine) Is))]
+              #:unless (and (hash-ref mine j #f) (hash-ref their j #f)))
+          (check-true (in-band? q j) (format "column ~a outside the band" j)))
+        (for ([(j v) (in-hash mine)]
+              #:when (hash-ref their j #f))
+          (define w (inexact->exact (hash-ref their j)))
+          (check-true (<= (abs (- (inexact->exact v) w)) (* (+ (γ (+ d 2)) (expt 2 -45)) w))
+                      (format "column ~a: ~a against ~a" j v w)))))))
 
 (define (neighbors-twin-params #:unbound unbound)
   (twin-default-params script

@@ -12,11 +12,13 @@
                   fitted?
                   kneighbors
                   kneighbors-graph
-                  neighbors?)
+                  neighbors?
+                  radius-neighbors-graph)
          (only-in cuml/neighbors
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
                   nearest-neighbors-kneighbors-graph
+                  nearest-neighbors-radius-neighbors-graph
                   nearest-neighbors-result-X
                   nearest-neighbors-result-fit-method
                   nearest-neighbors-result-index)
@@ -100,6 +102,31 @@
   (check-cuml-error 'logic
                     "kneighbors-graph: mode: expected 'connectivity or 'distance, got 'weights"
                     (lambda () (kneighbors-graph e Q #:mode 'weights))))
+
+(test-gpu "radius-neighbors-graph equals the procedure, with and without X, in both modes"
+  (define X (list*->device-matrix rows #:dtype 'float32))
+  (define Q (list*->device-matrix '((0.1 0.2 0.3) (1.0 1.0 1.0)) #:dtype 'float64))
+  (define e (fit (nearest-neighbors #:radius 1.5) X))
+  (define r (nearest-neighbors-fit X #:radius 1.5))
+  (for* ([query (in-list (list Q #f))]
+         [radius (in-list '(#f 0.75))]
+         [mode (in-list '(connectivity distance))])
+    (test-case (format "~a ~a ~a" (and query 'Q) radius mode)
+      (define-values (indptr indices data)
+        (graph-parts (radius-neighbors-graph e query #:radius radius #:mode mode)))
+      (check-equal? (list indptr indices data)
+                    (call-with-values
+                     (lambda ()
+                       (graph-parts
+                        (nearest-neighbors-radius-neighbors-graph r query #:radius radius #:mode mode)))
+                     list))))
+  (check-equal? (call-with-values (lambda () (graph-parts (radius-neighbors-graph e Q))) list)
+                (call-with-values
+                 (lambda () (graph-parts (nearest-neighbors-radius-neighbors-graph r Q #:radius 1.5)))
+                 list))
+  (check-cuml-error 'logic
+                    "radius-neighbors-graph: radius: expected a positive finite real, got 0"
+                    (lambda () (radius-neighbors-graph e Q #:radius 0))))
 
 (test-gpu "the estimator refuses a sample weight, an unfitted search, and names the generic"
   (define X (list*->device-matrix rows #:dtype 'float32))

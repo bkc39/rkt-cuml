@@ -52,6 +52,12 @@
 (define fit-rows
   `(("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" (#:n-neighbors . 0))
     ("n-neighbors: expected an exact integer from 1 to 2147483647, got 2.0" (#:n-neighbors . 2.0))
+    ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" (#:n-neighbors . 0)
+                                                                          (#:radius . 0))
+    ("radius: expected a positive finite real, got 0" (#:radius . 0) (#:algorithm . kd-tree))
+    ("radius: expected a positive finite real, got +nan.0" (#:radius . +nan.0))
+    ("radius: 1e+39 overflows float32" (#:radius . 1e39))
+    ("radius: 1e-320 rounds to 0 in float32" (#:radius . 1e-320))
     ("algorithm: expected 'auto, 'brute, 'ivfflat, 'ivfpq or 'rbc, got 'kd-tree"
      (#:algorithm . kd-tree))
     ("metric: 'l2 is spelled 'euclidean here" (#:metric . l2))

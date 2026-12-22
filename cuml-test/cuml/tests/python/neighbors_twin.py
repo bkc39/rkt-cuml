@@ -1,13 +1,15 @@
 """Twin of cuml/tests/neighbors-twin-*.rkt: cuML-Python's NearestNeighbors on
 the rows as sent, and sklearn's on their float64 copy; ivf-raw records
 upstream IVF behaviour (padding, k > 256, correlation, a failed launch),
-not parity."""
+and rbc-radius-raw upstream radius search (missed pairs, padding read as
+neighbours), not parity."""
 
 import math
 
 import cupy as cp
 import numpy as np
 from cuml.neighbors import NearestNeighbors as CuNN
+from cuml.neighbors.nearest_neighbors import RBCIndex
 from sklearn.neighbors import NearestNeighbors as SkNN
 from twin_common import from_bits, host, params_of, put, run
 
@@ -111,6 +113,51 @@ def sklearn_graph(case):
     }
 
 
+def csr_rows(indptr, indices):
+    return [
+        sorted(indices[indptr[i] : indptr[i + 1]].tolist())
+        for i in range(len(indptr) - 1)
+    ]
+
+
+def cuml_radius_graph(case):
+    X, Q = rows(case, "X"), rows(case, "Q")
+    m = CuNN(algorithm=case["algorithm"], radius=case["radius"]).fit(X)
+    G = csr_of(m.radius_neighbors_graph(Q))
+    indptr = np.asarray(G.indptr)
+    return {
+        "shape": list(G.shape),
+        "rows": csr_rows(indptr, np.asarray(G.indices)),
+        "dtypes": [str(G.data.dtype), str(G.indices.dtype), str(G.indptr.dtype)],
+    }
+
+
+def sklearn_radius_graph(case):
+    X, Q = rows(case, "X"), rows(case, "Q")
+    m = SkNN(radius=case["radius"]).fit(X.astype(np.float64))
+    G = m.radius_neighbors_graph(
+        None if Q is None else Q.astype(np.float64), mode="distance"
+    )
+    span = [slice(G.indptr[i], G.indptr[i + 1]) for i in range(len(G.indptr) - 1)]
+    return {
+        "distances": [G.data[s].tolist() for s in span],
+        "indices": [G.indices[s].tolist() for s in span],
+    }
+
+
+def rbc_radius_raw(case):
+    X, Q = rows(case, "X"), rows(case, "Q")
+    index = RBCIndex.build(cp.asarray(X), "euclidean")
+    A = index.radius_neighbors_graph(cp.asarray(Q), float(case["radius"]))
+    indptr = cp.asnumpy(A.indptr).astype(np.int64)
+    found = csr_rows(indptr, cp.asnumpy(A.indices).astype(np.int64))
+    return {
+        "degrees": np.diff(indptr).tolist(),
+        "duplicates": sum(len(r) - len(set(r)) for r in found),
+        "rows": found,
+    }
+
+
 def sklearn_kneighbors(case):
     X, Q = rows(case, "X"), rows(case, "Q")
     m = SkNN(**settings(case)).fit(X.astype(np.float64))
@@ -129,5 +176,8 @@ if __name__ == "__main__":
             "cuml-rbc": cuml_rbc,
             "fit-method": fit_method,
             "ivf-raw": ivf_raw,
+            "cuml-radius-graph": cuml_radius_graph,
+            "sklearn-radius-graph": sklearn_radius_graph,
+            "rbc-radius-raw": rbc_radius_raw,
         }
     )
