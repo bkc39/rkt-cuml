@@ -1,13 +1,11 @@
 #lang racket/base
 
-(require (only-in cuml/neighbors nearest-neighbors-fit nearest-neighbors-kneighbors)
-         (only-in racket/list check-duplicates take)
+(require (only-in racket/list check-duplicates take)
          (only-in racket/match match)
          (only-in rackunit check-equal? check-true)
-         (only-in raft device-matrix->list* list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/linear-data.rkt" law-case)
-         (only-in "private/neighbors-calls.rkt" keyword-call)
+         (only-in "private/neighbors-calls.rkt" fit-search)
          (only-in "private/neighbors-data.rkt"
                   case-rows
                   ncase-d
@@ -31,13 +29,7 @@
     c))
 
 (define (searched X Q metric k kws)
-  (define r
-    (keyword-call nearest-neighbors-fit
-                  (list* (cons '#:metric metric) (cons '#:n-neighbors k) kws)
-                  (list*->device-matrix X #:dtype 'float32)))
-  (define-values (D I)
-    (nearest-neighbors-kneighbors r (and Q (list*->device-matrix Q #:dtype 'float32))))
-  (values (device-matrix->list* D) (device-matrix->list* I)))
+  (fit-search X Q (list* (cons '#:metric metric) (cons '#:n-neighbors k) kws)))
 
 (test-gpu "ivfflat probing every list satisfies the set and value laws, with X and without"
   (for* ([c (in-list (cases))]

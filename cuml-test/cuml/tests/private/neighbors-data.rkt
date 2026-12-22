@@ -15,6 +15,7 @@
          grid-rows
          haversine-rows
          integer-rows
+         kind-rows
          kinds
          listed
          normal-rows
@@ -118,12 +119,20 @@
                       (cons 1.0 (cdr raw))
                       (map (lambda (v) (/ v total)) raw)))))
 
+(define (duplicated-rows n d)
+  (for*/list ([row (in-list (uniform-rows (quotient n 4) d))]
+              [_ (in-range 4)])
+    row))
+
 (define (kind-rows kind n d)
   (case kind
     [(uniform) (uniform-rows n d)]
     [(offset) (offset-rows n d)]
     [(clustered) (clustered-rows n d)]
-    [(grid) (grid-rows n d)]))
+    [(grid) (grid-rows n d)]
+    [(normal) (normal-rows n d)]
+    [(duplicates) (duplicated-rows n d)]
+    [(haversine) (haversine-rows n)]))
 
 (define (case-rows c metric)
   (match-define (ncase _ n m d kind seed) c)

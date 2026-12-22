@@ -1,47 +1,26 @@
 #lang racket/base
 
-(require (only-in cuml/neighbors
-                  nearest-neighbors-fit
-                  nearest-neighbors-kneighbors
-                  nearest-neighbors-result-fit-method)
-         (only-in racket/list append* take)
-         (only-in racket/match match match-define)
+(require (only-in cuml/neighbors nearest-neighbors-fit nearest-neighbors-result-fit-method)
+         (only-in racket/function curry)
+         (only-in racket/list take)
+         (only-in racket/match match-define)
          (only-in rackunit check-equal? check-true)
-         (only-in raft device-matrix->list* list*->device-matrix)
+         (only-in raft list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" gamma unit-roundoff)
          (only-in "private/linear-data.rkt" law-case)
-         (only-in "private/neighbors-data.rkt"
-                  clustered-rows
-                  grid-rows
-                  haversine-rows
-                  seeded
-                  uniform-rows)
+         (only-in "private/neighbors-calls.rkt" fit-search)
+         (only-in "private/neighbors-data.rkt" kind-rows seeded uniform-rows)
          (only-in "private/neighbors-oracle.rkt" check-rows exact-terms tie-equal?))
 
 (define n 400)
 
-(define (duplicated-rows rows d)
-  (append* (for/list ([row (in-list (uniform-rows (quotient rows 4) d))])
-             (list row row row row))))
-
-(define kinds
-  `((uniform ,uniform-rows) (grid ,grid-rows)
-                            (clustered ,clustered-rows)
-                            (duplicates ,duplicated-rows)))
-
-(define (rows-of make d seed)
-  (define all (seeded seed (lambda () (make (+ n 40) d))))
+(define (rows-of kind d seed)
+  (define all (seeded seed (lambda () (kind-rows kind (+ n 40) d))))
   (values (take all n) (list-tail all n)))
 
 (define (searched X Q k #:algorithm algorithm #:metric [metric 'euclidean] #:dtype [dt 'float32])
-  (define r
-    (nearest-neighbors-fit (list*->device-matrix X #:dtype dt)
-                           #:algorithm algorithm
-                           #:metric metric
-                           #:n-neighbors k))
-  (define-values (D I) (nearest-neighbors-kneighbors r (and Q (list*->device-matrix Q #:dtype dt))))
-  (values (device-matrix->list* D) (device-matrix->list* I)))
+  (fit-search X Q `((#:algorithm . ,algorithm) (#:metric . ,metric) (#:n-neighbors . ,k)) #:dtype dt))
 
 (define (value-violations X Q D I d)
   (define γ (gamma (+ d 3) (inexact->exact (unit-roundoff 'float32))))
@@ -54,11 +33,10 @@
 
 (test-gpu "rbc satisfies the set law and the direct-distance value law in 1, 2 and 3 columns"
   (for* ([d (in-list '(1 2 3))]
-         [kind (in-list kinds)]
+         [kind (in-list '(uniform grid clustered duplicates))]
          [seed (in-value (+ 60 d))])
-    (match-define (list name make) kind)
-    (define-values (X Q) (rows-of make d seed))
-    (law-case (format "rbc ~a ~ad" name d)
+    (define-values (X Q) (rows-of kind d seed))
+    (law-case (format "rbc ~a ~ad" kind d)
       (for ([k (in-list '(1 7 20))])
         (define-values (D I) (searched X Q k #:algorithm 'rbc))
         (check-rows 'euclidean (exact-terms 'euclidean X Q) D I k #:name (format "k ~a" k))
@@ -67,8 +45,7 @@
       (check-rows 'euclidean (exact-terms 'euclidean X X) D₀ I₀ 19 #:self #t #:name "self"))))
 
 (test-gpu "rbc under haversine repeats a brute fit's distances bitwise"
-  (define all (seeded 71 (lambda () (haversine-rows (+ n 40)))))
-  (define-values (X Q) (values (take all n) (list-tail all n)))
+  (define-values (X Q) (rows-of 'haversine 2 71))
   (for* ([k (in-list '(1 7 20))]
          [query (in-list (list Q #f))]
          #:unless (and (not query) (= k 20)))
@@ -78,42 +55,39 @@
     (check-true (tie-equal? D I D* I*))))
 
 (test-gpu "rbc past ⌊√n⌋ searches brute force: a brute fit's output bitwise"
-  (for ([metric (in-list '(euclidean haversine))])
-    (define X
-      (if (eq? metric 'haversine)
-          (seeded 72 (lambda () (haversine-rows n)))
-          (seeded 73 (lambda () (uniform-rows n 3)))))
-    (define Q (take X 30))
-    (for ([case (in-list `((,Q 21) (#f 20)))])
-      (match-define (list query k) case)
+  (for ([row (in-list '((euclidean uniform 3 73) (haversine haversine 2 72)))])
+    (match-define (list metric kind d seed) row)
+    (define X (seeded seed (lambda () (kind-rows kind n d))))
+    (for ([(query k) (in-parallel (list (take X 30) #f) '(21 20))])
       (define-values (D I) (searched X query k #:algorithm 'rbc #:metric metric))
       (define-values (D* I*) (searched X query k #:algorithm 'brute #:metric metric))
       (check-equal? (list D I) (list D* I*) (format "~a k ~a" metric k)))))
 
 (test-gpu "rbc on float64 rows is rbc on their float32 rounding, bitwise"
-  (define X
-    (seeded 74
-            (lambda () (map (lambda (row) (map (lambda (v) (+ v 1e-9)) row)) (uniform-rows 300 2)))))
+  (define X (seeded 74 (lambda () (map (curry map (lambda (v) (+ v 1e-9))) (uniform-rows 300 2)))))
   (define Q (take X 20))
   (for ([query (in-list (list Q #f))])
     (define-values (D I) (searched X query 7 #:algorithm 'rbc #:dtype 'float64))
     (define-values (D* I*) (searched X query 7 #:algorithm 'rbc))
     (check-equal? (list D I) (list D* I*))))
 
+(define auto-rows
+  '((2 10 euclidean 2 rbc) (2 11 euclidean 2 brute)
+                           (3 10 euclidean 2 rbc)
+                           (1 10 euclidean 2 brute)
+                           (4 10 euclidean 2 brute)
+                           (2 10 haversine 2 rbc)
+                           (2 10 minkowski 2 rbc)
+                           (2 10 minkowski 3 brute)
+                           (2 10 sqeuclidean 2 brute)))
+
 (test-gpu "'auto picks rbc on 2 or 3 columns under euclidean or haversine when k² ≤ n"
-  (define (method-of d k #:metric [metric 'euclidean] #:p [p 2] #:rows [rows 100])
-    (nearest-neighbors-result-fit-method
-     (nearest-neighbors-fit (list*->device-matrix (seeded 75 (lambda () (uniform-rows rows d)))
-                                                  #:dtype 'float32)
-                            #:n-neighbors k
-                            #:metric metric
-                            #:p p)))
-  (check-equal? (method-of 2 10) 'rbc)
-  (check-equal? (method-of 2 11) 'brute)
-  (check-equal? (method-of 3 10) 'rbc)
-  (check-equal? (method-of 1 10) 'brute)
-  (check-equal? (method-of 4 10) 'brute)
-  (check-equal? (method-of 2 10 #:metric 'haversine) 'rbc)
-  (check-equal? (method-of 2 10 #:metric 'minkowski) 'rbc)
-  (check-equal? (method-of 2 10 #:metric 'minkowski #:p 3) 'brute)
-  (check-equal? (method-of 2 10 #:metric 'sqeuclidean) 'brute))
+  (for ([row (in-list auto-rows)])
+    (match-define (list d k metric p method) row)
+    (define r
+      (nearest-neighbors-fit (list*->device-matrix (seeded 75 (lambda () (uniform-rows 100 d)))
+                                                   #:dtype 'float32)
+                             #:n-neighbors k
+                             #:metric metric
+                             #:p p))
+    (check-equal? (nearest-neighbors-result-fit-method r) method (format "~a" row))))

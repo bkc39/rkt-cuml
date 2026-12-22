@@ -10,7 +10,7 @@
          (only-in racket/sequence in-slice sequence->list)
          (only-in rackunit check-equal? check-true test-case)
          (only-in raft device-matrix->list* list*->device-matrix)
-         (only-in "private/neighbors-data.rkt" clustered-rows haversine-rows seeded uniform-rows)
+         (only-in "private/neighbors-data.rkt" kind-rows seeded uniform-rows)
          (only-in "private/neighbors-twin-data.rkt" answers check-cuml-twins request twin)
          (only-in "private/python-env.rkt" bits->floats test-twin))
 
@@ -18,22 +18,15 @@
   (values (take all n) (list-tail all n)))
 
 (define (rbc-twins)
-  (for*/list ([data (in-list `((uniform 2 ,uniform-rows) (uniform 3 ,uniform-rows)
-                                                         (clustered 2 ,clustered-rows)
-                                                         (clustered 3 ,clustered-rows)
-                                                         (haversine 2 #f)))]
+  (for*/list ([data (in-list '((uniform 2 euclidean) (uniform 3 euclidean)
+                                                     (clustered 2 euclidean)
+                                                     (clustered 3 euclidean)
+                                                     (haversine 2 haversine)))]
               [k (in-list '(7 25))]
               [query? (in-list '(#t #f))])
-    (match-define (list name d make) data)
-    (define all
-      (seeded (+ 90 d)
-              (lambda ()
-                (if make
-                    (make 440 d)
-                    (haversine-rows 440)))))
-    (define-values (X Q) (split all 400))
-    (define metric (if make 'euclidean 'haversine))
-    (twin (format "rbc ~a ~ad k ~a ~a" name d k (if query? "query" "self"))
+    (match-define (list kind d metric) data)
+    (define-values (X Q) (split (seeded (+ 90 d) (lambda () (kind-rows kind 440 d))) 400))
+    (twin (format "rbc ~a ~ad k ~a ~a" kind d k (if query? "query" "self"))
           X
           (and query? Q)
           metric
@@ -48,16 +41,12 @@
   (for*/list ([d (in-list '(1 2 3 4))]
               [config (in-list
                        '((euclidean 2) (minkowski 2) (minkowski 3) (haversine 2) (sqeuclidean 2)))]
-              #:unless (and (eq? (car config) 'haversine) (not (= d 2)))
+              #:unless (and (equal? config '(haversine 2)) (not (= d 2)))
               [shape (in-list '((100 10) (100 11) (99 10) (121 11) (120 11)))])
     (match-define (list metric p) config)
     (match-define (list n k) shape)
     (define X
-      (seeded (+ n d)
-              (lambda ()
-                (if (eq? metric 'haversine)
-                    (haversine-rows n)
-                    (uniform-rows n d)))))
+      (seeded (+ n d) (lambda () (kind-rows (if (eq? metric 'haversine) 'haversine 'uniform) n d))))
     (twin (format "auto ~ad ~a p ~a n ~a k ~a" d metric p n k) X #f metric p k 'float32)))
 
 (test-twin "'auto picks Python cuML's _fit_method"

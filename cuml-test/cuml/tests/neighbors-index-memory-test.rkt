@@ -17,6 +17,7 @@
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" check-cuml-error raised)
          (only-in "private/linear-data.rkt" on-matrix)
+         (only-in "private/neighbors-calls.rkt" call-search)
          (only-in "private/neighbors-data.rkt" seeded uniform-rows)
          (only-in "private/process-memory.rkt"
                   baseline-sample
@@ -32,42 +33,68 @@
 (define refusals-per-sample 20)
 (define algorithms '(ivfflat ivfpq rbc))
 
-(define (one-round i X Q)
-  (define r (nearest-neighbors-fit X #:algorithm (list-ref algorithms (modulo i 3)) #:n-neighbors 5))
+(define (one-round algorithm i X Q)
+  (define r (nearest-neighbors-fit X #:algorithm algorithm #:n-neighbors 5 #:nprobe 8))
   (nearest-neighbors-kneighbors r Q)
   (nearest-neighbors-kneighbors r)
   (nearest-neighbors-kneighbors-graph r Q #:mode 'distance)
+  (nearest-neighbors-kneighbors r Q #:n-neighbors (if (eq? algorithm 'rbc) 32 300))
   (when (even? i)
     (native-model-release! (nearest-neighbors-result-index r))))
 
-(define (refusals X Q)
+(define refusals
+  '((fit X (#:algorithm . ivfflat) (#:nlist . 1001)) (fit X (#:algorithm . ivfpq) (#:M . 4))
+                                                     (fit X (#:algorithm . ivfpq) (#:n-bits . 5))
+                                                     (fit X (#:algorithm . rbc) (#:metric . cosine))
+                                                     (fit wide (#:algorithm . rbc))
+                                                     (fit X (#:n-bits . 9))
+                                                     (kneighbors released Q)
+                                                     (graph released)
+                                                     (kneighbors padded Q)))
+
+(define (refusal-values X Q)
   (define released (nearest-neighbors-fit X #:algorithm 'ivfflat))
   (native-model-release! (nearest-neighbors-result-index released))
-  (define padded
-    (nearest-neighbors-fit X #:algorithm 'ivfpq #:nlist 1000 #:nprobe 1 #:n-neighbors 20))
-  (list (lambda () (nearest-neighbors-fit X #:algorithm 'ivfflat #:nlist 1001))
-        (lambda () (nearest-neighbors-fit X #:algorithm 'ivfpq #:M 4))
-        (lambda () (nearest-neighbors-fit X #:algorithm 'rbc #:metric 'cosine))
-        (lambda () (nearest-neighbors-fit (device-matrix 10 4 #:dtype 'float32) #:algorithm 'rbc))
-        (lambda () (nearest-neighbors-fit X #:n-bits 9))
-        (lambda () (nearest-neighbors-kneighbors released Q))
-        (lambda () (nearest-neighbors-kneighbors-graph released))
-        (lambda () (nearest-neighbors-kneighbors padded Q))))
+  (hasheq 'X X
+          'Q Q
+          'wide (device-matrix 10 4 #:dtype 'float32)
+          'released released
+          'padded (nearest-neighbors-fit X
+                                         #:algorithm 'ivfpq
+                                         #:nlist 1000
+                                         #:nprobe 1
+                                         #:n-neighbors 20)))
 
-(define (refuse-all calls)
-  (for* ([thunk (in-list calls)]
+(define procedures
+  (hasheq 'fit nearest-neighbors-fit
+          'kneighbors nearest-neighbors-kneighbors
+          'graph nearest-neighbors-kneighbors-graph))
+
+(define (refuse-all named)
+  (for* ([row (in-list refusals)]
          [_ (in-range refusals-per-sample)])
-    (check-pred exn:fail:cuml? (raised thunk))))
+    (match-define (list* procedure args) row)
+    (check-pred exn:fail:cuml?
+                (raised (lambda ()
+                          (apply call-search
+                                 (hash-ref procedures procedure)
+                                 (map (lambda (a)
+                                        (if (symbol? a)
+                                            (hash-ref named a)
+                                            (list a)))
+                                      args))))
+                (format "~a" row))))
 
 (test-process-memory (format
                       "~a rounds of ivfflat, ivfpq and rbc fits and searches leave device memory flat"
                       rounds)
   (define X (on-matrix (seeded 81 (lambda () (uniform-rows 1000 3))) 'float32))
   (define Q (on-matrix (seeded 82 (lambda () (uniform-rows 100 3))) 'float32))
-  (define calls (refusals X Q))
-  (for ([i (in-range 6)])
-    (one-round i X Q)
-    (refuse-all calls))
+  (define named (refusal-values X Q))
+  (for ([i (in-range 6)]
+        [algorithm (in-cycle algorithms)])
+    (one-round algorithm i X Q)
+    (refuse-all named))
   (define failures (settled-count release-failure-count))
   (match-define (list base-used base-bytes) (baseline-sample))
   (define live (jobs-live))
@@ -75,15 +102,16 @@
   (define started (current-inexact-milliseconds))
   (define samples
     (for/list ([_ (in-range (quotient rounds sample-every))])
-      (for ([i (in-range sample-every)])
-        (one-round i X Q))
+      (for ([i (in-range sample-every)]
+            [algorithm (in-cycle algorithms)])
+        (one-round algorithm i X Q))
       (define sample (pool-sample))
-      (refuse-all calls)
+      (refuse-all named)
       (check-equal? (sample-used (pool-sample))
                     (sample-used sample)
                     "a refused call holds no pool memory once it returns")
       sample))
-  (void/reference-sink X Q calls)
+  (void/reference-sink X Q named)
   (define used (map sample-used samples))
   (define growth (device-growth base-bytes samples))
   (printf
