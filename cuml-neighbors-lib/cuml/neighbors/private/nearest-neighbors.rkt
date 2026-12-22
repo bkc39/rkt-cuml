@@ -6,6 +6,7 @@
          (only-in cuml/core/private/logic-error logic-error)
          (only-in cuml/core/private/model deposit->native-model/who live-anchor/who)
          (only-in cuml/core/private/scalars bounded-count/who flonum-of)
+         (only-in racket/function curry)
          (only-in racket/match match match* match-define struct*)
          (only-in racket/string string-join)
          (only-in raft current-device-resources device-matrix? dtype shape)
@@ -79,12 +80,17 @@
       rounded
       (arithmetic-shift 1 (sub1 (integer-length halved)))))
 
+(define most-rbc-columns 3)
+
 (struct index-request (rows columns metric nlist M bits))
 
 (define (check-rbc-columns who request)
   (match-define (struct* index-request ([columns columns])) request)
-  (when (> columns 3)
-    (logic-error "~a: algorithm 'rbc: X: expected at most 3 columns, got ~a" who columns)))
+  (when (> columns most-rbc-columns)
+    (logic-error "~a: algorithm 'rbc: X: expected at most ~a columns, got ~a"
+                 who
+                 most-rbc-columns
+                 columns)))
 
 (define (check-cosine-columns who request)
   (match-define (struct* index-request ([columns columns] [metric metric])) request)
@@ -124,16 +130,20 @@
 (struct index-method (metrics nprobe checks))
 
 (define (method-row metrics nprobe . tags)
-  (index-method metrics nprobe (map (lambda (tag) (hash-ref index-checks tag)) tags)))
+  (index-method metrics nprobe (map (curry hash-ref index-checks) tags)))
 
 (define ivf-metrics '(euclidean sqeuclidean cosine inner-product))
 
+(define rbc-metrics '(euclidean haversine))
+
+(define no-index (method-row #f #f))
+
 (define index-methods
-  (hasheq 'brute (method-row #f #f)
-          'auto (method-row #f #f)
+  (hasheq 'brute no-index
+          'auto no-index
           'ivfflat (method-row ivf-metrics 2 'cosine-columns 'nlist)
           'ivfpq (method-row ivf-metrics 3 'nlist 'M 'whole-codes)
-          'rbc (method-row '(euclidean haversine) #f 'rbc-columns)))
+          'rbc (method-row rbc-metrics #f 'rbc-columns)))
 
 (define (method-of algorithm)
   (hash-ref index-methods algorithm))
@@ -164,12 +174,10 @@
   (for ([check (in-list (index-method-checks (method-of algorithm)))])
     (check who request)))
 
-(define rbc-metrics (index-method-metrics (method-of 'rbc)))
-
 (define (resolved method rows columns metric k)
   (cond
     [(not (eq? method 'auto)) method]
-    [(and (<= 2 columns 3) (memq metric rbc-metrics) (<= (* k k) rows)) 'rbc]
+    [(and (<= 2 columns most-rbc-columns) (memq metric rbc-metrics) (<= (* k k) rows)) 'rbc]
     [else 'brute]))
 
 (define/who (metric-value who metric)
@@ -263,25 +271,17 @@
                             searched
                             searched-p
                             method
-                            (fitted-index who method model-out opaque-bytes copy)))
+                            (and (not (eq? method 'brute))
+                                 (native-index who method model-out opaque-bytes copy))))
 
-(define index-rows (make-ephemeron-hasheq))
-
-(define (native-index who method model-out opaque-bytes)
+(define (native-index who method model-out opaque-bytes copy)
+  (define kept (box copy))
+  (define (release who resources anchor)
+    (cuml-neighbors-model-release-job who resources anchor)
+    (set-box! kept #f))
   (define-values (model _)
-    (deposit->native-model/who who
-                               method
-                               model-out
-                               cuml-neighbors-model-release-job
-                               #:opaque-bytes opaque-bytes))
+    (deposit->native-model/who who method model-out release #:opaque-bytes opaque-bytes))
   model)
-
-(define (keeping index rows)
-  (hash-set! index-rows index rows)
-  index)
-
-(define (fitted-index who method model-out opaque-bytes copy)
-  (and (not (eq? method 'brute)) (keeping (native-index who method model-out opaque-bytes) copy)))
 
 (define (index-anchor who method index)
   (define brute? (eq? method 'brute))
