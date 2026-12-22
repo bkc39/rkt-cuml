@@ -131,6 +131,7 @@
                                         predict
                                         predict-log-proba
                                         predict-proba
+                                        radius-neighbors-graph
                                         score
                                         transform)
     (pattern [predict proc:expr]
@@ -179,6 +180,13 @@
       (method ...)
       #'((define (kneighbors-graph e [X #f] #:n-neighbors [k #f] #:mode [mode 'connectivity])
            (on-model (supplying proc #:mode mode #:n-neighbors k) 'kneighbors-graph e X))))
+    (pattern [radius-neighbors-graph proc:expr]
+      #:attr kind #f
+      #:with generic #'gen:neighbors
+      #:with
+      (method ...)
+      #'((define (radius-neighbors-graph e [X #f] #:radius [radius #f] #:mode [mode 'connectivity])
+           (on-model (supplying proc #:mode mode #:radius radius) 'radius-neighbors-graph e X))))
     (pattern [score proc:expr (~optional (~and weighted #:sample-weight))]
       #:attr kind #f
       #:attr weight (and (attribute weighted) #'w)
