@@ -3737,6 +3737,12 @@ The probes ran on a 3090 Ti against libcuml 26.8.0, cuVS 26.8.1, Python cuML 26.
 - Rows are unsorted, and `sort_results` sorts them by distance.
 - Data are float64 and indices int32. Every metric is accepted, haversine included.
 
+**P10. U-N28, the empty landmark 0** (`n2-fix-r0`; compute-sanitizer memcheck on `rbc_build_index`)
+- `compute_landmark_radii` reads `R_1nn_dists[R_indptr[1]−1]` = `R_1nn_dists[-1]` when landmark 0 owns no rows: "Invalid __global__ read of size 4 … 4 bytes before the nearest allocation". It faults only when those bytes are unmapped (1 in 16 to 1 in 40 RG1 runs).
+- Duplicates empty it: RG1's d 1 grid self case, and 400 rows cycling 4 or 8 distinct values.
+- So do distinct rows. Offset-clustered (σ 1e-3, 8 clusters, n 4000, duplicates removed): d 1 at offset 1000 in 5 of 5 seeds, d 2 at offset 100 in 1 of 5, none at offset 0 or d 3. Deduplicating the rows is not enough.
+- An empty landmark i > 0 reads landmark i−1's last entry, in bounds. Its radius only gates the scan of its own rows (`registers.cuh` lines 101, 354, 491), which are none, so the wrong value is harmless.
+
 
 ### Refusals, in order (`exn:fail:cuml` kind `'logic`, "nearest-neighbors-radius-neighbors-graph: …")
 
@@ -3773,7 +3779,7 @@ The probes ran on a 3090 Ti against libcuml 26.8.0, cuVS 26.8.1, Python cuML 26.
 ### Native algorithm (`radius.cpp`, `radius_graph.cpp`)
 
 1. **Checks** S1–S7.
-2. **Index:** the rbc model's own index under a shared `use_model` lock, else a temporary `built_rbc(x, EUCLIDEAN)`.
+2. **Index:** the rbc model's own index under a shared `use_model` lock, else a temporary `built_rbc(x, EUCLIDEAN)`. `built_rbc` builds inside a `front_padded_window` (U-N28, N2-r).
 3. **Pass 1** of `rbc_radius_neighbors_graph` over all m rows at r′, giving candidate counts (int64).
 4. **Batching.** Split the rows into consecutive batches of at most `most_radius_candidates` candidates (a single row over the budget goes alone). For each batch:
    - rebase its indptr slice to 0;
@@ -3797,7 +3803,7 @@ The probes ran on a 3090 Ti against libcuml 26.8.0, cuVS 26.8.1, Python cuML 26.
 
 | law | statement | oracle, bound | test file |
 |---|---|---|---|
-| RG1 | The graph equals the referee's CSR bitwise: indptr, indices (ascending) and data. Covers d 1–3 × {uniform, grid at r 1, √2, 2, dyadic at r ¼, ½, 1, duplicates} × both modes, with 200 queries on 2000 rows and self mode on 1000 rows. | E, exact | `neighbors-radius-referee-test.rkt` |
+| RG1 | The graph equals the referee's CSR bitwise: indptr, indices (ascending) and data. Covers d 1–3 × {uniform, grid at r 1, √2, 2, dyadic at r ¼, ½, 1, duplicates} × both modes, with 200 queries on 2000 rows and self mode on 1000 rows. | E, exact | `neighbors-radius-referee-{1d,2d,3d}-test.rkt` (split by d, N2-p) |
 | RG2 | RG1 on the U-N24 cases: offset-clustered n 4000 × 200 queries, d 1–3, offsets 0, 100, 1000, r 1e-3 and 1e-2, seeds 1 and 2; self mode at n 2000, d 2. | E, exact (Python misses up to 35% here, §0) | `neighbors-radius-offset-test.rkt` |
 | RG3 | Every entry has exact d² ≤ r²(1+γ_{d+4}) + (d+2)·2⁻¹⁴⁹, and every non-entry has d² ≥ r²(1−γ_{d+4}) − (d+2)·2⁻¹⁴⁹. Distance data satisfy \|v − d\| ≤ γ_{d+2}·d + √((d+1)·2⁻¹⁴⁹). | X, those bounds | `neighbors-radius-law-test.rkt` |
 | RG4 | Self mode never holds (i,i), and a duplicate row's twin is held. n = 1 gives an empty 1×1 graph. 50 identical rows at r 1e-3 give nnz 2450. | exact | law-test |
@@ -3847,3 +3853,4 @@ The probes ran on a 3090 Ti against libcuml 26.8.0, cuVS 26.8.1, Python cuML 26.
 | N2-o | Guide chapter | None in N2. N5 (#123) owns "Neighbors" on digits (Q-N6), and digits' 64 columns cannot be radius-searched. | `guide/examples/neighbors.scrbl` now, on a 2–3 column set. |
 | N2-p | `test-gpu-part` | It is absent at 4a52314 (it lives in `svm-oracle.rkt` on PR #178). Split by file, as N1 did. | Hoist it to a shared module now, which conflicts with the SVM stack. |
 | N2-q | U-N16 (rbc kneighbors misses) | A follow-up issue: N2-a's allowance-and-filter approach could make rbc kneighbors exact too. | Do it in N2. |
+| N2-r | U-N28 (the build reads before `R_1nn_dists`) | The orchestrator's ruling: make the stray read land on zeroed memory we own. The index's arrays come from the current device resource (raft's `device_container_policy`), not the handle, so `built_rbc` installs a zero-front-padding resource over it for the build only, under a mutex; buffers free through the copy of the resource they hold. Covers N1b's rbc fits too. | Refuse inputs that empty landmark 0 (not checkable before the build), deduplicate the rows (P10: not enough), or patch cuVS. |
