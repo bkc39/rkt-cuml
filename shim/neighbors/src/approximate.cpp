@@ -1,5 +1,6 @@
 #include "approximate.hpp"
 
+#include <bit>
 #include <cstdint>
 #include <cuml/common/distance_type.hpp>
 #include <cuml/neighbors/knn.hpp>
@@ -27,6 +28,7 @@ namespace {
 constexpr int32_t least_bits = 4;
 constexpr int32_t most_bits = 8;
 constexpr int64_t most_rbc_columns = 3;
+constexpr int64_t least_cosine_flat_columns = 2;
 constexpr int64_t bits_per_byte = 8;
 constexpr int64_t wide_pq_columns = 128;
 constexpr int64_t pq_dim_step = 32;
@@ -39,11 +41,7 @@ int64_t cuvs_pq_dim(int64_t d) {
   if (rounded > 0) {
     return rounded;
   }
-  int64_t r = 1;
-  while (r * 2 <= halved) {
-    r *= 2;
-  }
-  return r;
+  return static_cast<int64_t>(std::bit_floor(static_cast<uint64_t>(halved)));
 }
 
 void require_whole_codes(const index_options& o, int64_t d) {
@@ -51,12 +49,12 @@ void require_whole_codes(const index_options& o, int64_t d) {
   if (pq_dim * o.n_bits % bits_per_byte == 0) {
     return;
   }
-  const std::string m =
+  const std::string shown =
       o.pq_dim == 0 ? std::format("{} (cuVS's choice for d = {})", pq_dim, d)
                     : std::format("{}", pq_dim);
   throw logic_error(std::format(
-      "M: expected M times n-bits to be a multiple of 8, got {} times {}", m,
-      o.n_bits));
+      "M: expected M times n-bits to be a multiple of 8, got {} times {}",
+      shown, o.n_bits));
 }
 
 bool ivf(int32_t algorithm) {
@@ -165,6 +163,14 @@ void require_index_fits(const index_options& o, int64_t n, int64_t d) {
     throw logic_error(
         std::format("algorithm 'rbc: X: expected at most {} columns, got {}",
                     most_rbc_columns, d));
+  }
+  if (o.algorithm == CUML_NEIGHBORS_ALGORITHM_IVFFLAT &&
+      o.metric == CUML_NEIGHBORS_METRIC_COSINE &&
+      d < least_cosine_flat_columns) {
+    throw logic_error(std::format(
+        "metric 'cosine: algorithm 'ivfflat: X: expected at least {} columns, "
+        "got {}",
+        least_cosine_flat_columns, d));
   }
   if (ivf(o.algorithm) && o.nlist > n) {
     throw logic_error(std::format(
