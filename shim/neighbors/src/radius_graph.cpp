@@ -40,6 +40,11 @@ class candidate_source {
         index_(index),
         q_(q),
         counted_(scratch<int64_t>(q.m + 1, stream_of(handle))) {
+    // The counting call adds into adj_indptr, so it must start zeroed.
+    raftrkt::cuda_check(
+        cudaMemsetAsync(counted_.data(), 0, counted_.size() * sizeof(int64_t),
+                        stream_of(handle).value()),
+        "cudaMemsetAsync");
     ML::rbc_radius_neighbors_graph(handle, index, q.query, q.m, q.d,
                                    q.searched, counted_.data());
     indptr_ = host_copy(counted_, handle);
