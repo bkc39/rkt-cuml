@@ -35,13 +35,17 @@ std::unique_ptr<neighbors_model> built_model(const raft::handle_t& handle,
                                              const matrix<float, int64_t>& x,
                                              const index_options& o);
 
+struct fit_deposits {
+  rr_deposit* out;
+  rr_deposit* model_out;
+};
+
 // Builds the index on copy (n x d, checked), deposits copy in out region 0,
 // then publishes the index in model_out; returns its opaque bytes (0, and
 // model_out untouched, under brute force).
 int64_t publish_fit(const raft::handle_t& handle,
                     std::unique_ptr<buffer<float>>&& copy, int64_t n, int64_t d,
-                    const index_options& o, rr_deposit* out,
-                    rr_deposit* model_out);
+                    const index_options& o, const fit_deposits& into);
 
 void require_model_matches(const neighbors_model& m,
                            const matrix<float, int64_t>& x, int32_t metric,

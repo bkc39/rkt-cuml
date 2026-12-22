@@ -100,7 +100,7 @@ rbc_index built_rbc(const raft::handle_t& handle,
   std::uintptr_t raw = 0;
   ML::rbc_build_index(handle, raw, x.data, x.n, x.d,
                       static_cast<ML::distance::DistanceType>(metric));
-  return rbc_index(reinterpret_cast<void*>(raw));
+  return rbc_index(raw);
 }
 
 }  // namespace
@@ -166,8 +166,7 @@ std::unique_ptr<neighbors_model> built_model(const raft::handle_t& handle,
 
 int64_t publish_fit(const raft::handle_t& handle,
                     std::unique_ptr<buffer<float>>&& copy, int64_t n, int64_t d,
-                    const index_options& o, rr_deposit* out,
-                    rr_deposit* model_out) {
+                    const index_options& o, const fit_deposits& into) {
   std::unique_ptr<neighbors_model> built =
       o.algorithm == CUML_NEIGHBORS_ALGORITHM_BRUTE
           ? nullptr
@@ -175,12 +174,12 @@ int64_t publish_fit(const raft::handle_t& handle,
   const rr_view region =
       raftrkt::region(copy->data(), n, d, raftrkt::layout::row_major);
   settle(handle);
-  raftrkt::deposit(out, "out", handle, std::move(copy), {region});
+  raftrkt::deposit(into.out, "out", handle, std::move(copy), {region});
   if (!built) {
     return 0;
   }
   const int64_t bytes = built->opaque_bytes();
-  cumlrkt::publish_model(model_out, "model-out", handle, std::move(built));
+  cumlrkt::publish_model(into.model_out, "model-out", handle, std::move(built));
   return bytes;
 }
 
@@ -240,9 +239,8 @@ search_parts rbc_searched(const raft::handle_t& handle,
   const rmm::cuda_stream_view stream = stream_of(handle);
   search_parts found{scratch<float>(m * width, stream),
                      scratch<int64_t>(m * width, stream)};
-  ML::rbc_knn_query(handle, reinterpret_cast<std::uintptr_t>(model.rbc.get()),
-                    static_cast<uint32_t>(width), query,
-                    static_cast<uint32_t>(m), model.shape.d,
+  ML::rbc_knn_query(handle, model.rbc.get(), static_cast<uint32_t>(width),
+                    query, static_cast<uint32_t>(m), model.shape.d,
                     found.indices.data(), found.distances.data());
   settle(handle);
   return found;

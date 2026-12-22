@@ -16,6 +16,19 @@ struct sorted_rows {
   std::vector<int64_t> indices;
 };
 
+void expect_row_sorted_in_pairs(const sorted_rows& out,
+                                const std::vector<float>& d, int64_t r,
+                                int64_t width) {
+  const auto first = out.distances.begin() + (r * width);
+  EXPECT_TRUE(std::is_sorted(first, first + width)) << "row " << r;
+  for (int64_t c = 0; c < width; ++c) {
+    const int64_t e = (r * width) + c;
+    const int64_t from = out.indices[e];
+    EXPECT_EQ(from / width, r);
+    EXPECT_EQ(out.distances[e], d[from]);
+  }
+}
+
 sorted_rows sorted(const std::vector<float>& distances,
                    const std::vector<int64_t>& indices, int64_t m,
                    int64_t width, bool descending) {
@@ -54,14 +67,7 @@ TEST(SortRows, AWideRowIsSortedAndKeepsItsPairs) {
   }
   const sorted_rows out = sorted(d, i, m, width, false);
   for (int64_t r = 0; r < m; ++r) {
-    const auto first = out.distances.begin() + (r * width);
-    EXPECT_TRUE(std::is_sorted(first, first + width));
-    for (int64_t c = 0; c < width; ++c) {
-      const int64_t e = (r * width) + c;
-      const int64_t from = out.indices[e];
-      EXPECT_EQ(from / width, r);
-      EXPECT_EQ(out.distances[e], d[from]);
-    }
+    expect_row_sorted_in_pairs(out, d, r, width);
   }
 }
 

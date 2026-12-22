@@ -25,13 +25,37 @@ struct index_shape {
   int32_t n_bits;
 };
 
-struct rbc_free {
-  void operator()(void* index) const noexcept {
-    ML::rbc_free_index(reinterpret_cast<std::uintptr_t>(index));
+class rbc_index {
+ public:
+  rbc_index() = default;
+  explicit rbc_index(std::uintptr_t index) : index_(index) {}
+  rbc_index(const rbc_index&) = delete;
+  rbc_index& operator=(const rbc_index&) = delete;
+  rbc_index(rbc_index&& other) noexcept
+      : index_(std::exchange(other.index_, 0)) {}
+  rbc_index& operator=(rbc_index&& other) noexcept {
+    if (this != &other) {
+      reset();
+      index_ = std::exchange(other.index_, 0);
+    }
+    return *this;
   }
-};
+  ~rbc_index() {
+    reset();
+  }
 
-using rbc_index = std::unique_ptr<void, rbc_free>;
+  [[nodiscard]] std::uintptr_t get() const {
+    return index_;
+  }
+  void reset() noexcept {
+    if (index_ != 0) {
+      ML::rbc_free_index(std::exchange(index_, 0));
+    }
+  }
+
+ private:
+  std::uintptr_t index_ = 0;
+};
 
 constexpr model_kind kind_of(int32_t algorithm) {
   switch (algorithm) {

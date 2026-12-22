@@ -119,8 +119,9 @@ void fit_into(const raft::handle_t& handle, const rr_view* view,
   require_index_fits(o, x.rows.n, x.rows.d);
   std::unique_ptr<buffer<float>> copy =
       narrowed_checked(x.rows, {o.metric, o.p}, stream);
-  *into.opaque_bytes = publish_fit(handle, std::move(copy), x.rows.n, x.rows.d,
-                                   o, into.out, into.model_out);
+  *into.opaque_bytes =
+      publish_fit(handle, std::move(copy), x.rows.n, x.rows.d, o,
+                  {.out = into.out, .model_out = into.model_out});
 }
 
 struct search {
@@ -274,9 +275,16 @@ void search_rows(const raft::handle_t& h, const matrix<float, int64_t>& x,
   });
 }
 
-void kneighbors(const raft::handle_t& h, const rr_view* fitted,
-                const rr_view* model, const rr_view* query, rr_deposit* into,
-                search s, int32_t algorithm) {
+struct indexed_result {
+  const rr_view* fitted;
+  const rr_view* model;
+};
+
+void kneighbors(const raft::handle_t& h, const indexed_result& result,
+                const rr_view* query, rr_deposit* into, search s,
+                int32_t algorithm) {
+  const rr_view* const fitted = result.fitted;
+  const rr_view* const model = result.model;
   require_layout(s.layout);
   require_metric(s.metric);
   require_minkowski_p(s.metric, s.p);
@@ -340,13 +348,14 @@ int cuml_neighbors_kneighbors(void* handle, const rr_view* fitted,
                               const rr_view* model, const rr_view* query,
                               rr_deposit* out, int32_t k, int32_t metric,
                               double p, int32_t layout, int32_t algorithm) {
-  return cumlrkt::guarded(
-      handle, {{"result", fitted}, {"model", model}, {"X", query}},
-      [&](const raft::handle_t& h) {
-        cumlrkt::neighbors::kneighbors(
-            h, fitted, model, query, raftrkt::require(out, "out"),
-            {k, metric, p, layout, nullptr}, algorithm);
-      });
+  return cumlrkt::guarded(handle,
+                          {{"result", fitted}, {"model", model}, {"X", query}},
+                          [&](const raft::handle_t& h) {
+                            cumlrkt::neighbors::kneighbors(
+                                h, {.fitted = fitted, .model = model}, query,
+                                raftrkt::require(out, "out"),
+                                {k, metric, p, layout, nullptr}, algorithm);
+                          });
 }
 
 CUMLRKT_JOB(cuml_neighbors_kneighbors)

@@ -16,8 +16,10 @@ TEST(IvfFlatNprobe, EachSortedRowIsNonIncreasingInNprobe) {
   constexpr int64_t m = 50;
   constexpr int64_t k = 10;
   constexpr int32_t nlist = 8;
-  auto x = on_device(lcg_rows(n, d, 11U));
-  auto q = on_device(lcg_rows(m, d, 12U));
+  constexpr uint32_t x_seed = 11U;
+  constexpr uint32_t q_seed = 12U;
+  auto x = on_device(lcg_rows(n, d, x_seed));
+  auto q = on_device(lcg_rows(m, d, q_seed));
   auto model = neighbors::built_model(
       handle_of(res), {x.data(), n, d},
       ivf_options(CUML_NEIGHBORS_ALGORITHM_IVFFLAT, nlist, 1));
@@ -44,8 +46,10 @@ TEST(IvfFlatSearch, RowsWiderThan256AreSorted) {
   constexpr int64_t m = 50;
   constexpr int64_t k = 300;
   constexpr int32_t nlist = 8;
-  auto x = on_device(lcg_rows(n, d, 13U));
-  auto q = on_device(lcg_rows(m, d, 14U));
+  constexpr uint32_t x_seed = 13U;
+  constexpr uint32_t q_seed = 14U;
+  auto x = on_device(lcg_rows(n, d, x_seed));
+  auto q = on_device(lcg_rows(m, d, q_seed));
   auto model = neighbors::built_model(
       handle_of(res), {x.data(), n, d},
       ivf_options(CUML_NEIGHBORS_ALGORITHM_IVFFLAT, nlist, nlist));
