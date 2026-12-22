@@ -5,15 +5,12 @@
          (only-in "private/common-data.rkt" on-vector)
          (only-in "private/linear-data.rkt" on-matrix)
          (only-in "private/process-memory.rkt" test-fit-memory)
-         (only-in "private/svm-data.rkt" dyadic-blobs))
+         (only-in "private/svm-data.rkt" alternating-weights dyadic-blobs))
 
 (define (setup)
   (define-values (rows labels) (dyadic-blobs 2000 6 41))
   (define X (on-matrix rows 'float32))
-  (define w
-    (on-vector (for/list ([i (in-range 2000)])
-                 (if (even? i) 1.0 2.0))
-               'float32))
+  (define w (on-vector (alternating-weights 2000) 'float32))
   (define-values (small-rows small-labels) (dyadic-blobs 40 3 17))
   (define small (on-matrix small-rows 'float32))
   (define one-weight (on-vector (cons -1.0 (make-list 39 1.0)) 'float32))

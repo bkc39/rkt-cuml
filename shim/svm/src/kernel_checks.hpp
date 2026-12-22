@@ -7,6 +7,7 @@
 #include <format>
 #include <limits>
 #include <type_traits>
+#include <utility>
 
 #include "cumlrkt/limits.hpp"
 #include "cumlrkt/support.hpp"
@@ -40,6 +41,34 @@ void require_narrowed(const char* key, double v, bool positive) {
                                   positive ? "positive value" : "value",
                                   float_name<T>, printed(v)));
   }
+}
+
+// SmoSolver::SvrInit sets f to ±epsilon - y in T before any kernel sum
+// joins it.
+struct target_reach {
+  double largest_abs_y;
+  double epsilon;
+};
+
+template <typename T, typename RowOf>
+void require_targets(target_reach reach, RowOf&& row_of) {
+  const double most = most_kernel_value<T> - reach.epsilon;
+  if (!(reach.largest_abs_y <= most)) {
+    throw logic_error(
+        std::format("y: element {}: |y| + epsilon can overflow {}; rescale y",
+                    std::forward<RowOf>(row_of)(most), float_name<T>));
+  }
+}
+
+// The first SMO iteration's gap, max fl(-e - y) - min fl(e - y) in T over the
+// rows of positive penalty: below tol, svrFit returns no support vectors.
+template <typename T>
+double svr_initial_gap(std::pair<double, double> extremes, double epsilon) {
+  const auto [y_min, y_max] = extremes;
+  const T e = static_cast<T>(epsilon);
+  const T high = -e - static_cast<T>(y_min);
+  const T low = e - static_cast<T>(y_max);
+  return static_cast<double>(static_cast<T>(high - low));
 }
 
 struct kernel_shape {
@@ -83,16 +112,54 @@ void require_kernel(const kernel_shape& k, double magnitude, double weight) {
   }
 }
 
+// The largest |Σ dual·K| a predict sums: rbf and sigmoid values lie in
+// [-1, 1], so theirs is the weight.
 template <typename T>
+double decision_bound(const kernel_shape& k, double magnitude, double weight) {
+  return k.kernel == CUML_SVM_KERNEL_LINEAR || k.kernel == CUML_SVM_KERNEL_POLY
+             ? kernel_bound<T>(k, magnitude, weight)
+             : weight;
+}
+
+template <typename T>
+void require_intercept(double b, double bound) {
+  if (!(std::fabs(b) + bound <= most_kernel_value<T>)) {
+    throw logic_error(std::format(
+        "intercept: expected a finite value with |b| + {} at most {}, got {}",
+        printed(bound), printed(most_kernel_value<T>), printed(b)));
+  }
+}
+
+// The linear bound with |<x, x'>| replaced by the largest |K_ij| a kernel
+// matrix or its rows hold: magnitude·weight at most most_kernel_value<T>.
+template <typename T>
+void require_gram(const char* what, double magnitude, double weight,
+                  const char* advice) {
+  const double bound = magnitude * weight;
+  if (!(bound <= most_kernel_value<T>)) {
+    throw logic_error(std::format("X: the {} can overflow {} (bound {}); {}",
+                                  what, float_name<T>, printed(bound), advice));
+  }
+}
+
+template <typename T, typename Names>
 void require_row_norms(const char* name, double largest, const T* x, int64_t n,
-                       int64_t d, rmm::cuda_stream_view stream) {
+                       int64_t d, rmm::cuda_stream_view stream,
+                       const Names& names) {
   const double most = most_row_norm<T>;
   if (!(largest <= most)) {
     const auto [row, squared] = first_large_row(x, n, d, most, stream);
     throw logic_error(std::format(
         "{}: row {}: expected a squared norm of at most {}, got {}; rescale X",
-        name, row, printed(most), printed(squared)));
+        name, names(row), printed(most), printed(squared)));
   }
+}
+
+template <typename T>
+void require_row_norms(const char* name, double largest, const T* x, int64_t n,
+                       int64_t d, rmm::cuda_stream_view stream) {
+  require_row_norms(name, largest, x, n, d, stream,
+                    [](int64_t row) { return row; });
 }
 
 inline constexpr int64_t cache_associativity = 32;
