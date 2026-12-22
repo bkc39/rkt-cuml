@@ -78,6 +78,8 @@
    "nearest-neighbors-kneighbors-graph: mode: expected 'connectivity or 'distance, got 'weights"
    (lambda () (nearest-neighbors-kneighbors-graph nn (Q) #:mode 'weights))))
 
+(define radius-1.5 '((1.0 1.0 1.0 0.0 0.0 0.0) (0.0 0.0 0.0 1.0 1.0 1.0)))
+
 (test-gpu "the manual: the estimator"
   (define-values (D* I*) (kneighbors (fit (nearest-neighbors #:n-neighbors 2) (X)) (Q)))
   (check-equal? (device-matrix->list* D*) '((0.5 1.1180340051651) (0.5 1.1180340051651)))
@@ -90,8 +92,6 @@
   (check-equal?
    (device-csr-matrix->list* (radius-neighbors-graph (fit (nearest-neighbors #:radius 1.5) (X)) (Q)))
    radius-1.5))
-
-(define radius-1.5 '((1.0 1.0 1.0 0.0 0.0 0.0) (0.0 0.0 0.0 1.0 1.0 1.0)))
 
 (test-gpu "the manual: the radius graph in both modes, self, and its refusals"
   (define nn (nearest-neighbors-fit (X) #:n-neighbors 2))

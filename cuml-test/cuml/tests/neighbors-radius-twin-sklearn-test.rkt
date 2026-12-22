@@ -1,6 +1,7 @@
 #lang racket/base
 
 (require (only-in racket/list split-at)
+         (only-in racket/match match-define)
          (only-in "private/neighbors-data.rkt" kind-rows seeded)
          (only-in "private/neighbors-twin-data.rkt" check-sklearn-radius-twins radius-twin)
          (only-in "private/python-env.rkt" test-twin))
@@ -12,10 +13,11 @@
    (for*/list ([d (in-list '(1 2 3))]
                [config (in-list configs)]
                [query? (in-list '(#t #f))])
+     (match-define (list kind radius) config)
      (define-values (X Q)
-       (seeded (+ 70 d) (lambda () (split-at (kind-rows (car config) 440 d) 400))))
+       (seeded (+ 70 d) (lambda () (split-at (kind-rows kind 440 d) 400))))
      (radius-twin (format "~a d ~a ~a" config d (if query? "query" "self"))
                   X
                   (and query? Q)
-                  (cadr config)
+                  radius
                   'brute))))

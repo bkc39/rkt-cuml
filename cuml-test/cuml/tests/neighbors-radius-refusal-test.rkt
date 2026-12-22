@@ -30,7 +30,8 @@
 
 (define haversine-rows
   (for/list ([row (in-list rows)])
-    (list (* 0.1 (car row)) (* 0.1 (cadr row)))))
+    (match-define (list a b _) row)
+    (list (* 0.1 a) (* 0.1 b))))
 
 (define who (search-prefix nearest-neighbors-radius-neighbors-graph))
 

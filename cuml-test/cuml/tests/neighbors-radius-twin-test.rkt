@@ -2,6 +2,7 @@
 
 (require (only-in cuml/neighbors nearest-neighbors-fit nearest-neighbors-radius-neighbors-graph)
          (only-in racket/list split-at take)
+         (only-in racket/match match-define)
          (only-in rackunit check-equal? check-true)
          (only-in raft list*->device-matrix)
          (only-in "private/cuml-error.rkt" check-cuml-error prefixed)
@@ -24,13 +25,13 @@
               [config (in-list configs)]
               [algorithm (in-list '(rbc brute))]
               [query? (in-list '(#t #f))])
-    (define kind (car config))
+    (match-define (list kind radius) config)
     (define-values (X Q)
       (seeded (+ 60 d) (lambda () (split-at (kind-rows kind 1100 d) 1000))))
-    (radius-twin (format "~a d ~a r ~a ~a ~a" kind d (cadr config) algorithm (if query? "query" "self"))
+    (radius-twin (format "~a d ~a r ~a ~a ~a" kind d radius algorithm (if query? "query" "self"))
                  X
                  (and query? Q)
-                 (cadr config)
+                 radius
                  algorithm)))
 
 (test-twin "Python cuML's radius graph rows are ours, on well-scaled data"
