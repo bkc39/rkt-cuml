@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <rmm/device_uvector.hpp>
+#include <set>
 #include <vector>
 
 #include "../src/approximate.hpp"
@@ -27,17 +28,28 @@ std::vector<float> grid_rows(int64_t n, int64_t d, uint32_t seed) {
   return x;
 }
 
-std::vector<float> duplicated_rows(int64_t n, int64_t d, uint32_t seed) {
-  constexpr int64_t copies = 4;
-  const std::vector<float> distinct = lcg_rows(n / copies, d, seed);
+std::vector<float> cycled_rows(int64_t n, int64_t d, int64_t values,
+                               uint32_t seed) {
+  const std::vector<float> pool = lcg_rows(values, d, seed);
   std::vector<float> x;
-  for (int64_t i = 0; i < n / copies; ++i) {
-    for (int64_t c = 0; c < copies; ++c) {
-      x.insert(x.end(), distinct.begin() + (i * d),
-               distinct.begin() + ((i + 1) * d));
-    }
+  for (int64_t i = 0; i < n; ++i) {
+    const int64_t r = i % values;
+    x.insert(x.end(), pool.begin() + (r * d), pool.begin() + ((r + 1) * d));
   }
   return x;
+}
+
+std::vector<float> distinct_rows(const std::vector<float>& x, int64_t d) {
+  std::set<std::vector<float>> seen;
+  std::vector<float> kept;
+  for (std::size_t i = 0; i < x.size(); i += d) {
+    std::vector<float> row(x.begin() + static_cast<int64_t>(i),
+                           x.begin() + static_cast<int64_t>(i) + d);
+    if (seen.insert(row).second) {
+      kept.insert(kept.end(), row.begin(), row.end());
+    }
+  }
+  return kept;
 }
 
 std::vector<float> offset_clustered_rows(int64_t n, int64_t d, float offset,
@@ -54,17 +66,7 @@ std::vector<float> offset_clustered_rows(int64_t n, int64_t d, float offset,
                        (jitter * noise[(i * (d + 1)) + j + 1]);
     }
   }
-  return x;
-}
-
-bool distinct(const std::vector<float>& x, int64_t d) {
-  std::vector<std::vector<float>> rows;
-  for (std::size_t i = 0; i < x.size(); i += d) {
-    rows.emplace_back(x.begin() + static_cast<int64_t>(i),
-                      x.begin() + static_cast<int64_t>(i) + d);
-  }
-  std::ranges::sort(rows);
-  return std::ranges::adjacent_find(rows) == rows.end();
+  return distinct_rows(x, d);
 }
 
 void built_over(const std::vector<float>& host, int64_t d) {
@@ -128,16 +130,19 @@ TEST(FrontPadded, GridLandmarks) {
 TEST(FrontPadded, DuplicatedLandmarks) {
   CUMLRKT_REQUIRE_GPU();
   for (const int64_t d : {1, 2, 3}) {
-    built_over(duplicated_rows(1000, d, 7U), d);
+    for (const int64_t values : {4, 8}) {
+      built_over(cycled_rows(400, d, values, 7U), d);
+    }
   }
 }
 
 TEST(FrontPadded, OffsetLandmarks) {
   CUMLRKT_REQUIRE_GPU();
   for (const int64_t d : {1, 2, 3}) {
-    const std::vector<float> x = offset_clustered_rows(1000, d, 1000.0F, 5U);
-    ASSERT_TRUE(distinct(x, d));
-    built_over(x, d);
+    for (const uint32_t seed : {1U, 2U, 3U, 4U, 5U}) {
+      built_over(offset_clustered_rows(4000, d, 1000.0F, seed), d);
+      built_over(offset_clustered_rows(4000, d, 100.0F, seed), d);
+    }
   }
 }
 
