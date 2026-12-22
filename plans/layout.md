@@ -3245,8 +3245,355 @@ names; l1-ratio range-checked always; L4's label code moved to
 - K2, the balance bound. In exact arithmetic SMO keeps Σᵢ yᵢαᵢ = 0: each pair update moves αᵢ and αⱼ by amounts whose signed sum is 0. In the dtype each update rounds each of the two new α once, an error of at most u·Cᵢ, so after n-iter updates |Σ dualᵢ| ≤ 2u·n-iter·maxᵢ Cᵢ; a host check that sums the n_s returned duals in the dtype adds γ_{n_s}·Σ|dualᵢ|. K2 is |Σ dualᵢ| ≤ 2u·n-iter·maxᵢ Cᵢ + γ_{n_s}·Σ|dualᵢ|, in both arms and both dtypes. The spec's relative bound (2⁻²² and 2⁻⁵⁰ of Σ|dual|) was measured on unweighted fits and is not a law: the weighted arm broke it in 3 of its 144 cases (2.20× in float32 linear 120×3 seed 3 C 1). On the grid (both arms, both dtypes, 288 fits) the worst |Σ dualᵢ| over the bound is 0.035 (weighted float64 linear 120×3 seed 3 C 1); float32's is 0.027.
 - D2, the cache size. Not bitwise, and not rounding: the cache changes the SMO path (U8). A 1 MiB cache gives another fit than 1024 MiB in 96/96 cases (120×3, 300×4, 1000×8 × 4 seeds × 4 kernels × 2 dtypes), 100 MiB in 32/96; max |Δdecision| 0.020 (linear, poly, rbf), 6.6 (sigmoid), max |Δdual| 0.117, every fit with K3 ≤ 0.9995 tol. 1024 and 4096 MiB agree bitwise in all 96. D2 is: caches of 1024 and 4096 MiB give bit-identical fits; 1 and 100 MiB fits pass K. A cache-size whose `raft::cache::Cache` index overflows int32 is refused (U9).
 - T2, `'scale` against Python cuML's `_gamma`: bitwise in float32 on both blob fixtures and breast cancer, and in float64 on 2000×10 and breast cancer. Float64 300×4 is 1 ulp above Python's (CuPy's `var()` sums in another order), so T1 there runs with our gamma passed to Python as a number (the spec's §7 item 1); with Python's own gamma it was bitwise too.
+- T2 is a law, not a table of departures (V1 fix round). Python's `_gamma` is 1/(d·`X.var().item()`), CuPy's variance reduced in the dtype; ours is a double two-pass variance rounded once to the dtype (*svm-gamma*). Over 200 random dyadic float32 matrices (300/442/2000 × 4/10) the two differed in 96, each by exactly one float32 ulp; regression 2000×10 float32 is one of them. This is a difference, not a bug in either: CuPy's reduction order cannot be matched bitwise. The twin records Python's variance and T2 is that our γ is 1/(d·v) for a v within one ulp of the dtype of it; where the γs differ T1 runs at our γ.
 - Poly degree 40 in float64 (40×3 blobs, γ 1, coef0 1) passes the kernel bound and fits (n-iter 253, n-support (7 4), 0.2 s): U1 is not reached.
 
+## Decisions recorded in leg V1 (#169): epsilon-SVR
+
+Probed on the 3090 Ti against libcuml 26.8.0, Python cuML 26.08.00 and sklearn 1.8.0, base e9a13f1. V1-a..V1-h were ruled as recommended on #169.
+
+### The probes the decisions rest on
+
+**Q1. Ownership.** Probe q1: 4 kernels × 2 dtypes × (200×4, 3000×12).
+- `svrFit` fills the same `SvmModel<T>` as `svcFit`. It sets `n_classes = 0` and `unique_labels = nullptr`, and allocates nothing else.
+- Predict is `svcPredict(..., predict_class = false)`, as in Python's `_predict`.
+- V0's path (copy into raft regions, `svmFreeBuffers`, rebuild with `support_idx`/`unique_labels` null) gives predictions bit-identical to cuML's own struct in **16/16** cases.
+- `svrFitX` is the same `SmoSolver` with `n_train = 2n`. The kernel cache is keyed on n rows, so V0's `require_cache(cache, n)` applies unchanged.
+
+**Q2. The dual.**
+- The solver works on β = (α, α*) with labels yc = (+1ⁿ, −1ⁿ), and:
+  - f_i = ε − y_i + g_i and f_{n+i} = −ε − y_i + g_i, where g_i = Σ_j dual_j·k(x_j, x_i);
+  - I_up / I_low as in C-SVC over the 2n variables;
+  - it stops when max_{I_low} f − min_{I_up} f < tol (`SmoBlockSolve`, first-iteration diff).
+- `CombineCoefs` gives `dual_i = fl(α_i − α*_i)`. Support vectors are the rows with dual ≠ 0, in ascending order (16/16).
+- Python's `dual_coef_` is 1 × n_s with this sign (positive where y lies above the tube). `intercept_` is b, and predict is Σ dual·k + b. Python's `n_support_` is an int, and `n_iter_` is a plain int (not a one-element array as for SVC).
+- **Reconstruction is sound.** From dual alone, take α̂ = dual⁺ and α̂* = dual⁻. For ε ≥ 0, the gap of (α̂, α̂*) is at most the gap of the solver's (α, α*): removing min(α, α*) from both only adds to I_up values ≥ ones already there, and only removes members. So the host KKT law needs only the returned attributes.
+- **Measured** (q2, 288 fits): 4 kernels; sizes {100×3, 500×8, 2000×16, 6000×10}; 3 seeds; C ∈ {0.1, 1, 10}; ε 0.1; noise 0.3. Recomputed in float64 on the host.
+
+| dtype | max gap/tol | max gap/tol at n ≤ 500 | max K4 viol/tol | max \|dual\|/C − 1 | max K2 ratio |
+|---|---|---|---|---|---|
+| float64 | 0.9998 | 0.9997 | 0.744 | 0 | 0.0043 |
+| float32 | **2.765** (linear 6000×10 C 10, 677k iters) | 1.072 | 1.93 (same fit); 0.711 at n ≤ 500 | 7.45e-8 | 0.0156 |
+
+- The ε arm (q2_eps, ε ∈ {0, 0.01, 0.5}, 100×3 and 500×8, 432 fits) stays within the same envelope: f64 gap ≤ 0.9992, f32 ≤ 1.066, K2 ≤ 0.018. No fit had zero support vectors.
+- In float32, the drift between the solver's accumulated f and an exact recomputation grows with n-iter. A drift-derived bound (γ_1025·Kmax·2·n-iter·C) is vacuous, about 10⁴. So float32's bound is a measured envelope pinned to the grid's sizes, as V0 did (V1-g).
+
+**Q3. Targets.**
+- y reaches `svrFit` in T; Python converts it to X's dtype.
+- `svrFit` with NaN or ±inf in y fits silently: n_s 270 and 273, finite predictions (U10). Python refuses ("Input y contains NaN / infinity").
+- |y| + ε past T's range (f32 y 3e38, ε 1e38) overflows f's initialisation: b = +inf, silently (U13).
+- A constant y, or one row, has no support vectors and gives b = y (see Q4).
+- **Scale law, exact.** fit(X, 2ˢy, ε·2ˢ, C·2ˢ, tol·2ˢ, the same numeric γ) = 2ˢ·fit, bit for bit: dual, b, support, n-iter and predictions, in **48/48** cases (4 kernels × 2 dtypes × 3 sizes × s ∈ {−3, 4}, q6).
+  - Scaling only y and ε is not a law: |Δ| is up to 115.
+- **Shift law, not bitwise** (0/48). |pred(y + c) − c − pred(y)| ≤ 0.0021 (linear), 0.0030 (poly), 0.00084 (rbf), 0.067 (sigmoid), for c ∈ {½, 64}.
+
+**Q4. epsilon** (q3, q7).
+- **ε 0:** fine (n_s 300).
+- **ε < 0:** runs silently in `svrFit` and in Python (n_s 270). sklearn refuses it.
+- **ε NaN or ±inf, or f32 1e39 (which narrows to inf):** n_s 0, b NaN, NaN predictions (U11). Python cuML accepts NaN and inf ε.
+- **ε 1e30:** n_s 0 with b = −0 instead of mean y (U11).
+- **f32 1e-50:** narrows to 0 and is bitwise the ε = 0 fit.
+- **The no-support predicate is exact.** Let P be the rows with fl_T(C·wᵢ) > 0, and D = fl_T(max_P fl_T(−ε − yᵢ) − min_P fl_T(ε − yᵢ)) (that is, range_P(y) − 2ε in T). Then n_s = 0 ⟺ D < fl_T(tol). This held in 216/216 fits at ε = (range − tol)/2 ± 0..4 ulps × 2 dtypes × 6 seeds × {linear, rbf}, and with a zero-weight extreme row excluded (q8).
+- **The intercept of a zero-SV fit.** b = −mean of f over 2n = mean(y). This is outside the optimal interval [max y − ε, min y + ε] when y is skewed. At ε = range/2·1.0001: b = −0.0238 (mean y), while the interval is centred on −0.1326 with half-width 6e-5·range. sklearn gives −0.1326 (U12).
+
+**Q5. V0's refusals re-probed on `svrFit`** (q3: 300×4 rbf, a subprocess per case, 240 s timeout).
+
+| case | `svrFit` | V0 check |
+|---|---|---|
+| C 0, −1, NaN | silent n_s 0, b = mean y | applies unchanged (U3) |
+| C +inf | **30.0M iterations, 136 s (f32)**; 5.0M, 59 s (f64) | refused in Racket (finite C) |
+| tol 0 | **no return in 240 s** in either dtype (V0's SVC threw after 14 s / 37 s) | applies unchanged (U1); refused before the fit |
+| cache −1 | throws "Cache size should not be negative" | unchanged |
+| cache 16384 (f32) or 1e6 (f64) MiB | bad_alloc of 2⁶⁴ − 16384 bytes (U9) | `require_cache(cache, n)` unchanged |
+| poly degree 40, γ 1, coef0 1; γ 1e30 | throws "Working set has already been initialized!" (U1) | kernel bound and stall rewrite unchanged |
+| γ −1 | **f64 as well as f32**: b 2.3e7 / 1.4e7, n_s 300 | refused (U4 widens to both dtypes) |
+| max_iter 0 | n_s 0, b mean y | max-iter ≥ 1 already |
+| NaN or inf in X | n_s 2, b −0, NaN predictions (U2) | unchanged |
+| X·1e18 (f32) | constant predictions (U5) | unchanged |
+| all weights 0 | n_s 0, b mean y; Python refuses | refused (V1 message) |
+| 5 weights −1 | silent n_s 269 (sklearn agrees) | refused, V0-i |
+| one weight 1e38, C 10 (f32) | C·w = inf: silent fit, n_s 272 | `first_infinite_penalty` unchanged |
+| 1 row | n_s 0, b = y; Python refuses (fewer than 2 rows) | caught by the Q4 predicate |
+| 2 rows, 1 feature, identical rows | fine | — |
+
+**Q6. Determinism and twins.**
+- 3 repeats at 5000×10 (f32/f64 × linear/rbf) give 1 distinct result each (q4).
+- Cache 1024 and 4096 MiB agree bitwise in 24/24 (3 sizes × 4 kernels × 2 dtypes). 100 MiB at 1000 rows and 1 MiB take other paths (U8): Δpred up to 0.014 (0.25 for sigmoid), every fit with gap ≤ 1.006 tol.
+- **Python cuML** equals raw `svrFit` bitwise in 16/16 (dual, support, b, n_iter, predictions and `_gamma`).
+- **sklearn** (q5, our resolved γ, tol 1e-3), max |Δpred| on the training rows:
+
+| fixture | linear | poly | rbf | sigmoid |
+|---|---|---|---|---|
+| dyadic 300×4 | 6.5e-4 | 2.5e-3 | 7.0e-4 | 4.7e-4 |
+| dyadic 2000×10 | 5.5e-3 | 1.06e-2 | 1.2e-3 | **24.4** |
+| diabetes, X and y standardised | 8.1e-4 | 9.4e-4 | 2.3e-6 | 5.6e-6 |
+
+- Support sets differ only on the tube's edge. Every row in exactly one of the two sets has ||yᵢ − pᵢ| − ε| ≤ **2.36e-3** in both fits (poly 2000×10). sklearn at tol 1e-8 is no closer.
+
+**Q7. Weights** (q6, 24 cases: 4 kernels × 2 dtypes × 120/300/400 rows).
+- C_i = fl_T(C·w_i), copied to both halves (`InitPenalty`).
+- All weights 1 ≡ no weights, bitwise in 24/24.
+- Zero weights against deleted rows: supports equal in 24/24, duals bitwise in 19/24, |Δpred| ≤ 1.07e-3 (linear, poly, rbf) and 1.85e-3 (sigmoid).
+- Integer weights 1–3 against repeated rows: |Δpred| ≤ 3.76e-3 (linear, poly, rbf); sigmoid 37.8 (V0-m).
+- The weighted gap is ≤ 0.998 tol.
+
+### The decisions
+
+| id | question | recommendation | alternative |
+|---|---|---|---|
+| V1-a | One result struct for svc and svr, or two? | **Two:** `svr-result` with its own fields, sharing `apply.rkt`, `svm_fit.hpp` and the apply entry. Predicates stay meaningful (`svc-predict` refuses an svr fit), and V0's names don't change. Cost: the five kernel fields are repeated. | One `svm-result` with `classes #f` for SVR. Fewer structs, but every accessor and refusal must branch on the kind, and it breaks V0's public names. |
+| V1-b | The apply entry's name, now that svr uses it | Rename `cuml_svm_svc_apply(_job)` to `cuml_svm_apply(_job)` (internal; census line updated). V2 and V3 use it too. | Keep `svc_apply` and call it from svr. |
+| V1-c | A fit with no support vectors (span ≤ 2ε + tol: constant y, one row, large ε) | **Refuse before the fit**, with the exact predicate (216/216). This keeps V0-c, every refusal precedes the fit, and it avoids U12's out-of-interval b. | (i) Python's intercept-only model with b = mean(y): bitwise twin, but K4 fails (U12), it needs zero-row regions, and predict has to skip `svcPredict`. (ii) The same with the midpoint b (sklearn's), departing from Python's bits. |
+| V1-d | `n-support`, and other Python attributes | An exact integer (Python's `n_support_`; sklearn's is a 1-array). No `epsilon` field: predict does not need it. `coef_` (linear only), `fit_status_` and `shape_fit_` are omitted, as in V0; `coef` for both svc and svr is a follow-up. | Omit `n-support` (it is the length of `support`), or add `coef`. |
+| V1-e | ε validation | Refuse ε < 0 and non-finite, after narrowing, as sklearn does (V0-i's principle; U11). | Python's permissiveness. |
+| V1-f | The y bound | max\|y\| + ε ≤ `most_kernel_value<T>` (most/4), leaving room for the kernel sum in f. | Refuse only when fl_T(\|y\| + ε) overflows. |
+| V1-g | float32 K3 bound | Keep V0's 2·tol, pinned to the grid's n ≤ 500 (measured 1.072), and record that f32 linear 6000×10 at C 10 reaches 2.77 (f drift over 677k updates; a derived bound is vacuous). | A larger grid with a measured ~3.5·tol bound, at much higher test cost. |
+| V1-h | y's form | A device-vector of X's dtype, as the linear and MBSGD regressors take. | Also a host list of reals. |
+
+### The refusals
+
+`exn:fail:cuml`, "svr-fit: …", in this order.
+Racket, before any native call:
+1. `X: expected a device-matrix of float32 or float64, got ~e` (`float-matrix`).
+2. `y: expected a device-vector, got ~e`, then `y: expected dtype ~a (X's), got ~a` (the MBSGD regressor's messages).
+3. The hyperparameters, in table order, as `svm-settings/who` does for svc:
+   - kernel, degree, gamma, coef0, C, tol;
+   - **`epsilon: expected a nonnegative finite real, got ~e`** (`nonnegative-value/who`), then `epsilon: ~a overflows float32` (`narrowed/who`, not `#:positive`);
+   - cache-size, max-iter, nochange-steps.
+4. `sample-weight: expected a device-vector or #f, got ~e`.
+5. `X: expected at least 1 row, got 0`, then `y: expected ~a elements, got ~a` (`y-rows/who`).
+
+Shim, before `svrFit` allocates:
+
+6. C, tol, coef0 and a numeric gamma as V0, after narrowing to T. Then `epsilon: expected a value finite in T, got v` when fl_T(ε) is not finite or ε < 0.
+7. `require_index("X", n, d)`, `require_some` rows and columns, then y's length (`vector_data`).
+8. `y: element i: expected a finite value, got v` (`require_finite_elements`) (U10).
+9. sample-weight:
+   - `checked_weights` (V0's finite and negative messages);
+   - **`sample-weight: no row has positive weight`** when Σ fl_T(C·wᵢ) = 0 (`penalty_total`);
+   - V0's C·w overflow message.
+10. `require_finite("X")`, then the row-norm bound (V0).
+11. **`y: element i: |y| + epsilon can overflow T; rescale y`** when max|yᵢ| > fl(`most_kernel_value<T>` − ε), the bound its row search uses (U13, V1-f).
+12. `'scale` zero variance and γ narrowing, the kernel bound, and `require_cache(cache, n)` (V0, unchanged).
+13. **No support vectors, decided exactly** (Q4): over the rows of positive penalty, if `svr_initial_gap<T>` < fl_T(tol), refuse with `y: the targets of positive weight span less than 2·epsilon + tol, so the fit has no support vectors; lower #:epsilon or #:tol`. This also refuses one row and a constant y (V1-c).
+
+After the fit (backstops):
+
+14. n_s = 0: V0's message.
+15. The U1 stall: V0's rewrite.
+
+`svr-predict`:
+1. `result: expected an svr-result, got ~e`.
+2. X's dtype must be the fit's (V0-l).
+3. The column count.
+4. The shim's apply checks P1/P2 and the predict bounds (V0, unchanged).
+
+## Decisions recorded in leg V2 (#170): precomputed kernels
+
+Probed on the 3090 Ti against libcuml 26.8.0, Python cuML 26.08.00 and sklearn 1.8.0, base a94cc7a. V2-a..V2-i were ruled as recommended on #170. Upstream supports precomputed kernels natively: kernel code 4 takes the V0/V1 path, with no custom Gram matrix and no linear-kernel trick.
+
+### The probes the decisions rest on
+
+**Q1. Upstream support (source references).**
+- **C++:** `ML::matrix::KernelType` is `{LINEAR, POLYNOMIAL, RBF, TANH, PRECOMPUTED}` (`include/cuml/matrix/kernel_params.hpp`).
+- **Fit:** `svcFitX` and `svrFitX` (`svc_impl.cuh:160-169`, `svr_impl.cuh:58-67`) skip the cuVS kernel when the kernel is PRECOMPUTED. They build `SmoSolver(..., is_precomputed)`.
+  - `KernelCache` reads tiles straight from X, which must be the n×n matrix (`kernelcache.cuh:560-566`, `702-724`).
+  - The square tile is K[ws, ws]. The batch tile is K[i, ws_j], where row i is the f-index.
+  - `Results::CollectSupportVectorMatrix` stores no support vectors (`results.cuh:149-152`). The result has `support_matrix.data = nullptr`, `nnz = -1` and `n_cols = n`.
+- **Predict:** `svcPredictX` (`svc_impl.cuh:237-310`) skips the `n_cols` assert. It gathers K[test, support_idx[j]] from the m×n rows, then runs the same gemv.
+- **Python:** `svm_base.pyx:332` maps `'precomputed'` to PRECOMPUTED, and `:103-107` gives `support_vectors_` shape (0, 0). `svc.py:378`/`svr.py:156` refuse a non-square matrix ("Precomputed kernel matrix must be square, got shape (50, 40)"). Predict checks `n_features_in_` (= n): "X has 40 features, but SVC is expecting 50".
+- **sklearn:** the same contract. `support_vectors_` is (0, 0), and the messages are "Precomputed matrix must be a square matrix…" and "X has 50 features, but SVC is expecting 80".
+
+**Q2. Fit semantics.** Upstream stores no support vectors. Predict needs **all n columns**: it indexes them by `support_idx`, as sklearn does. We match that m×n contract.
+
+**Q3. γ, degree, coef0.**
+- Python ignores them in the fit, but computes `'scale'` on the kernel matrix (`_gamma` = 1/(n·Var K)). A constant matrix raises ZeroDivisionError.
+- Python accepts γ −1, degree −2, degree 2.5 and coef0 NaN with precomputed. sklearn refuses all four (parameter validation is independent of the kernel) and accepts the constant matrix (`_gamma` 0.0).
+
+**Q4. Ownership.** Probe p1: svc and svr × 2 dtypes × (200, 3000) rows of dyadic X·Xᵀ.
+- After the fit: `support_matrix.data` is null, `nnz` −1, `n_cols` n, and `support_idx` is set. svr has `n_classes` 0 and null labels.
+- A struct rebuilt from copies of `dual` and `support_idx`, with data null and the original already freed, predicts **bit-identically to cuML's own in 8/8**. It still does with `n_cols = 0` (8/8): predict never reads `n_cols` for kernel 4.
+- Python cuML equals the raw fit bitwise in 8/8: dual, support, b, n_iter and decisions.
+
+**Q5. Edge cases.** Probe p3: 300×4, a subprocess per case, 240 s timeout.
+
+| case | upstream |
+|---|---|
+| NaN off the diagonal | silent: same n_s and b, non-finite predictions (svc). Python and sklearn refuse ("Input X contains NaN") |
+| NaN on the diagonal; ±inf | silent: another fit, non-finite predictions |
+| one entry asymmetric (+1) | fits silently |
+| strongly asymmetric (K + ½·N(0,1)) | f32 svc and svr: **no return in 240 s**. f64 svc: silent fit (53,726 it). f64 svr: **abort** (status 134, U1's "Working set has already been initialized!"). In-process f32 svc also hit U1 |
+| −X·Xᵀ (negative definite); a random symmetric indefinite matrix | fits (n_s 244 / 180, finite). One stationary point, as sigmoid is (V0-m) |
+| K·1e36 (f32) or K·1e306 (f64) | no return in 240 s |
+| **K·1e30** (passes the overflow bound) | **no return in 240 s, both dtypes**: tol is absolute, and f ~1e31 cannot resolve 1e-3 |
+| constant matrix, zero matrix | fit: svc n_s 284, b 1.0; svr n_s 276 |
+| cache 100 MiB and 4096 MiB | bitwise the 1024 MiB fit |
+| cache 1 MiB | another path (it 467 against 446): U8 holds |
+
+- **Symmetry check cost (p6).** An unfused CuPy `K != K.T` takes 64 ms at n = 10⁴ and 92 ms at n = 3·10⁴; max\|K\| takes 11 ms and 46 ms. A precomputed fit at n = 10⁴ takes 1.6 s, so an O(n²) check is negligible.
+- **GEMM Grams are symmetric.** Every Gram in p2 was bitwise symmetric (40/40), including CuPy GEMM X·Xᵀ of non-dyadic data at 300 and 2000 rows.
+- **Predict index overflow (p5, U14).** With a 64-row training matrix and predict rows m = 4·10⁷ (m·64 > 2³¹ − 1), raw `svcPredict` dies with cudaErrorIllegalAddress. The control at m = 10⁶ is correct. The fit tile (`kernelcache.cuh:723`) uses the same int index (`src_row + src_col·n_rows`), so n ≥ 46341 overflows it too; that is from reading the source, not run.
+
+**Q5, which V0/V1 refusals still apply:**
+
+| V0/V1 refusal | with `'precomputed` |
+|---|---|
+| C, tol, coef0 and numeric γ narrowed to T; degree | applies (V2-b) |
+| `require_index`, rows, columns | applies; n·n ≤ 2³¹−1 also keeps U14 out of the fit |
+| codes, two classes, empty class, weights, C·w overflow | applies |
+| X finite | applies (U16) |
+| row squared norms; `'scale` zero variance and γ narrowing; the kernel bound | **replaced** by the symmetry check and the matrix bound (V2-c, V2-e); γ is not resolved |
+| `require_cache(cache, n)` | applies: `KernelCache` is still built (`kernelcache.cuh:385-398`) |
+| svr: y finite, y bound, ε | applies |
+| **Z, the no-support predicate** | **holds exactly: 108/108** (p4: 2 dtypes × 6 seeds × ±4 ulps at ε = (range − tol)/2). f's initialisation and the first gap never read K |
+| the no-SV backstop; U1 rewrite | applies |
+| predict: cache P1, tile P2 (`require_predict_tile`) | applies: the tile is n_batch × n_s, and thrust's `n_elems` is int |
+| predict: row norms and kernel bound | **replaced** by the kernel-rows bound |
+
+**Q6. Laws (p2: 160 fits; p4; p7).**
+
+Precomputed fit compared with the native kernel at the same γ (2 seeds × {300×4, 2000×10} × svc/svr):
+
+| Gram | f32 bitwise | f64 bitwise | max \|Δpred\| |
+|---|---|---|---|
+| linear, dyadic X, host Gram (exact) | **8/8** | **8/8** | 0 |
+| linear, dyadic X, CuPy GEMM | **8/8** | **8/8** | 0 |
+| linear, N(0,1) X, GEMM | 6/8 | 6/8 | 1.1e-3 / 5.7e-14 |
+| poly (γ ¼, degree 2, coef0 1), host | 3/8 | 0/8 | 0.010 / 0.011 |
+| rbf (γ ⅛), host | 8/8 (dyadic) | 0/8 | 6e-4 / 1.1e-3 |
+| sigmoid | 0/8 | 0/8 | 1.1 / 2.7 (not PSD, V0-m) |
+
+- The supports differ in 4/8 poly cases, so for poly and rbf **duals are not comparable; decisions are**.
+- **KKT on precomputed Grams (p7).** 288 fits: 4 Gram kinds × {120×3, 300×4} × 3 seeds × C ∈ {0.1, 1, 10} × svc/svr(ε 0.1) × 2 dtypes, checked against the matrix as given.
+
+  | dtype | max gap/tol | max violation/tol |
+  |---|---|---|
+  | f32 | 1.011 | 0.684 |
+  | f64 | 0.9993 | 0.738 |
+
+  This is V0/V1's envelope.
+- **sklearn `kernel='precomputed'`** on the same matrix in f64 (p4), max \|Δpred\| on the training rows:
+
+  | fixture | svc linear | svc rbf | svr linear | svr rbf |
+  |---|---|---|---|---|
+  | 300×4 | 3.6e-3 | 1.6e-3 | 5.7e-4 | 8.3e-4 |
+  | 2000×10 | 8.0e-3 | 9.3e-4 | 2.4e-3 | 9.1e-4 |
+
+  Support sets differ by ≤ 4 rows, and svc labels agree 16/16.
+
+### The refusals
+
+`exn:fail:cuml`, prefixed `svc-fit: ` or `svr-fit: `, in this order.
+
+Racket, before any native call (V0/V1's steps, with one insertion):
+1–4. Unchanged. `'precomputed` passes step 3; degree, γ and coef0 are still checked there (V2-b).
+5. `X: expected at least 1 row, got 0`, then, for `'precomputed` only, **`X: expected a square kernel matrix, got ~ax~a`**, then `y-rows/who`.
+6. svc: two classes.
+
+Shim, before `svcFit`/`svrFit` allocates (`require_gram_bounds` for kernel 4):
+
+7. Narrowing (V0, unchanged); `require_index("X", n, d)`; rows and columns; **the same square message** (memory backstop: upstream reads n columns).
+8. svc codes and empty class, or svr ε and y finite; then the weight steps (V0/V1, unchanged).
+9. `require_finite("X")` (V0's message, U16).
+10. **`X: element (i, j) is a but element (j, i) is b; a kernel matrix must be symmetric`**: the first i < j in row-major order (`first_asymmetric`; values compared with `!=`, so −0 equals 0) (V2-c, U17).
+11. svr: V1's y bound (unchanged).
+12. **`X: the kernel matrix can overflow T (bound B); rescale X or lower #:C`**, when B = max\|Kᵢⱼ\| · W > `most_kernel_value<T>`. W is V0's weight term: n·fl_T(C), or `penalty_total`. No γ is resolved, so a constant matrix is accepted (V2-e).
+13. `require_cache(cache, n)` (unchanged).
+14. svr: the exact no-support predicate Z (unchanged).
+15. After the fit, the backstops: no support vectors; the U1 rewrite (unchanged).
+
+Predict (`svc-predict`, `svc-decision-function`, `svr-predict`):
+1. The result type.
+2. X's dtype is the fit's (read from `dual-coef`).
+3. `X: expected ~a columns, got ~a` against `n-features-in`: V0's message, now for every kernel.
+
+Shim, kernel 4:
+- **Views:**
+  - `support-vectors: expected none for kernel 4`, when it is given;
+  - for kernels 0-3, `support: expected none for kernel 0..3`;
+  - `support` is int32 of `dual-coef`'s length n_s ≥ 1.
+- P1 (cache), then `require_index("X", m, n)` (U14), then P2 (tile).
+- `require_finite("X")`.
+- **`support: element k: expected an index below n, got v`** (`first_outside`; U15).
+- **`X: the kernel rows can overflow T (bound B); rescale X`**, when max\|K_test\|·Σ\|dualⱼ\| > `most_kernel_value<T>`.
+
+### The decisions
+
+| id | question | recommendation | alternative |
+|---|---|---|---|
+| V2-a | Predict needs n, which no field holds when `support-vectors` is #f | Add a last field **`n-features-in`** to `svc-result` and `svr-result` (Python's and sklearn's `n_features_in_`). It is set for every kernel, and `checked-columns/who` reads it, with the same message. This breaks V0's struct arity; V0 is on master, and the repo has no release tags | `shape-fit` (n, d) as Python's `shape_fit_`; or a field set only for `'precomputed` |
+| V2-b | degree, γ, coef0 with `'precomputed` | Validate as given (V0-i; sklearn does), never resolve or use. `gamma` is `#f`; degree and coef0 are stored as given. A constant matrix is accepted | Python's: compute `'scale` on the matrix and record it. It refuses a constant matrix (ZeroDivisionError) and records a meaningless γ |
+| V2-c | A non-symmetric matrix | **Refuse it exactly** (step 10, O(n²), about 0.1 s at n = 3·10⁴ against a 1.6 s fit at 10⁴). Upstream stalls or aborts on a strong asymmetry (U17); GEMM Grams were bitwise symmetric in 40/40 | Document it as Python and sklearn do (and then keep the column copy), or refuse beyond a tolerance |
+| V2-d | Column-major copy of the n×n matrix | **None**: by V2-c, the row-major matrix is its own column-major reading, which saves n²·sizeof(T) (8.6 GB at n = 46340 f32). H3 pins that upstream does not write it | Copy as for X (twice the memory), which keeps the fit independent of V2-c |
+| V2-e | The overflow bound | Fit: max\|Kᵢⱼ\|·ΣCᵢ ≤ `most_kernel_value<T>`. Predict: max\|K_test\|·Σ\|dual\| ≤ the same. This is the linear bound, with \|⟨x, x′⟩\| replaced by max\|K\| | Finite only (K·1e36 then spins) |
+| V2-f | Deposit layout for kernel 4 | Three regions (support, dual, intercept), and `support-vectors` `#f` in Racket | A zero-row n_s×0 region as Python's (0, 0); V0-c avoided zero-extent regions |
+| V2-g | The predict entry | One `cuml_svm_apply` with a `support` view (V1-b's single entry); kernel 4 refuses support-vectors, kernels 0-3 refuse support | A separate `cuml_svm_apply_precomputed(_job)` |
+| V2-h | A matrix whose scale defeats the absolute tol (K·1e30 spins) | Document it, and file a follow-up for a convergence predicate (u_T·max\|K\|·ΣC vs tol), which would also cover V0's X scale | Refuse now with a heuristic bound (not exact, so not a law) |
+| V2-i | #170's law, "the same duals and intercept within tol" | Strengthen it to **bitwise** on matrices exact in the dtype (G1/G2, 16/16), and state the poly and rbf comparison on decisions (N), since their supports differ (4/8) | Duals within tol: false for poly and rbf, vacuous for exact linear |
+
+Non-PSD matrices are documented only (as V0-m for sigmoid); checking for them needs an eigendecomposition.
+
+## Decisions recorded in leg V3 (#171): multiclass svc and class weights
+
+Probed on the 3090 Ti against Python cuML 26.08 and sklearn 1.8.0, base bd595a7. k ≥ 3 is p binary fits through V0's entry, which gains row selection and class weights; the loop, the order, the vote and the result layout are Racket's.
+
+### The probes the decisions rest on
+
+- **What Python does.** `_fit_multiclass` wraps sklearn's `OneVsOneClassifier` or `OneVsRestClassifier` (on host arrays) around clones of the binary `SVC`, which see the labels 0/1. The outer `SVC` exposes `support_` (concatenated; OvO re-aligned to rows of X, int64; OvR int32), `intercept_`, `n_iter_`, `classes_`, `class_weight_` (float64, length k), `n_classes_` and `fit_status_`; `n_support_`, `dual_coef_`, `support_vectors_` and `_gamma` raise AttributeError.
+- **The decision.** `'ovo'` is n×k float64, exactly `_ovr_decision_function(raw >= 0, raw, k)`; `'ovr'` is n×k in X's dtype, the raw per-class decisions. Python never returns the n×p pairwise values, the opposite naming to sklearn's `decision_function_shape`.
+- **γ `'scale`.** Per binary fit, on that fit's rows (OvO pairs on 300×4: 0.05292, 0.04830, 0.04118; every OvR estimator 0.04670).
+- **Ties.** Predict takes the first maximum for both shapes. A pair votes for its second class where its decision is ≥ 0, −0.0 included.
+- **Composition.** Python multiclass is bitwise the composition of raw binary fits on the class subsets: 64/64 on decision, predict and support (k = 3 300×4 and k = 10 2000×10, both dtypes, four kernels, `'scale` and `'auto`, both shapes); intercepts and n_iter too (k = 3).
+- **`'precomputed`.** OvO raises "Precomputed kernel matrix must be square" (U19); OvR is bitwise. Slicing G[rows, rows] gives exactly linear OvO's bits on dyadic rows.
+- **Class weights and sample weights.** A dict reaches each binary estimator, which re-applies it to its 0/1 labels (U20); `'balanced` is recomputed per binary fit (U21); `sample_weight` is ignored for k ≥ 3 (U22).
+- **Against sklearn.** Ours (per-fit γ, global class weights) agrees with sklearn `SVC` (break_ties False) on held-out labels 0.9675–1.0 at k = 3 and 0.9825–0.995 at k = 10; with one global γ passed, ≥ 0.995.
+- **Memory.** 20000×32 float32, k = 10: one pair fit 1041 MiB, Python OvO 1044 MiB, OvR 1108 MiB, a binary fit on all rows 1105 MiB. The fits run one after another, so the peak is about one binary fit's.
+- **The fold.** w′ᵢ = fl_T(double(wᵢ)·c_{yᵢ}) matches Python 36/36 bitwise on binary fits; folding in T with fl_T(c) fails 6/18 float32 weighted cases.
+- **Exact laws.** Weights × 2ʲ with C × 2⁻ʲ: 48/48 bitwise; a weight vector of ones is bitwise no weights: 24/24.
+
+### The decisions
+
+| id | question | ruling |
+|---|---|---|
+| V3-a | where a binary fit's rows are selected | the binary entry gains n-classes, negative, positive and class-weight, gathers rows on the device into V0's column copy (G[rows, rows] for kernel 4) and maps support back to rows of X; the loop, order, vote and layout stay in Racket |
+| V3-b | class weights across binary fits | global, as sklearn's `SVC`: a row's multiplier is its class's for the whole fit, `'balanced` counts all n rows |
+| V3-c | `'scale` γ at k ≥ 3 | per binary fit, as Python |
+| V3-d | `#:sample-weight` at k ≥ 3 | honoured; each binary fit takes its rows' weights |
+| V3-e | hash keys naming no class | sklearn's rule, shared with logistic regression: refused only alongside a missing class |
+| V3-f | the result for k ≥ 3 | a new `svc-multiclass-result` holding binary `svc-result`s; `svc-result` keeps V0's arity |
+| V3-g | the estimators' classes | `'(0 1)`, Python's `classes_`, for both shapes |
+| V3-h | decision shape and dtype at k ≥ 3 | Python cuML's: n×k, float64 for ovo, X's dtype for ovr |
+| V3-i | where the vote runs | the host, in Racket flonums in numpy's order |
+| V3-j | two existing messages | "y: expected at least two classes, got one (~e)" and "result: expected an svc-result or svc-multiclass-result, got ~e"; every other binary message is V0's |
+| V3-k | `decision-function-shape` at k = 2 | validated at every k |
+| V3-l | Python's concatenated attributes, sklearn's libsvm layout | neither stored |
+| V3-m | a `class-weight` field on binary `svc-result` | no; the binary arity stays V0's |
+
+### The refusals
+
+`exn:fail:cuml`, prefixed `svc-fit: `, in this order.
+
+1–5. V0's steps 1–5.
+5a. `decision-function-shape: expected 'ovo or 'ovr, got ~e`, at every k.
+5b. `class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got ~e`; a value is refused unless its flonum is finite and positive.
+6. `y: expected at least two classes, got one (~e)`.
+6a. The hash against the classes through `class-weights/who`, with logistic regression's messages; then `class-weight: class ~e: ~a rounds to 0 in float32` for a value whose float32 is 0 (V0's message for `#:C`), and `class-weight: class ~e: C*~a rounds to 0 in ~a; raise #:C or the weight` for a hash or `'balanced` multiplier c with fl_T(fl_T(C)·fl_T(c)) = 0, the device's C·w with no sample weight, so the shim's empty-class code (named `sample-weight`) cannot come from class weights alone.
+7+. The estimators in order, each V0's steps 7–15 on its rows, plus `class-weight: row i: the weight times its class weight overflows T; rescale the class weights`; an empty class is V0's message naming the lowest empty class (`'ovr` checks the class before the rest); a penalty overflow takes the prefix `class-weight:` when only class weights were given. A refusal raised by a sub-fit names rows of X and ends `; fitting class A against class B` or `; fitting class A against the rest`.
+
+The shim refuses a bad problem before any allocation: `n-classes: expected at least 2`, `positive: expected a class code below n-classes`, `negative: expected -1 or a class code other than positive`, and a class-weight view whose length is not n-classes or whose value is not finite and positive.
+
+Predict and the decision function: `result: expected an svc-result or svc-multiclass-result, got ~e`, then V0's column, dtype and intercept checks on every estimator before any decision. A zero-row X gives a 0×k decision and no labels.
+
+The `svc-multiclass-result` constructor refuses, prefixed `svc-multiclass-result: `, a label kind, shape or class list (k ≥ 3) outside its contract, `classes: expected a list of labels of the result's label kind, got ~e` (as `svc-result`'s guard, prefixed `svc-result: `; `classes-of-kind?`), an estimator count other than the shape's, `estimators: expected svc-results, got ~e`, `class-weight: expected k flonums, got ~e` and `n-features-in: expected an exact positive integer, got ~e`. `svc-result` lives in `svc-result.rkt` so the guard can read it.
+
+### Measured on the branch
+
+- **M8.** 72/72 trials bitwise against Python cuML on decision, predict, concatenated support, intercept and n-iter: per dtype, k = 3 (300×4) and k = 10 (2000×10) × four kernels × `'scale`/`'auto` × ovo/ovr, plus the k = 3 linear and rbf kernel matrices × both shapes. `'scale` γ per estimator is within two roundings of Python's variance, not one: in k = 10 ovo, two float32 pairs and one float64 pair sit 2 ulps from 1/(d·v) at CuPy's `X.var()` of about 4000 elements, in every kernel, since γ does not depend on it (our variance is double two-pass, rounded once). Where the γs differ the fits are compared against Python fitting with our γ.
+  - **Spec dispute, for the owner.** T2 says one rounding; k = 10 2000×10 ovo needs two, in both dtypes. γ does not depend on the kernel, so it is every kernel of that fixture and shape. Measured (fix round 1): float32, 2 of 45 pairs at −2 ulps of v (our γ 0.012685126209974735 against 1/(d·v) = 0.012685124675394432), the rest at 0 or ±1; float64, 4 of 45 pairs at ±2 ulps (fix round 2, every pair measured: round 1's count stopped at the first failing check). The orchestrator kept ±2 ulps for these (`variance-ulps-departures` in `private/svm-multiclass-twin.rkt` names each pair: float32 pairs 9 and 27, float64 pairs 3, 5, 12 and 28, in `binary-problems` order); every other pair and trial is held to ±1 ulp. The alternative, an exact oracle mirroring CuPy's pairwise variance, was not built.
+- **M9.** Held-out label agreement with sklearn `SVC` is 1.0 on every row (k = 3 and 10; linear, poly, rbf; `'scale` and sklearn's γ passed); the thresholds stay 0.95 and 0.99. Worst \|Δ decision\| where the votes agree: linear 6.34e-3, poly 3.66e-3, rbf 1.00e-3, all at k = 10; the bounds are 1.3e-2, 7.4e-3 and 1.6e-3.
+- **M15.** With `'balanced` and with {0: 0.5, 2: 3.0}, agreement is 1.0 on every row (threshold 0.98); the worst \|Δ decision\| is within the M9 bounds (linear 6.34e-3, poly 3.36e-3, rbf 8.9e-4).
+- **M17.** Device memory returns to baseline after ovo, ovr, `'balanced` and `'precomputed` rounds (fit, decision, predict) and after three refusals, one of them at the second pair, after the first estimator's deposit.
+- **The host vote (V3-i)** at m = 10⁵, k = 10 (45 pairs): `ovo-scores` 88 ms, `first-maxima` 12 ms, `list*->device-matrix` of the m×k result 304 ms.
 
 ## Decisions recorded in leg N0 (#118): exact nearest neighbours
 

@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -257,6 +258,24 @@ problem<T> blobs(int n, int d, unsigned seed) {
 }
 
 template <typename T>
+problem<T> regression(int n, int d, unsigned seed) {
+  std::mt19937 gen(seed);
+  std::normal_distribution<double> normal;
+  problem<T> p{std::vector<T>(static_cast<std::size_t>(n) * d),
+               std::vector<T>(static_cast<std::size_t>(n)), n, d};
+  for (int i = 0; i < n; ++i) {
+    double first = 0.0;
+    for (int j = 0; j < d; ++j) {
+      const double v = normal(gen);
+      first = j == 0 ? v : first;
+      p.columns[(static_cast<std::size_t>(j) * n) + i] = static_cast<T>(v);
+    }
+    p.labels[i] = static_cast<T>(std::sin(2 * first) + (0.3 * normal(gen)));
+  }
+  return p;
+}
+
+template <typename T>
 rmm::device_uvector<T> on_device(const std::vector<T>& host,
                                  const raft::handle_t& h) {
   rmm::device_uvector<T> d(host.size(), stream_of(h));
@@ -296,6 +315,12 @@ inline ML::SVM::SvmParameter defaults() {
   p.verbosity = rapids_logger::level_enum::off;
   p.epsilon = 0.1;
   p.svmType = ML::SVM::C_SVC;
+  return p;
+}
+
+inline ML::SVM::SvmParameter svr_defaults() {
+  ML::SVM::SvmParameter p = defaults();
+  p.svmType = ML::SVM::EPSILON_SVR;
   return p;
 }
 

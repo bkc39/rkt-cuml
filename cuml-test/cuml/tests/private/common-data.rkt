@@ -5,6 +5,7 @@
          (only-in raft device-vector->list device-vector? list->device-vector))
 
 (provide columns-of
+         with-element
          block-starts
          flonum-exact
          float32-rows
@@ -34,6 +35,11 @@
 
 (define (columns-of rows)
   (apply map list rows))
+
+(define (with-element xs i value)
+  (for/list ([x (in-list xs)]
+             [k (in-naturals)])
+    (if (= k i) value x)))
 
 (define (block-starts weights)
   (for/fold ([at 0]

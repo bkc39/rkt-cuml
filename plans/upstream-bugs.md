@@ -1,7 +1,7 @@
 # Upstream bugs
 
 Found by the cluster arc (#5), the metrics leg (A2, #34), the PCA leg (A4, #47), the truncated SVD leg
-(A5, #48), the UMAP leg (B1, #50) and the linear-model legs (L1–L5) against libcuml 26.08.00, cuVS 26.08.01 and raft
+(A5, #48), the UMAP leg (B1, #50), the linear-model legs (L1–L5) and the SVM legs (V0–V2) against libcuml 26.08.00, cuVS 26.08.01 and raft
 26.08. None is filed upstream (owner, 2026-10-20: log locally). Each is refused,
 worked around or documented by the shim, and a test pins it; the leg's PR
 packet (§4) has the detail.
@@ -207,12 +207,26 @@ packet (§4) has the detail.
 | V0 #168 | `SmoSolver::Solve`: an outer iteration in which no α changes never resets `KernelCache`'s state, so the next `InitWorkingSet` asserts "Working set has already been initialized!"; reached by tol ≤ 0 (14 s f32, 37 s f64 at 300×4) and by non-finite kernels (poly degree 40, rbf γ 1e30). Python raises RuntimeError | `SmoSolver::Solve` | tol and the kernel bound refused before the fit; the assert rewritten as "raise #:tol" (U1) |
 | V0 #168 | NaN or inf in X: `svcFit` returns silently (n_s 2, b −0, non-finite decisions); the NaN-diff THROW does not fire | `svcFit` | refused (U2) |
 | V0 #168 | C ≤ 0 or NaN, all-zero weights, or a class whose rows all have zero weight give a silent model with no support vectors and b = mean(±y); negative weights run silently. Python accepts C ≤ 0, negative weights and a zero-weight class | `svcFit`, `SVC` | refused (U3) |
-| V0 #168 | gamma < 0 in f32: b 2.06e15, non-finite decisions, no error | `svcFit` | refused (U4) |
+| V0 #168 | gamma < 0 in f32: b 2.06e15, non-finite decisions, no error; `svrFit` in float64 too (V1 #169: b 2.3e7 f64, 1.4e7 f32, n_s 300) | `svcFit`, `svrFit` | refused (U4) |
 | V0 #168 | f32 rbf with ‖x‖² ≈ 2¹²⁵: a silent degenerate fit (K ≡ 1-like, n_s 282, b 1.0) | `svcFit` | rows above `most_row_norm` refused (U5) |
 | V0 #168 | a NaN decision predicts `labels[1]` in C++ (`val + b < 0`) and `classes_[0]` in Python (`res >= 0`) | `svcPredict`, `SVC.predict` | X refused when non-finite; the threshold is `>= 0` in the shim (U6) |
 | V0 #168 | Python 26.08 accepts degree 2.5 (`KernelParams.degree` is an int) | `SVC` | refused (U7) |
 | V0 #168 | the cache size changes the SMO path: on dyadic blobs (120×3, 300×4, 1000×8, 4 seeds, 4 kernels, 2 dtypes) a 1 MiB cache gave another fit than 1024 MiB in 96/96 cases, and 100 MiB in 32/96 (every 1000×8 case; 1024 and 4096 agree in all); n-iter differs (438 against 651, float32 linear 300×4), max \|Δdecision\| 0.020 for linear, poly and rbf, 6.6 for sigmoid; each fit still passes K (gap ≤ 0.9995 tol), so it is another tol-solution, not rounding (U8) | `svcFit` (`KernelCache`) | documented; D2 is bitwise for caches that hold the kernel, K for small ones |
 | V0 #168 | `raft::cache::Cache` sizes its store as int(MiB·2²⁰/(sizeof(T)·n))·n in int: 16384 MiB (float32, 300 rows) and 1e6 MiB (float64, 300 rows) wrap to bad_alloc of 2⁶⁴ − 16384 and 2⁶⁴ − 16575915008 bytes; a wrap to a small positive size would give a store too small for its writes. The cache is allocated in full: the default 1024 MiB takes 1 GiB of device memory per fit (U9) | `svcFit` (`raft/util/cache.cuh`) | a cache-size whose index overflows int32 is refused (`require_cache`) |
+| V1 #169 | NaN or ±inf in y: `svrFit` fits silently (n_s 270 and 273, finite predictions); Python refuses ("Input y contains NaN / infinity") | `svrFit` | refused (U10) |
+| V1 #169 | ε NaN, ±inf, or one that narrows to inf (float32 1e39): n_s 0, b NaN, NaN predictions; ε 1e30 gives b −0, not mean y; ε < 0 fits silently (n_s 270). Python accepts all four; sklearn refuses them | `svrFit`, `SVR` | refused (U11) |
+| V1 #169 | a fit with no support vectors has b = mean(y) (−mean of f over 2n), outside the optimal [max y − ε, min y + ε] for skewed y: b −0.0238 against sklearn's midpoint −0.1326 (half-width 6e-5·range) | `svrFit` (`Results::CalcB`) | refused before the fit by the exact first-gap predicate (U12) |
+| V1 #169 | \|y\| + ε past T's range overflows f's initialisation: b +inf, silently (float32 y 3e38, ε 1e38) | `SmoSolver::SvrInit` | refused past max\|y\| + ε > `most_kernel_value<T>` (U13) |
+| V1 #169 | tol 0 with `svrFit` gives no return in 240 s in either dtype, without U1's throw (`svcFit` threw at 14 s / 37 s); C = +inf runs 30.0M updates in 136 s (float32) and 5.0M in 59 s (float64) | `svrFit` | refused before the fit |
+| V2 #170 | PRECOMPUTED indexes kernel rows as int `src_row + src_col·n_rows`: predict with m·n > 2³¹−1 dies with cudaErrorIllegalAddress (64-row matrix, m 4·10⁷, float32; m 10⁶ correct). The fit tile has the same index for n ≥ 46341 (`kernelcache.cuh:723`, by reading) | `svcPredict` (`svc_impl.cuh:298`), `KernelCache` | `require_index` on (m, n) at predict and (n, n) at fit (U14) |
+| V2 #170 | PRECOMPUTED predict skips the column assert (`svc_impl.cuh:241-242`), so `support_idx` indexes X's columns unchecked: an out-of-bounds read when X has no more columns than the largest support index. Python checks `n_features_in_` | `svcPredict` | the column check against `n-features-in`, and the shim refuses a support index outside X's columns (`first_outside`) (U15) |
+| V2 #170 | NaN or ±inf in the kernel matrix fits silently, with non-finite predictions; Python and sklearn refuse | `svcFit`, `svrFit` | refused (U16) |
+| V2 #170 | no symmetry check: one asymmetric entry fits silently; a strongly asymmetric matrix (K + ½N(0,1)) gives no return in 240 s (float32 svc and svr), a silent fit (float64 svc) or U1's abort (float64 svr). Python and sklearn accept it | `SmoSolver` | refused, naming the first asymmetric pair (U17) |
+| V2 #170 | Python cuML computes `'scale'` γ on the kernel matrix (ZeroDivisionError on a constant one; sklearn accepts it) and accepts γ −1, degree −2 or 2.5 and coef0 NaN with precomputed (sklearn refuses) | `SVMBase._get_gamma`, `SVC`, `SVR` | validated as sklearn does, never resolved (U18) |
+| V3 #171 | OvO with `'precomputed'` raises "Precomputed kernel matrix must be square, got shape (191, 300)": `SVC` sets no `pairwise` tag, so `OneVsOneClassifier` slices the rows of the kernel matrix and not its columns. OvR fits | `SVC._fit_multiclass` | G[rows, rows] sliced per pair in the shim (U19) |
+| V3 #171 | a `class_weight` dict for k ≥ 3 is re-applied to each binary estimator's 0/1 labels: with integer labels weight[0] goes to each pair's first class and weight[1] to its second, silently (reproduced bitwise for OvO and OvR); other labels raise "The classes, [0, 1], are not in class_weight" | `SVC._fit_multiclass` | global class weights, a row's multiplier its class's for the whole fit (U20) |
+| V3 #171 | `'balanced'` for k ≥ 3 is recomputed per binary fit (OvO n_pair/(2·n_c); OvR n/(2·n_c) and n/(2·n_rest)), while `class_weight_` reports n/(k·n_c) | `SVC._fit_multiclass` | global n/(k·n_c) over all rows (U21) |
+| V3 #171 | `sample_weight` is ignored for k ≥ 3 (the decision is bitwise the unweighted fit), and with it the folded class weights; the only notice is a CUML logger line, not a Python warning | `SVC._fit_multiclass` | honoured: each binary fit takes its rows' weights (U22) |
 | N0 #118 | `kneighbors()`: self is swapped to column 0 only when some row has an exact 0 at column 1, and column 0 is then dropped unconditionally; self is kept in 7 of 2000 rows (cosine) and 4 of 2000 (correlation) on data offset to 1000 with 16 columns (U-N1) | `NearestNeighbors.kneighbors` | dropped by index (N0-g) |
 | N0 #118 | `kneighbors()` with n_neighbors = 0 searches 1 and launches `check_zero_kernel`, which reads `D[row·1 + 1]` past the end; returns (n, 0) (U-N2) | `NearestNeighbors.kneighbors` | k = 0 refused |
 | N0 #118 | `two_pass_precision` indexes the query by training indices, returns squared values for euclidean (0.399 where the exact value is 0.221) and reorders them; with 20 queries on 10 training rows it returns garbage silently (U-N3) | `NearestNeighbors` | not offered (N0-q) |
@@ -239,7 +253,7 @@ packet (§4) has the detail.
 
 ## Tooling
 
-Resyntax at `resyntaxRev` 40f3497 (`nix/racket-tools.nix`), the devshell's and CI's.
+Resyntax at `resyntaxRev` (`nix/racket-tools.nix`), the devshell's and CI's.
 
 | found | behaviour | repro | rkt-cuml |
 |---|---|---|---|
