@@ -70,14 +70,13 @@ above 0, and it computes in float64.
  @item{@racket['ivfflat] and @racket['ivfpq] cluster the rows into @racket[nlist] lists (at most n)
    and search the @racket[nprobe] lists nearest each query (@racket[#f]: 2 under
    @racket['ivfflat], 3 under @racket['ivfpq]; above @racket[nlist] it probes them all). They take
-   @racket['euclidean], @racket['sqeuclidean], @racket['cosine] and @racket['inner-product], are
-   approximate, and no fit is reproducible: there is no seed. @racket['ivfflat] with
+   @racket['euclidean], @racket['sqeuclidean], @racket['cosine] (on at least 2 columns under
+   @racket['ivfflat]) and @racket['inner-product], are approximate, and no fit is reproducible: there is no seed. @racket['ivfflat] with
    @racket[nprobe] at least @racket[nlist] returns exact distances. A search row the probed lists
    cannot fill is refused.}
  @item{@racket['ivfpq] also compresses each row to @racket[M] codes of @racket[n-bits] bits:
-   @racket[M] is at most d, @racket[#f] lets cuVS choose (d rounded down to a multiple of 32, after
-   halving from 128 columns, else the largest power of two at most d), and @racket[M] times
-   @racket[n-bits] must be a multiple of 8. Its distances are approximate.}
+   @racket[M] is at most d, @racket[#f] lets cuVS choose, and @racket[M] (cuVS's choice under
+   @racket[#f]) times @racket[n-bits] must be a multiple of 8. Its distances are approximate.}
  @item{@racket['rbc] (random ball cover) takes @racket['euclidean] or @racket['haversine] on at
    most 3 columns, exact to the rounding of the expanded form above; when k (k + 1 without X)
    exceeds ⌊√n⌋ or 1024 it searches brute force.}
@@ -109,7 +108,8 @@ distance come in no fixed order, and which of them take the last places can diff
 the distances repeat exactly. A distance is never NaN. A result changed after fit is refused as
 fit would refuse it, and so is one whose @racket[X] is not a float32 matrix of
 @racket[n-samples-fit] by @racket[n-features-in], or whose @racket[index] is not a live index of
-its @racket[fit-method] built on those rows under its metric (@racket[#f] under
+its @racket[fit-method] built on that @racket[X] (the matrix fit returned, not a copy) under
+its metric (@racket[#f] under
 @racket['brute]). Rows come nearest first under every algorithm.
 @examples[#:eval ev #:label #f
 (define-values (D I) (nearest-neighbors-kneighbors nn Q))

@@ -368,13 +368,18 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   against the result before any search: `#f` exactly under `'brute`, else a
   live model of the fit-method's kind (`live-anchor/who`), and natively the
   model's n, d, metric and p against the result's, then the device pointer
-  of the rows it was built on against the result's X (the result keeps X
-  alive, so the pointer is unique while both live). The estimator's refit
+  of the rows it was built on against the result's X (the index keeps that
+  X alive in an ephemeron table, so the pointer is unique while the index
+  lives). The estimator's refit
   leaves the previous index live.
 - *nn-ivf.* IVF takes euclidean, sqeuclidean, cosine and inner-product
-  (correlation refused, U-N14). ivfpq refuses M times n-bits off a multiple
-  of 8 before the build, with M #f read as cuVS's own pq_dim heuristic
-  (`cuvs-pq-dim`, `cuvs_pq_dim`; U-N21). After every search `ivf_finish` refuses a
+  (correlation refused, U-N14); ivfflat refuses cosine on 1 column before
+  the build (U-N22). ivfpq refuses M times n-bits off a multiple of 8
+  before the build, with M #f read as cuVS's own pq_dim heuristic (halve
+  from 128 columns, round down to 32, else the largest power of two at
+  most d; `cuvs-pq-dim`, `cuvs_pq_dim`; U-N21). The method table
+  (`index-methods`) names each algorithm's metrics, default nprobe and
+  build checks. After every search `ivf_finish` refuses a
   row holding a non-finite distance (padding, U-N11), then `sort_rows`
   stable-sorts each row (descending under inner-product; U-N12). No seed:
   IVF fits are not reproducible, so IVF tests use recall bars
