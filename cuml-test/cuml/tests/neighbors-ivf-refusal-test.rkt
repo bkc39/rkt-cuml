@@ -1,18 +1,19 @@
 #lang racket/base
 
-(require (only-in cuml native-model-release!)
+(require (only-in cuml exn:fail:cuml? native-model-release!)
          (only-in cuml/neighbors
                   nearest-neighbors-fit
+                  nearest-neighbors-kneighbors
                   nearest-neighbors-result
                   nearest-neighbors-result-index
                   nearest-neighbors-result?)
          (only-in racket/dict in-dict)
          (only-in racket/list take)
-         (only-in racket/match match-define)
-         (only-in rackunit check-pred test-case)
+         (only-in racket/match match match-define)
+         (only-in rackunit check-pred check-true test-case)
          (only-in raft device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/cuml-error.rkt" check-cuml-error prefixed)
+         (only-in "private/cuml-error.rkt" check-cuml-error prefixed raised)
          (only-in "private/linear-data.rkt" dtypes)
          (only-in "private/neighbors-calls.rkt"
                   call-search
@@ -25,104 +26,132 @@
 
 (define rows (seeded 31 (lambda () (uniform-rows 40 3))))
 
-(define wide-rows (seeded 32 (lambda () (uniform-rows 40 4))))
+(define (X-of name dt)
+  (case name
+    [(rows) (on rows dt)]
+    [(empty) (device-matrix 0 3 #:dtype dt)]
+    [(wide) (on (seeded 32 (lambda () (uniform-rows 40 4))) dt)]
+    [(two) (on (take rows 2) dt)]
+    [(one-column) (on (seeded 33 (lambda () (uniform-rows 40 1))) dt)]
+    [(sixteen) (on (seeded 34 (lambda () (uniform-rows 40 16))) dt)]))
 
-(define count-refused "expected an exact integer from 1 to 2147483647, got")
-
-(define ivf-metrics "expected 'euclidean, 'sqeuclidean, 'cosine or 'inner-product")
+(define (message-of spec)
+  (match spec
+    [(? string?) spec]
+    [`(count ,key ,v) (format "~a: expected an exact integer from 1 to 2147483647, got ~e" key v)]
+    [`(n-bits ,v) (format "n-bits: expected an exact integer from 4 to 8, got ~e" v)]
+    [`(ivf ,metric ,method)
+     (format
+      "metric: '~a is not supported by '~a; expected 'euclidean, 'sqeuclidean, 'cosine or 'inner-product"
+      metric
+      method)]
+    [`(rbc ,metric)
+     (format "metric: '~a is not supported by 'rbc; expected 'euclidean or 'haversine" metric)]
+    [`(whole-codes ,M ,bits)
+     (format
+      "M: expected M times n-bits to be a multiple of 8, got ~a times ~a; change #:M or #:n-bits"
+      M
+      bits)]))
 
 (define fit-rows
-  `((,(format "nlist: ~a 0" count-refused) (#:nlist . 0))
-    (,(format "nlist: ~a 1.5" count-refused) (#:nlist . 1.5))
-    (,(format "nlist: ~a 2147483648" count-refused) (#:nlist . 2147483648))
-    (,(format "nprobe: ~a 0" count-refused) (#:nprobe . 0))
-    (,(format "nprobe: ~a 'two" count-refused) (#:nprobe . two))
-    (,(format "M: ~a 0" count-refused) (#:M . 0))
-    (,(format "M: ~a -1" count-refused) (#:M . -1) (#:algorithm . ivfpq))
-    ("n-bits: expected an integer from 4 to 8, got 3" (#:n-bits . 3))
-    ("n-bits: expected an integer from 4 to 8, got 9" (#:n-bits . 9) (#:algorithm . ivfpq))
-    ("n-bits: expected an integer from 4 to 8, got 8.0" (#:n-bits . 8.0))
-    ("n-bits: expected an integer from 4 to 8, got #f" (#:n-bits . #f))
-    ("algorithm: expected 'auto, 'brute, 'ivfflat, 'ivfpq or 'rbc, got 'ivf" (#:algorithm . ivf)
-                                                                             (#:nlist . 0))
-    ("p: expected a real from 1 to 3.4028234663852886e+38, or +inf.0, got 0" (#:p . 0) (#:nlist . 0))
-    (,(format "nlist: ~a 0" count-refused) (#:nlist . 0) (#:nprobe . 0) (#:n-bits . 3))
-    (,(format "nprobe: ~a 0" count-refused) (#:nprobe . 0) (#:M . 0) (#:n-bits . 3))
-    (,(format "metric: 'correlation is not supported by 'ivfflat; ~a" ivf-metrics)
-     (#:algorithm . ivfflat)
-     (#:metric . correlation))
-    (,(format "metric: 'correlation is not supported by 'ivfpq; ~a" ivf-metrics)
-     (#:algorithm . ivfpq)
-     (#:metric . correlation))
-    (,(format "metric: 'manhattan is not supported by 'ivfpq; ~a" ivf-metrics) (#:algorithm . ivfpq)
-                                                                               (#:metric . manhattan))
-    (,(format "metric: 'minkowski is not supported by 'ivfflat; ~a" ivf-metrics)
-     (#:algorithm . ivfflat)
-     (#:metric . minkowski)
-     (#:p . 3))
-    (,(format "metric: 'haversine is not supported by 'ivfflat; ~a" ivf-metrics)
-     (#:algorithm . ivfflat)
-     (#:metric . haversine))
-    ("metric: 'sqeuclidean is not supported by 'rbc; expected 'euclidean or 'haversine"
-     (#:algorithm . rbc)
-     (#:metric . sqeuclidean))
-    ("metric: 'manhattan is not supported by 'rbc; expected 'euclidean or 'haversine"
-     (#:algorithm . rbc)
-     (#:metric . minkowski)
-     (#:p . 1))
-    ("metric: 'cosine is not supported by 'rbc; expected 'euclidean or 'haversine" (#:algorithm . rbc)
-                                                                                   (#:metric .
-                                                                                             cosine))
-    ("nlist: expected at most 40 (the rows of X), got 41" (#:algorithm . ivfflat) (#:nlist . 41))
-    ("nlist: expected at most 40 (the rows of X), got 41" (#:algorithm . ivfpq) (#:nlist . 41))
-    ("M: expected at most 3 (the columns of X), got 4" (#:algorithm . ivfpq) (#:M . 4))
+  '(((count nlist 0) rows ((#:nlist . 0)))
+    ((count nlist 1.5) rows ((#:nlist . 1.5)))
+    ((count nlist 2147483648) rows ((#:nlist . 2147483648)))
+    ((count nprobe 0) rows ((#:nprobe . 0)))
+    ((count nprobe two) rows ((#:nprobe . two)))
+    ((count M 0) rows ((#:M . 0)))
+    ((count M -1) rows ((#:M . -1) (#:algorithm . ivfpq)))
+    ((n-bits 3) rows ((#:n-bits . 3)))
+    ((n-bits 9) rows ((#:n-bits . 9) (#:algorithm . ivfpq)))
+    ((n-bits 8.0) rows ((#:n-bits . 8.0)))
+    ((n-bits #f) rows ((#:n-bits . #f)))
+    ("algorithm: expected 'auto, 'brute, 'ivfflat, 'ivfpq or 'rbc, got 'ivf"
+     rows
+     ((#:algorithm . ivf) (#:nlist . 0)))
+    ("p: expected a real from 1 to 3.4028234663852886e+38, or +inf.0, got 0" rows
+                                                                             ((#:p . 0) (#:nlist .
+                                                                                                 0)))
+    ((count nlist 0) rows ((#:nlist . 0) (#:nprobe . 0) (#:n-bits . 3)))
+    ((count nprobe 0) rows ((#:nprobe . 0) (#:M . 0) (#:n-bits . 3)))
+    ((ivf correlation ivfflat) rows ((#:algorithm . ivfflat) (#:metric . correlation)))
+    ((ivf correlation ivfpq) rows ((#:algorithm . ivfpq) (#:metric . correlation)))
+    ((ivf manhattan ivfpq) rows ((#:algorithm . ivfpq) (#:metric . manhattan)))
+    ((ivf minkowski ivfflat) rows ((#:algorithm . ivfflat) (#:metric . minkowski) (#:p . 3)))
+    ((ivf haversine ivfflat) rows ((#:algorithm . ivfflat) (#:metric . haversine)))
+    ((rbc sqeuclidean) rows ((#:algorithm . rbc) (#:metric . sqeuclidean)))
+    ((rbc manhattan) rows ((#:algorithm . rbc) (#:metric . minkowski) (#:p . 1)))
+    ((rbc cosine) rows ((#:algorithm . rbc) (#:metric . cosine)))
+    ("nlist: expected at most 40 (the rows of X), got 41" rows
+                                                          ((#:algorithm . ivfflat) (#:nlist . 41)))
+    ("nlist: expected at most 40 (the rows of X), got 41" rows ((#:algorithm . ivfpq) (#:nlist . 41)))
+    ("M: expected at most 3 (the columns of X), got 4" rows ((#:algorithm . ivfpq) (#:M . 4)))
     ("metric 'haversine: X: expected 2 columns (latitude and longitude in radians), got 3"
-     (#:algorithm . rbc)
-     (#:metric . haversine))))
+     rows
+     ((#:algorithm . rbc) (#:metric . haversine)))
+    ((whole-codes "2 (cuVS's choice for d = 3)" 5) rows ((#:algorithm . ivfpq) (#:n-bits . 5)))
+    ((whole-codes 3 5) rows ((#:algorithm . ivfpq) (#:M . 3) (#:n-bits . 5)))
+    ((whole-codes "1 (cuVS's choice for d = 1)" 6) one-column
+                                                   ((#:algorithm . ivfpq) (#:n-bits . 6)))))
 
-(define (fit-with dt kws [X-rows rows])
-  (lambda () (keyword-call nearest-neighbors-fit kws (on X-rows dt))))
+(define order-rows
+  '(((rbc cosine) empty ((#:algorithm . rbc) (#:metric . cosine)))
+    ("algorithm 'rbc: X: expected at most 3 columns, got 4" wide ((#:algorithm . rbc)))
+    ("metric 'haversine: X: expected 2 columns (latitude and longitude in radians), got 4"
+     wide
+     ((#:algorithm . rbc) (#:metric . haversine)))
+    ("nlist: expected at most 2 (the rows of X), got 8" two ((#:algorithm . ivfpq) (#:M . 3)))
+    ("nlist: expected at most 2 (the rows of X), got 8" two ((#:algorithm . ivfpq) (#:n-bits . 5)))
+    ("M: expected at most 3 (the columns of X), got 4" rows
+                                                       ((#:algorithm . ivfpq) (#:M . 4)
+                                                                              (#:n-bits . 5)))))
+
+(define (refuse-fits table)
+  (for* ([dt (in-list dtypes)]
+         [row (in-list table)])
+    (match-define (list spec X kws) row)
+    (define message (message-of spec))
+    (test-case (format "~a ~a" dt message)
+      (refused (string-append "nearest-neighbors-fit: " message)
+               (lambda () (keyword-call nearest-neighbors-fit kws (X-of X dt)))))))
 
 (test-gpu "the index keys and the algorithm's metrics are refused in order, in both dtypes"
-  (for* ([dt (in-list dtypes)]
-         [row (in-list fit-rows)])
-    (test-case (format "~a ~a" dt (car row))
-      (refused (string-append "nearest-neighbors-fit: " (car row)) (fit-with dt (cdr row))))))
+  (refuse-fits fit-rows))
 
 (test-gpu "the algorithm's metrics are refused before X's shape, and 'rbc's columns after it"
-  (for ([dt (in-list dtypes)])
-    (refused
-     "nearest-neighbors-fit: metric: 'cosine is not supported by 'rbc; expected 'euclidean or 'haversine"
-     (lambda ()
-       (nearest-neighbors-fit (device-matrix 0 3 #:dtype dt) #:algorithm 'rbc #:metric 'cosine)))
-    (refused "nearest-neighbors-fit: algorithm 'rbc: X: expected at most 3 columns, got 4"
-             (fit-with dt '((#:algorithm . rbc)) wide-rows))
-    (refused
-     "nearest-neighbors-fit: metric 'haversine: X: expected 2 columns (latitude and longitude in radians), got 4"
-     (fit-with dt '((#:algorithm . rbc) (#:metric . haversine)) wide-rows))
-    (refused "nearest-neighbors-fit: nlist: expected at most 2 (the rows of X), got 8"
-             (fit-with dt '((#:algorithm . ivfpq) (#:M . 3)) (take rows 2)))))
+  (refuse-fits order-rows))
 
 (test-gpu "index keys an algorithm does not use are checked and then ignored"
-  (for ([kws (in-list '(((#:nlist . 41) (#:M . 9) (#:nprobe . 1000))
-                        ((#:algorithm . ivfflat) (#:M . 9) (#:nlist . 40))
-                        ((#:algorithm . rbc) (#:nlist . 41) (#:M . 9))
-                        ((#:algorithm . ivfflat) (#:metric . minkowski) (#:p . 2))
-                        ((#:algorithm . rbc) (#:metric . minkowski) (#:p . 2))))])
-    (check-pred nearest-neighbors-result? ((fit-with 'float32 kws)) (format "~a" kws))))
+  (for ([row (in-list '((rows ((#:nlist . 41) (#:M . 9) (#:nprobe . 1000)))
+                        (rows ((#:algorithm . ivfflat) (#:M . 9) (#:nlist . 40)))
+                        (rows ((#:algorithm . rbc) (#:nlist . 41) (#:M . 9)))
+                        (rows ((#:algorithm . ivfflat) (#:metric . minkowski) (#:p . 2)))
+                        (rows ((#:algorithm . rbc) (#:metric . minkowski) (#:p . 2)))
+                        (rows ((#:n-bits . 5)))
+                        (rows ((#:algorithm . ivfflat) (#:n-bits . 5)))
+                        (rows ((#:algorithm . ivfpq) (#:n-bits . 4)))
+                        (rows ((#:algorithm . ivfpq) (#:M . 2) (#:n-bits . 4)))
+                        (sixteen ((#:algorithm . ivfpq) (#:n-bits . 5)))
+                        (one-column ((#:algorithm . ivfpq) (#:n-bits . 8)))))])
+    (match-define (list X kws) row)
+    (check-pred nearest-neighbors-result?
+                (keyword-call nearest-neighbors-fit kws (X-of X 'float32))
+                (format "~a ~a" X kws))))
 
 (define (forgeries)
   (define X (on rows 'float32))
   (define ivfflat (nearest-neighbors-fit X #:algorithm 'ivfflat))
   (define brute (nearest-neighbors-fit X #:algorithm 'brute))
   (define rbc (nearest-neighbors-fit X #:algorithm 'rbc))
-  (define index-of
-    (make-keyword-procedure (lambda (kws vs fitted)
-                              (nearest-neighbors-result-index
-                               (keyword-apply nearest-neighbors-fit kws vs (list fitted))))))
-  (define fewer (index-of (on (take rows 39) 'float32) #:algorithm 'ivfflat))
-  (define narrower (index-of (on (map cdr rows) 'float32) #:algorithm 'ivfflat))
-  (define squared (index-of X #:algorithm 'ivfflat #:metric 'sqeuclidean))
+  (define (index-from fitted-rows kws)
+    (nearest-neighbors-result-index (keyword-call nearest-neighbors-fit kws fitted-rows)))
+  (define fewer (index-from (on (take rows 39) 'float32) '((#:algorithm . ivfflat))))
+  (define narrower (index-from (on (map cdr rows) 'float32) '((#:algorithm . ivfflat))))
+  (define squared (index-from X '((#:algorithm . ivfflat) (#:metric . sqeuclidean))))
+  (define same-shape
+    (index-from (on (seeded 35 (lambda () (uniform-rows 40 3))) 'float32) '((#:algorithm . ivfflat))))
+  (define rbc-same-shape
+    (index-from (on (seeded 35 (lambda () (uniform-rows 40 3))) 'float32) '((#:algorithm . rbc))))
+  (define identical (nearest-neighbors-fit X #:algorithm 'ivfflat))
   (define released (nearest-neighbors-fit X #:algorithm 'ivfflat))
   (native-model-release! (nearest-neighbors-result-index released))
   (define ivf-index (nearest-neighbors-result-index ivfflat))
@@ -142,6 +171,14 @@
      ,(struct-copy nearest-neighbors-result ivfflat [index squared]))
     ("result: expected the index's metric code 1, got 2"
      ,(struct-copy nearest-neighbors-result ivfflat [effective-metric 'cosine]))
+    ("result: expected the rows the index was built on, got other rows of 40 by 3"
+     ,(struct-copy nearest-neighbors-result ivfflat [index same-shape]))
+    ("result: expected the rows the index was built on, got other rows of 40 by 3"
+     ,(struct-copy nearest-neighbors-result rbc [index rbc-same-shape]))
+    ("result: expected the rows the index was built on, got other rows of 40 by 3"
+     ,(struct-copy nearest-neighbors-result
+                   ivfflat
+                   [index (nearest-neighbors-result-index identical)]))
     ("model: expected a live model, got a released one" ,released)))
 
 (test-gpu "a result's index is checked against the result before any search"
@@ -154,14 +191,39 @@
       (refused (string-append (search-prefix search-with) message)
                (lambda () (apply call-search search-with forged query))))))
 
-(define (padded-message search-with name width)
-  (prefixed (format "~a~a: row 0: the probed lists hold " (search-prefix search-with) name)
+(define (padded? r row width)
+  (exn:fail:cuml?
+   (raised (lambda ()
+             (nearest-neighbors-kneighbors r (on (list row) 'float32) #:n-neighbors width)))))
+
+(define (first-padded r width)
+  (for/first ([row (in-list rows)]
+              [i (in-naturals)]
+              #:when (padded? r row width))
+    i))
+
+(define (padded-message search-with name row width)
+  (prefixed (format "~a~a: row ~a: the probed lists hold " (search-prefix search-with) name row)
             (regexp (format "^[0-9]+ rows, fewer than ~a; raise #:nprobe or lower #:nlist$" width))))
 
-(test-gpu "an IVF row the probed lists cannot fill is refused, naming the row"
+(test-gpu "an IVF row the probed lists cannot fill is refused, naming the row, under every metric"
   (define X (on rows 'float32))
   (for* ([algorithm (in-list '(ivfflat ivfpq))]
-         [search-with (in-list searches)])
-    (define r (nearest-neighbors-fit X #:algorithm algorithm #:nlist 40 #:nprobe 1 #:n-neighbors 10))
-    (check-cuml-error 'logic (padded-message search-with "X" 10) (lambda () (search-with r X)))
-    (check-cuml-error 'logic (padded-message search-with "result" 11) (lambda () (search-with r)))))
+         [metric (in-list '(euclidean sqeuclidean cosine inner-product))])
+    (define r
+      (nearest-neighbors-fit X
+                             #:algorithm algorithm
+                             #:metric metric
+                             #:nlist 40
+                             #:nprobe 1
+                             #:n-neighbors 10))
+    (define query-row (first-padded r 10))
+    (define self-row (first-padded r 11))
+    (check-true (and query-row self-row #t) (format "~a ~a: some row is padded" algorithm metric))
+    (for ([search-with (in-list searches)])
+      (check-cuml-error 'logic
+                        (padded-message search-with "X" query-row 10)
+                        (lambda () (search-with r X)))
+      (check-cuml-error 'logic
+                        (padded-message search-with "result" self-row 11)
+                        (lambda () (search-with r))))))
