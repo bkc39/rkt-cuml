@@ -63,7 +63,7 @@
 (test-twin "'auto picks Python cuML's _fit_method"
   (define twins (auto-twins))
   (for ([t (in-list twins)]
-        [theirs (in-list (answers (map (lambda (t) (request "fit-method" t)) twins)))])
+        [theirs (in-list (answers (map (lambda (asked) (request "fit-method" asked)) twins)))])
     (match-define (twin name X _ metric p k _) t)
     (test-case name
       (define r

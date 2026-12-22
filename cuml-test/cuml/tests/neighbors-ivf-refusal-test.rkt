@@ -10,13 +10,14 @@
          (only-in racket/list take)
          (only-in racket/match match-define)
          (only-in rackunit check-pred test-case)
-         (only-in raft device-matrix list*->device-matrix)
+         (only-in raft device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" check-cuml-error prefixed)
          (only-in "private/linear-data.rkt" dtypes)
          (only-in "private/neighbors-calls.rkt"
                   call-search
                   keyword-call
+                  on
                   refused
                   search-prefix
                   searches)
@@ -25,9 +26,6 @@
 (define rows (seeded 31 (lambda () (uniform-rows 40 3))))
 
 (define wide-rows (seeded 32 (lambda () (uniform-rows 40 4))))
-
-(define (on xs dt)
-  (list*->device-matrix xs #:dtype dt))
 
 (define count-refused "expected an exact integer from 1 to 2147483647, got")
 
@@ -119,9 +117,9 @@
   (define brute (nearest-neighbors-fit X #:algorithm 'brute))
   (define rbc (nearest-neighbors-fit X #:algorithm 'rbc))
   (define index-of
-    (make-keyword-procedure (lambda (kws vs X)
+    (make-keyword-procedure (lambda (kws vs fitted)
                               (nearest-neighbors-result-index
-                               (keyword-apply nearest-neighbors-fit kws vs (list X))))))
+                               (keyword-apply nearest-neighbors-fit kws vs (list fitted))))))
   (define fewer (index-of (on (take rows 39) 'float32) #:algorithm 'ivfflat))
   (define narrower (index-of (on (map cdr rows) 'float32) #:algorithm 'ivfflat))
   (define squared (index-of X #:algorithm 'ivfflat #:metric 'sqeuclidean))

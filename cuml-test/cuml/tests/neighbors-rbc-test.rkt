@@ -21,8 +21,8 @@
 
 (define n 400)
 
-(define (duplicated-rows n d)
-  (append* (for/list ([row (in-list (uniform-rows (quotient n 4) d))])
+(define (duplicated-rows rows d)
+  (append* (for/list ([row (in-list (uniform-rows (quotient rows 4) d))])
              (list row row row row))))
 
 (define kinds

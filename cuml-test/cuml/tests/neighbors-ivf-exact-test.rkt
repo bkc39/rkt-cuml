@@ -16,7 +16,11 @@
                   referee-cases
                   seeded
                   uniform-rows)
-         (only-in "private/neighbors-oracle.rkt" check-rows descending? exact-terms ratio-of))
+         (only-in "private/neighbors-oracle.rkt" check-rows
+                  descending?
+                  exact-terms
+                  ratio-of
+                  sorted-columns))
 
 (define ivf-metrics '(euclidean sqeuclidean cosine inner-product))
 
@@ -63,13 +67,6 @@
           (list j r)))
       (check-equal? over '()))))
 
-(define (sorted? row descending)
-  (for/and ([a (in-list row)]
-            [b (in-list (cdr row))])
-    (if descending
-        (>= a b)
-        (<= a b))))
-
 (define (structure-violations I n self)
   (for/list ([I-row (in-list I)]
              [i (in-naturals)]
@@ -90,7 +87,7 @@
         (searched X query metric k `((#:algorithm . ,algorithm) (#:nlist . 8) (#:nprobe . 8))))
       (define self (not query))
       (check-true (for/and ([row (in-list D)])
-                    (sorted? row (descending? metric))))
+                    (sorted-columns row (descending? metric))))
       (check-equal? (structure-violations I 2000 self)
                     '()
                     (format "~a ~a k ~a" algorithm metric k)))))

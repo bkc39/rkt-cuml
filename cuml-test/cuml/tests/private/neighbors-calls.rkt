@@ -3,10 +3,12 @@
 (require (only-in cuml/neighbors nearest-neighbors-kneighbors nearest-neighbors-kneighbors-graph)
          (only-in racket/function negate)
          (only-in racket/list append* splitf-at)
+         (only-in raft list*->device-matrix)
          (only-in "cuml-error.rkt" check-cuml-error))
 
 (provide call-search
          keyword-call
+         on
          refused
          search-prefix
          searches)
@@ -18,6 +20,9 @@
 
 (define (search-prefix search-with)
   (string-append (symbol->string (object-name search-with)) ": "))
+
+(define (on xs dt)
+  (list*->device-matrix xs #:dtype dt))
 
 (define (keyword-call proc kws . args)
   (define sorted (sort kws keyword<? #:key car))

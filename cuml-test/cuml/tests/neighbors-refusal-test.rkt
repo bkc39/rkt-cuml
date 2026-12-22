@@ -10,7 +10,7 @@
          (only-in racket/list append* take)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-pred test-case)
-         (only-in raft device-matrix device-matrix->list* list*->device-matrix)
+         (only-in raft device-matrix device-matrix->list*)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" scaled-rows)
          (only-in "private/cuml-error.rkt" check-message prefixed)
@@ -18,6 +18,7 @@
          (only-in "private/neighbors-calls.rkt"
                   call-search
                   keyword-call
+                  on
                   refused
                   search-prefix
                   searches)
@@ -28,9 +29,6 @@
   (for/list ([i (in-range 12)])
     (for/list ([j (in-range 3)])
       (+ 0.25 (* 0.5 (modulo (+ (* 7 i) (* 3 j)) 11))))))
-
-(define (on xs dt)
-  (list*->device-matrix xs #:dtype dt))
 
 (define (with-row i row)
   (for/list ([r (in-list rows)]

@@ -16,6 +16,7 @@
          exact-terms
          metric-p
          ratio-of
+         sorted-columns
          tie-equal?
          u)
 
