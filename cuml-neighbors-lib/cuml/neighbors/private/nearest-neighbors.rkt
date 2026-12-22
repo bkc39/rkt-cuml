@@ -276,8 +276,8 @@
 
 (define (native-index who method model-out opaque-bytes copy)
   (define kept (box copy))
-  (define (release who resources anchor)
-    (cuml-neighbors-model-release-job who resources anchor)
+  (define (release caller resources anchor)
+    (cuml-neighbors-model-release-job caller resources anchor)
     (set-box! kept #f))
   (define-values (model _)
     (deposit->native-model/who who method model-out release #:opaque-bytes opaque-bytes))

@@ -80,8 +80,9 @@
      (format "result: expected the rows the index was built on, got other rows of ~a by ~a" n d)]
     ['(released) "model: expected a live model, got a released one"]
     [`(padded ,k)
-     (regexp (string-append "^X: row [0-9]+: the probed lists hold [0-9]+ rows, "
-                            (format "fewer than ~a; raise #:nprobe or lower #:nlist$" k)))]))
+     (regexp (format (string-append "^X: row [0-9]+: the probed lists hold [0-9]+ rows, "
+                                    "fewer than ~a; raise #:nprobe or lower #:nlist$")
+                     k))]))
 
 (define (whole-codes-message M bits)
   (format "M: expected M times n-bits to be a multiple of 8, got ~a times ~a; change #:M or #:n-bits"

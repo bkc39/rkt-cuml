@@ -72,9 +72,8 @@
     (define fq (row->flvector q))
     (define qn (norm fq))
     (for/flvector #:length (length xs)
-                  ([x (in-list xs)]
-                   [xn (in-list norms)])
-      (distance fq x qn xn))))
+                  ([x (in-list xs)] [xn (in-list norms)])
+                  (distance fq x qn xn))))
 
 (define (kth row k)
   (list-ref (sort (sequence->list (in-flvector row)) <) (sub1 k)))

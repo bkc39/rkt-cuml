@@ -291,19 +291,20 @@
   (* 4 (γ (+ (vector-length q) 3)) (+ (squared q) (squared x))))
 
 (define distance-forms
-  (hasheq 'direct
-          (lambda (got exact q _x)
-            (define root (sqrt exact))
-            (<= (abs (- got root)) (* (γ (+ (vector-length q) 3)) root)))
-          'expanded
-          (lambda (got exact q x) (<= (abs (- (sqr got) exact)) (expanded-l2-bound q x)))))
+  (hasheq 'direct (lambda (got exact q _x)
+                    (define root (sqrt exact))
+                    (<= (abs (- got root)) (* (γ (+ (vector-length q) 3)) root)))
+          'expanded (lambda (got exact q x) (<= (abs (- (sqr got) exact)) (expanded-l2-bound q x)))))
 
 (define (distance-violations X Q D I #:form form)
   (define within? (hash-ref distance-forms form))
-  (define rows (for/vector ([row (in-list X)]) (exact-row row)))
+  (define rows
+    (for/vector ([row (in-list X)])
+      (exact-row row)))
   (for*/list ([(D-row I-row q-row) (in-parallel D I Q)]
               #:do [(define q (exact-row q-row))]
               [(dist j) (in-parallel D-row I-row)]
               #:do [(define x (vector-ref rows j))]
-              #:unless (within? (inexact->exact dist) (+ (squared q) (squared x) (* -2 (dot q x))) q x))
+              #:unless
+              (within? (inexact->exact dist) (+ (squared q) (squared x) (* -2 (dot q x))) q x))
     (list j dist)))

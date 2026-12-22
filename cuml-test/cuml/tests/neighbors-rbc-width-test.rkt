@@ -32,7 +32,9 @@
          (expanded-l2-bound exact-q (vector-ref rows (last I*-row))))))
 
 (define (kth-violations X Q D I D* I*)
-  (define rows (for/vector ([row (in-list X)]) (exact-row row)))
+  (define rows
+    (for/vector ([row (in-list X)])
+      (exact-row row)))
   (for/list ([q (in-list Q)]
              [D-row (in-list D)]
              [I-row (in-list I)]

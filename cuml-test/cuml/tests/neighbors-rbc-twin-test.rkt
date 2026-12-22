@@ -60,11 +60,7 @@
         [theirs (in-list (answers asked))])
     (match-define (twin name X _ metric p k _) t)
     (test-case name
-      (define r
-        (nearest-neighbors-fit (on X 'float32)
-                               #:metric metric
-                               #:p p
-                               #:n-neighbors k))
+      (define r (nearest-neighbors-fit (on X 'float32) #:metric metric #:p p #:n-neighbors k))
       (check-equal? (symbol->string (nearest-neighbors-result-fit-method r))
                     (hash-ref theirs 'fit_method)))))
 
@@ -107,8 +103,7 @@
                            #:algorithm 'brute
                            #:metric 'correlation
                            #:n-neighbors 10))
-  (define-values (_D I)
-    (nearest-neighbors-kneighbors r (on (take corr 100) 'float32)))
+  (define-values (_D I) (nearest-neighbors-kneighbors r (on (take corr 100) 'float32)))
   (define recall (recall-against (hash-ref correlated 'indices) (device-matrix->list* I)))
   (check-true (< recall 0.9) (format "U-N14: full-probe correlation recall ~a" recall))
   (check-true (positive? (hash-ref correlated 'x_changed)) "U-N14: the caller's X is changed"))
@@ -118,9 +113,10 @@
              [seed (in-naturals 100)])
     (match-define (list metric n d nlist) step)
     (define X (seeded seed (lambda () (uniform-rows n d))))
-    (raw (twin (format "ivfpq ~a n ~a d ~a nlist ~a" metric n d nlist) X (take X 1) metric 2 1 'float32)
-         'ivfpq
-         (hasheq 'nlist nlist 'nprobe nlist 'M 0 'n_bits 8))))
+    (raw
+     (twin (format "ivfpq ~a n ~a d ~a nlist ~a" metric n d nlist) X (take X 1) metric 2 1 'float32)
+     'ivfpq
+     (hasheq 'nlist nlist 'nprobe nlist 'M 0 'n_bits 8))))
 
 (test-twin "Python cuML's raw ivfpq fails to launch the fifth of five small searches (U-N23)"
   (define-values (launched failed) (split-at (answers (launch-twins)) 4))

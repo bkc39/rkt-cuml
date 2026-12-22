@@ -81,9 +81,8 @@
         '((nlist-rows 8 2) two ((#:algorithm . ivfpq) (#:M . 3)))
         '((nlist-rows 8 2) two ((#:algorithm . ivfpq) (#:n-bits . 5)))
         '((M-columns 4 3) base ((#:algorithm . ivfpq) (#:M . 4) (#:n-bits . 5)))
-        '((cosine-columns 1)
-          one-column
-          ((#:algorithm . ivfflat) (#:metric . cosine) (#:nlist . 41)))))
+        '((cosine-columns 1) one-column
+                             ((#:algorithm . ivfflat) (#:metric . cosine) (#:nlist . 41)))))
 
 (define (refuse-fits table)
   (for* ([dt (in-list dtypes)]
@@ -154,28 +153,24 @@
     [same-shape (index-of (nearest-neighbors-fit other-rows #:algorithm 'ivfflat))]
     [rbc-same-shape (index-of (nearest-neighbors-fit other-rows #:algorithm 'rbc))]
     [identical (index-of (nearest-neighbors-fit X #:algorithm 'ivfflat))])
-   (for ([row (in-list `(((not-native #f) ,(struct-copy nearest-neighbors-result ivfflat [index #f]))
-                         ((brute-index ,ivf-index)
-                          ,(struct-copy nearest-neighbors-result brute [index ivf-index]))
-                         ((model-kind ivfflat rbc)
-                          ,(struct-copy nearest-neighbors-result ivfflat [index rbc-index]))
-                         ((model-kind rbc ivfflat)
-                          ,(struct-copy nearest-neighbors-result rbc [index ivf-index]))
-                         ((index-shape 39 3 40 3)
-                          ,(struct-copy nearest-neighbors-result ivfflat [index fewer]))
-                         ((index-shape 40 2 40 3)
-                          ,(struct-copy nearest-neighbors-result ivfflat [index narrower]))
-                         ((metric-code 0 1)
-                          ,(struct-copy nearest-neighbors-result ivfflat [index squared]))
-                         ((metric-code 1 2)
-                          ,(struct-copy nearest-neighbors-result ivfflat [effective-metric 'cosine]))
-                         ((other-rows 40 3)
-                          ,(struct-copy nearest-neighbors-result ivfflat [index same-shape]))
-                         ((other-rows 40 3)
-                          ,(struct-copy nearest-neighbors-result rbc [index rbc-same-shape]))
-                         ((other-rows 40 3)
-                          ,(struct-copy nearest-neighbors-result ivfflat [index identical]))
-                         ((released) ,released)))])
+   (for ([row
+          (in-list
+           `(((not-native #f) ,(struct-copy nearest-neighbors-result ivfflat [index #f]))
+             ((brute-index ,ivf-index)
+              ,(struct-copy nearest-neighbors-result brute [index ivf-index]))
+             ((model-kind ivfflat rbc)
+              ,(struct-copy nearest-neighbors-result ivfflat [index rbc-index]))
+             ((model-kind rbc ivfflat) ,(struct-copy nearest-neighbors-result rbc [index ivf-index]))
+             ((index-shape 39 3 40 3) ,(struct-copy nearest-neighbors-result ivfflat [index fewer]))
+             ((index-shape 40 2 40 3)
+              ,(struct-copy nearest-neighbors-result ivfflat [index narrower]))
+             ((metric-code 0 1) ,(struct-copy nearest-neighbors-result ivfflat [index squared]))
+             ((metric-code 1 2)
+              ,(struct-copy nearest-neighbors-result ivfflat [effective-metric 'cosine]))
+             ((other-rows 40 3) ,(struct-copy nearest-neighbors-result ivfflat [index same-shape]))
+             ((other-rows 40 3) ,(struct-copy nearest-neighbors-result rbc [index rbc-same-shape]))
+             ((other-rows 40 3) ,(struct-copy nearest-neighbors-result ivfflat [index identical]))
+             ((released) ,released)))])
      (match-define (list spec forged) row)
      (refuse-searches spec forged))))
 
