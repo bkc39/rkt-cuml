@@ -434,7 +434,7 @@
             touch $out
           '';
 
-      resyntaxSource = "https://github.com/jackfirth/resyntax.git#${racketTools.resyntaxRev}";
+      resyntaxSource = "https://github.com/bkc39/resyntax.git#${racketTools.resyntaxRev}";
 
       # PLTUSERHOME lives outside $PWD (raco refuses a --link target inside a
       # collects dir), one directory per checkout so worktrees never share

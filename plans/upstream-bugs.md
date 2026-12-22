@@ -226,7 +226,7 @@ packet (§4) has the detail.
 
 ## Tooling
 
-Resyntax at `resyntaxRev` 40f3497 (`nix/racket-tools.nix`), the devshell's and CI's.
+Resyntax at `resyntaxRev` (`nix/racket-tools.nix`), the devshell's and CI's.
 
 | found | behaviour | repro | rkt-cuml |
 |---|---|---|---|
