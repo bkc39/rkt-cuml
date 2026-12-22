@@ -473,8 +473,9 @@ installs it from there first. rkt-polars' `threading-doc` builds against
 that pin, so the `layout` check fails unless both `threading-lib` trees
 have the same version and the same sources.
 
-`resyntax` (`scripts/resyntax.sh`) runs its tests (`scripts/resyntax-*-test.rkt`),
-then Resyntax with the `cuml-recommendations` suite (the default
+`resyntax` (`scripts/resyntax.sh`) runs its tests (`scripts/resyntax-*-test.rkt`)
+in CI and when the branch changes `scripts/`, `lint/`, `nix/` or the flake, then
+Resyntax with the `cuml-recommendations` suite (the default
 recommendations and `cuml-rules`) against the merge base with the PR's base
 branch, which it asks `gh` for. `RESYNTAX_BASE=<ref>` names the base
 instead, for a stacked branch with no PR yet or no `gh`:
@@ -505,12 +506,13 @@ hour old, as a younger one may be another shell's.
 `checks.provision-linted-stamp` runs the provisioning text both shells ship and
 pins the stamps, which steps exit each shell in CI, and the copy.
 
-Resyntax's `identifier-usage-analyzer` is quadratic (#128), so the library
-modules with large macro expansions, such as `estimator-support.rkt`, can take
-minutes. Its times on a loaded host (#128), the first four past the 120 s
-default, so skipped and listed: `pca.rkt` 522 s, `tsvd.rkt` 417 s,
-`standard-scaler.rkt` 341 s, `glmnet-data.rkt` 180 s,
-`resyntax-timeout-test.rkt` 62 s.
+The pinned Resyntax is branch `fast` of bkc39/resyntax: upstream, with a linear
+`identifier-usage-analyzer` (#128) and `--jobs`, `--cache` and `--make`. The gate
+compiles the changed files, then analyses `RESYNTAX_JOBS` at a time (default 6,
+or fewer cores). Outside CI, a file unchanged since an earlier run is skipped,
+through the cache in `~/.cache/resyntax` that every checkout shares. The cache
+misses a change to a macro that an unchanged file uses; `RESYNTAX_NO_CACHE=1` or
+CI runs without it.
 `no-positional-access` (`lint/positional.rkt`) refuses `cadr`, `caddr`, `cadddr`,
 `second` through `tenth` and `list-ref` with a literal index under `cuml-test` and
 `cuml-glmnet-test`, except a name the file binds itself: read a test table's rows with
