@@ -18,15 +18,12 @@
          (only-in "private/common-data.rkt" float32-rows)
          (only-in "private/neighbors-data.rkt" grid-rows kind-rows seeded uniform-rows)
          (only-in "private/neighbors-oracle.rkt" exact-terms u)
-         (only-in "private/neighbors-radius-oracle.rkt" graph-lists radius-rows radius-searched))
+         (only-in "private/neighbors-radius-oracle.rkt" exact-squared graph-lists radius-rows radius-searched))
 
 (define η (expt 2 -149))
 
 (define (γ k)
   (/ (* k u) (- 1 (* k u))))
-
-(define (exact-squared q x)
-  (for/sum ([a (in-list q)] [b (in-list x)]) (expt (- (inexact->exact a) (inexact->exact b)) 2)))
 
 (define (entries G)
   (match-define (list indptr indices data) (graph-lists G))
@@ -57,11 +54,11 @@
              [(x j) (in-parallel (in-list X) (in-naturals))])
         (define e (exact-squared q x))
         (define v (hash-ref held j #f))
-        (if v
-            (begin
-              (check-true (<= e (+ (* r² (+ 1 (γ (+ d 4)))) slack)) (format "entry ~a" j))
-              (check-true (in-band? e v d) (format "distance ~a" j)))
-            (check-true (>= e (- (* r² (- 1 (γ (+ d 4)))) slack)) (format "non-entry ~a" j)))))))
+        (cond
+          [v
+           (check-true (<= e (+ (* r² (+ 1 (γ (+ d 4)))) slack)) (format "entry ~a" j))
+           (check-true (in-band? e v d) (format "distance ~a" j))]
+          [else (check-true (>= e (- (* r² (- 1 (γ (+ d 4)))) slack)) (format "non-entry ~a" j))])))))
 
 (test-gpu "self mode never holds a row itself but holds its duplicates"
   (define X (seeded 7 (lambda () (kind-rows 'duplicates 400 2))))

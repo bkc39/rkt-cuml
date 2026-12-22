@@ -27,7 +27,7 @@
                   referee-cases)
          (only-in "neighbors-graph-data.rkt" graph-parts graph-rows)
          (only-in "neighbors-oracle.rkt" check-rows exact-terms tie-equal? u)
-         (only-in "neighbors-radius-oracle.rkt" graph-lists radius-rows radius-searched)
+         (only-in "neighbors-radius-oracle.rkt" exact-squared graph-lists radius-rows radius-searched)
          (only-in "python-env.rkt"
                   bits->floats
                   floats->bits
@@ -257,9 +257,6 @@
 
 (define (γ k)
   (/ (* k u) (- 1 (* k u))))
-
-(define (exact-squared q x)
-  (for/sum ([a (in-list q)] [b (in-list x)]) (expt (- (inexact->exact a) (inexact->exact b)) 2)))
 
 (define (check-sklearn-radius-twins twins)
   (for ([t (in-list twins)]

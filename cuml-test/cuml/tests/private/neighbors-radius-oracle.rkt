@@ -9,10 +9,14 @@
          (only-in "neighbors-graph-data.rkt" graph-parts))
 
 (provide check-radius-referee
+         exact-squared
          graph-lists
          radius-referee
          radius-rows
          radius-searched)
+
+(define (exact-squared q x)
+  (for/sum ([a (in-list q)] [b (in-list x)]) (expt (- (inexact->exact a) (inexact->exact b)) 2)))
 
 (define (flat rows)
   (for*/flvector ([row (in-list rows)]
