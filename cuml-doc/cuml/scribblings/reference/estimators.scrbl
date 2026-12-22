@@ -70,8 +70,8 @@ An estimator that gives class scores: the methods @racket[predict-proba],
 
 @defthing[gen:neighbors any/c]{
 
-Searches fitted rows: the method @racket[kneighbors], required, and @racket[kneighbors-graph],
-optional.}
+Searches fitted rows: the method @racket[kneighbors], required, and @racket[kneighbors-graph] and
+@racket[radius-neighbors-graph], optional.}
 
 @deftogether[(@defproc[(estimator? [v any/c]) boolean?]
               @defproc[(predictor? [v any/c]) boolean?]
@@ -166,6 +166,16 @@ itself.}
 
 The same search as a sparse graph: row i holds the neighbours of row i of @racket[X], or of fitted
 row i without @racket[X], weighted by distance under @racket['distance] and by 1 otherwise.}
+
+@defproc[(radius-neighbors-graph [neighbors neighbors?]
+                                 [X any/c #f]
+                                 [#:radius radius (or/c #f (and/c real? positive?)) #f]
+                                 [#:mode mode (or/c 'connectivity 'distance) 'connectivity])
+         any/c]{
+
+The fitted rows within a radius as a sparse graph, row i for row i of @racket[X], or for fitted
+row i (itself excluded) without @racket[X], weighted by distance under @racket['distance] and by 1
+otherwise.}
 
 @defproc[(score [scorer scorer?]
                 [X any/c]

@@ -13,6 +13,7 @@
 @(define p-range @racket[(or/c +inf.0 (and/c rational? (>=/c 1) (<=/c 3.4028234663852886e+38)))])
 @(define algorithms @racket[(or/c 'auto 'brute 'ivfflat 'ivfpq 'rbc)])
 @(define optional-count @racket[(or/c #f (integer-in 1 2147483647))])
+@(define radius-range @racket[(and/c real? positive? (</c +inf.0))])
 
 @title[#:tag "neighbors"]{Nearest neighbours}
 
@@ -29,17 +30,20 @@
                                       [n-samples-fit exact-positive-integer?]
                                       [n-features-in exact-positive-integer?]
                                       [n-neighbors exact-positive-integer?]
+                                      [radius (and/c flonum? positive?)]
                                       [effective-metric symbol?]
                                       [effective-p (or/c #f flonum?)]
                                       [fit-method (or/c 'brute 'ivfflat 'ivfpq 'rbc)]
                                       [index (or/c #f native-model?)])]{
-A fitted search: a float32 copy of the rows, the default neighbour count, the metric it searches
+A fitted search: a float32 copy of the rows, the default neighbour count, the default radius of
+@racket[nearest-neighbors-radius-neighbors-graph], the metric it searches
 by, the algorithm @racket['auto] resolved to, and that algorithm's index, @racket[#f] under
 @racket['brute]. @racket['minkowski] at p 1, 2 or @racket[+inf.0] searches as @racket['manhattan],
 @racket['euclidean] or @racket['chebyshev], and @racket[effective-p] is then @racket[#f].}
 
 @defproc[(nearest-neighbors-fit [X device-matrix?]
                                 [#:n-neighbors n-neighbors #,int32-count 5]
+                                [#:radius radius #,radius-range 1.0]
                                 [#:algorithm algorithm #,algorithms 'auto]
                                 [#:metric metric #,metrics 'euclidean]
                                 [#:p p #,p-range 2]
@@ -114,6 +118,7 @@ its metric (@racket[#f] under
 @examples[#:eval ev #:label #f
 (define-values (D I) (nearest-neighbors-kneighbors nn Q))
 (device-matrix->list* I)
+(device-matrix->list* D)
 (define-values (D₀ I₀) (nearest-neighbors-kneighbors nn #:n-neighbors 1))
 (device-matrix->list* I₀)
 (eval:error (nearest-neighbors-kneighbors nn #:n-neighbors 6))
@@ -134,11 +139,42 @@ under its own name.
 @examples[#:eval ev #:label #f
 (device-csr-matrix->list* (nearest-neighbors-kneighbors-graph nn Q))
 (device-csr-matrix->list* (nearest-neighbors-kneighbors-graph nn Q #:mode 'distance))
+(device-csr-matrix->list* (nearest-neighbors-kneighbors-graph nn #:n-neighbors 1))
 (eval:error (nearest-neighbors-kneighbors-graph nn Q #:mode 'weights))
+]}
+
+@defproc[(nearest-neighbors-radius-neighbors-graph
+          [result nearest-neighbors-result?]
+          [X (or/c #f device-matrix?) #f]
+          [#:radius radius (or/c #f #,radius-range) #f]
+          [#:mode mode (or/c 'connectivity 'distance) 'connectivity]
+          [#:resources resources device-resources? (current-device-resources)])
+         device-csr-matrix?]{
+The fitted rows within @racket[radius] (default: the fit's) of each row of X, as an m×n
+@racket[device-csr-matrix], or n×n without X, leaving out each row itself (a duplicate of it is
+kept). A pair is in when its float32 squared distance, summed over the columns in order, is at most
+the float32 square of @racket[radius] rounded to float32: a row exactly at @racket[radius] is in,
+and a radius of @racket[(sqrt 2)] rounds below √2. Each row holds its columns in ascending order
+and may be empty. Under @racket['distance] the data are the square roots of those sums, and a
+distance of 0 is stored; else 1.0. Data are float32, indices and indptr int32. It takes a fit
+under @racket['euclidean] on at most 3 columns, whatever its algorithm: an @racket['rbc] fit
+searches its index, any other builds one for the call. Rows far from the origin compared with
+their spacing make the search slower; centre X. Refused: a radius whose float32 rounding is 0 or
+infinite, a radius at or above about 3·10⁹ once the index's rounding allowance is added, a graph of
+more than 2³¹ − 1 entries, and what @racket[nearest-neighbors-kneighbors] refuses of
+@racket[result] and X. scikit-learn computes in float64, takes every metric and sorts rows only on
+request.
+@examples[#:eval ev #:label #f
+(device-csr-matrix->list* (nearest-neighbors-radius-neighbors-graph nn Q #:radius 1.5))
+(device-csr-matrix->list* (nearest-neighbors-radius-neighbors-graph nn Q #:radius 1.5 #:mode 'distance))
+(device-csr-matrix->list* (nearest-neighbors-radius-neighbors-graph nn #:radius 1.0))
+(eval:error (nearest-neighbors-radius-neighbors-graph nn Q #:radius 0))
+(eval:error (nearest-neighbors-radius-neighbors-graph (nearest-neighbors-fit X #:metric 'manhattan) Q))
 ]}
 
 @defproc[(nearest-neighbors-params [base (or/c #f hash?) #f]
                                    [#:n-neighbors n-neighbors #,int32-count 5]
+                                   [#:radius radius #,radius-range 1.0]
                                    [#:algorithm algorithm #,algorithms 'auto]
                                    [#:metric metric #,metrics 'euclidean]
                                    [#:p p #,p-range 2]
@@ -156,6 +192,7 @@ The hyperparameters of @racket[nearest-neighbors-fit] and @racket[nearest-neighb
 
 @defproc[(nearest-neighbors [params (or/c #f hash?) #f]
                             [#:n-neighbors n-neighbors #,int32-count 5]
+                            [#:radius radius #,radius-range 1.0]
                             [#:algorithm algorithm #,algorithms 'auto]
                             [#:metric metric #,metrics 'euclidean]
                             [#:p p #,p-range 2]
@@ -165,11 +202,14 @@ The hyperparameters of @racket[nearest-neighbors-fit] and @racket[nearest-neighb
                             [#:n-bits n-bits (integer-in 4 8) 8]
                             [#:resources resources (or/c #f device-resources?) #f])
          nearest-neighbors?]{
-The estimator: @racket[fit] (y ignored, no sample weight), @racket[kneighbors] and
-@racket[kneighbors-graph]. A refit leaves the previous fit's index live.
+The estimator: @racket[fit] (y ignored, no sample weight), @racket[kneighbors],
+@racket[kneighbors-graph] and @racket[radius-neighbors-graph]. A refit leaves the previous fit's
+index live.
 @examples[#:eval ev #:label #f
 (define-values (D* I*) (kneighbors (fit (nearest-neighbors #:n-neighbors 2) X) Q))
 (device-matrix->list* I*)
+(device-csr-matrix->list* (kneighbors-graph (fit (nearest-neighbors #:n-neighbors 2) X) Q))
+(device-csr-matrix->list* (radius-neighbors-graph (fit (nearest-neighbors #:radius 1.5) X) Q))
 ]}
 
 @defproc[(nearest-neighbors? [v any/c]) boolean?]{

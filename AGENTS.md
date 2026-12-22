@@ -12,7 +12,7 @@ Scope: clustering (k-means, DBSCAN, single-linkage agglomerative,
 spectral, HDBSCAN) and metrics (contingency, adjusted Rand, silhouette,
 trustworthiness, R², accuracy, mean squared error), preprocessing (standard
 scaling), decomposition (PCA) and manifold (UMAP, t-SNE, spectral embedding); epic #53 adds the rest of decomposition and
-manifold, and epic #97 linear models (ordinary least squares, `linear-regression`; ridge, `ridge`; lasso and elastic net, `lasso` and `elastic-net`; logistic regression, `logistic-regression`; minibatch SGD, `mbsgd-regressor` and `mbsgd-classifier`), and epic #167 support vector machines (binary `svc` in leg V0, #168), and epic #117 nearest neighbours (exact brute-force `nearest-neighbors` in leg N0, #118; the graph and the ivfflat, ivfpq and rbc indexes in leg N1, #119). `plans/layout.md` holds the owner's decisions;
+manifold, and epic #97 linear models (ordinary least squares, `linear-regression`; ridge, `ridge`; lasso and elastic net, `lasso` and `elastic-net`; logistic regression, `logistic-regression`; minibatch SGD, `mbsgd-regressor` and `mbsgd-classifier`), and epic #167 support vector machines (binary `svc` in leg V0, #168), and epic #117 nearest neighbours (exact brute-force `nearest-neighbors` in leg N0, #118; the graph and the ivfflat, ivfpq and rbc indexes in leg N1, #119; and the radius graph in leg N2, #120). `plans/layout.md` holds the owner's decisions;
 `plans/starting-notes.md` what rkt-raft established.
 
 ## Layout
@@ -32,7 +32,7 @@ A multi-package repository in typed-racket's style: every package is
 | `cuml-linear-model-lib/` (private) | cuml-linear-model-lib | `cuml/linear-model/private/`: the bodies and their `/who` forms; `glm.rkt`'s `glm-predict`, `flag`, `intercept-flag`, `alpha-value` and `real-value`, shared by the linear models; `elastic-net.rkt`'s `define-cd-result`, each coordinate-descent result struct with its predict; `native.rkt`'s `linear-model-label-jobs` and `current-label-classes-job` (tests count the label jobs by parameterizing it); `mbsgd.rkt`, both MBSGD estimators over one `sgdFit` job; the loader of `libcumlrkt_linear_model.so` |
 | `cuml-svm-lib/` | cuml-svm-lib | `cuml/svm`: `svc-params`, `svc-fit`, `svc-decision-function`, `svc-predict` and the `svc-result` struct (binary; `'precomputed` and multiclass refused) |
 | `cuml-svm-lib/` (private) | cuml-svm-lib | `cuml/svm/private/`: `kernel.rkt` (the kernel and solver settings and their refusals), `svc.rkt` (the bodies and `/who` forms), `native.rkt` (the loader of `libcumlrkt_svm.so`, `svm-label-jobs`, `current-label-classes-job`) |
-| `cuml-neighbors-lib/` | cuml-neighbors-lib | `cuml/neighbors`: `nearest-neighbors-params`, `nearest-neighbors-fit`, `nearest-neighbors-kneighbors`, `nearest-neighbors-kneighbors-graph` and the `nearest-neighbors-result` struct (brute force, ivfflat, ivfpq and rbc; the index a native model) |
+| `cuml-neighbors-lib/` | cuml-neighbors-lib | `cuml/neighbors`: `nearest-neighbors-params`, `nearest-neighbors-fit`, `nearest-neighbors-kneighbors`, `nearest-neighbors-kneighbors-graph`, `nearest-neighbors-radius-neighbors-graph` and the `nearest-neighbors-result` struct (brute force, ivfflat, ivfpq and rbc; the index a native model) |
 | `cuml-neighbors-lib/` (private) | cuml-neighbors-lib | `cuml/neighbors/private/`: `nearest-neighbors.rkt` (the bodies, `/who` forms, `metric-code`, `algorithm-code` and the refusals of the N0 and N1 decisions), `native.rkt` (the loader of `libcumlrkt_neighbors.so`) |
 | `cuml-core-lib/` (labels) | cuml-core-lib | `cuml/core/private/labels.rkt`: the label kinds, codes and class views every classifier shares, over a `label-jobs` struct of the family's `label_classes` and `label_encode` jobs (each family exports them with `CUMLRKT_LABEL_ENTRIES`, `shim/common/include/cumlrkt/label_entries.hpp`, and binds them with `define-label-jobs`, which also defines the family's `current-label-classes-job` parameter); `weight-view/who` (a device-vector or `#f`) and `y-rows/who` (y's length against X's rows); a device y's classes come from `label_classes`: `class-codes/who` runs it on every device y (svc), `fit-labels/who` only for a class-weight hash on at least one row, so a one-row y meets the same class-weight refusals as a host y before the shim's two-row minimum |
 | `cuml-core-lib/` (scalars) | cuml-core-lib | `cuml/core/private/scalars.rkt`: the hyperparameter checkers the families share, each converting to a flonum before it checks: `positive-value/who`, `nonnegative-value/who`, `finite-value/who`, `bounded-count/who` (`#:least`, default 1, to `int32-max`) and `narrowed/who` (a value that overflows float32, or rounds to 0 there when `#:positive`) |
@@ -347,6 +347,10 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   (`algorithm='brute'`) except a Jensen–Shannon NaN, which must be our 0;
   sklearn within the referee's ε. Ops `cuml-graph` and `sklearn-graph` do
   the same for the graph: indptr and data bitwise, indices up to ties.
+  `cuml-radius-graph` (rows sorted; Python's rows ⊆ ours, equal on
+  well-scaled data), `sklearn-radius-graph` (distance mode; differences only
+  at band pairs) and `rbc-radius-raw` (a record of U-N24 and U-N25, not
+  parity) do the radius graph.
 - *nn-graph.* `kneighbors-graph` is kneighbors' job with `layout` 1
   (connectivity) or 2 (distance): `graph_of` checks every index in 0..n−1
   before narrowing it to int32, writes indptr i·k and data as the distances
@@ -390,6 +394,24 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   fitted rows and `fit-method` stays `'rbc`. Exact to N0's L2 ε, not exactly (U-N16).
   `'auto` is rbc on 2 or 3 columns under euclidean or haversine with
   n-neighbors² ≤ n, else brute (Python's rule).
+- *nn-radius.* `radius-neighbors-graph` (`radius.cpp`, `radius_graph.cpp`,
+  `radius_device.{cu,hpp}`; the result and model checks are kneighbors'
+  `checked_result` in `result_checks.hpp`) takes euclidean on at most 3
+  columns under any fit: an rbc fit's index, else a temporary
+  `built_rbc` index held by `rbc_index`. cuVS's ball-cover search drops true
+  neighbours (U-N24) and reads padding as neighbours once fl32(r)² ≥ 2⁶³
+  (U-N25), so it runs at r′ = fl32(r) ⊕↑ δ, δ = `pruning_allowance`
+  ((4√γ_{d+3} + 2⁻¹⁹)·M + 2⁻²⁰·r, M the largest fitted or query row norm),
+  and its candidates are kept by the exact float32 test
+  fl32(Σ fl32((q−x)²)) ≤ fl32(fl32(r)²) (Python cuML's membership,
+  bitwise), self dropped by index. Pass 1 counts candidates, which are
+  batched to 2²⁷ per pass-2 call; kept counts are scanned to int32 indptr,
+  the fill sweep re-runs pass 2 (or reuses a single batch), and one sort by
+  row·2³² + column leaves rows ascending. Refusals in order: layout, metric
+  code, radius (S3), algorithm and model, the fitted rows (≤ 3 columns),
+  the query, then r′ ≥ 3037000448 (S7) before the index build, and more
+  than 2³¹ − 1 entries after the counting sweep (S8). Racket refuses R1–R9
+  first (radius re-checked from the result's `radius` field).
 - *nn-struct.* `struct-out nearest-neighbors-result` stays, and kneighbors
   re-scans the fitted rows: raft 0.3's `with-array-views` hands a native call
   a writable view of the result's X, so a result's rows can change after fit
@@ -660,11 +682,12 @@ The repo's own test support, in `cuml-test/cuml/tests/private/`:
 | `linear-centring-data` | the helpers `linear-laws-centring-test`, `linear-laws-centring-arms-test` and `linear-laws-centring-weighted-test` share: the float32 emulations of the shim's means (`medium-kernel-mean`, `strided-weighted-mean`, `serial-mean`), `weighted-mean`, the exact solves of a centred or moved problem (`centred-solve`, `moved-solve`), `failed-laws` (the T-laws a fit fails), `consistent`, `check-host-fit`, the bottom-eigenvector perturbations (`staged-bottom-vector`, `mean-radius`, `worst-y-epsilon`, `sherman-morrison-step`, `offset-grid`, `bottom-grid-fit`), `case-weights`, `case-staging` and `exact-norm` |
 | `real-linear-data` | the real-data cases (diabetes, mtcars, wine and breast-cancer from `datasets/core` by response, raw and standardised, unweighted and with seeded integer weights 1 to 4, in each dtype; each a `real-case` of the narrowed `lcase`, its exact `en-problem` and its `eigen-bracket`, made once per process; `real-lcase name arm dt` is one narrowed `lcase` alone; `offset-law-arms` is the offset arms by dtype on which the laws discriminate, every arm in both dtypes since #112, L1-e), and their checks against the exact solve: `check-real-lstsq` (every algorithm), `check-real-ridge` (both solvers over the ridge path), `check-real-elastic-net` (lasso, l1-ratio 0.5 and 0.1 over α_max·10^(−3k/5), and zeros just above α_max), `check-real-score` (each estimator's score against the exact R² of its own predictions, within `r2-bound`) and `check-real-refusal` (l1-ratio 0 at the ridge path's start); `test-real-set name` takes `#:dtypes`, `#:arms` (pairs of raw, standardised or `(offset . k)` (every column plus 2^k) and unweighted or weighted) and `#:checks` (lstsq, ridge, elastic-net and score by default, and refusal), so a slow set splits across files |
 | `logistic-data` | the logistic-regression fixtures: `blob-case` (dyadic Gaussian blobs as an `lr-case`), `separable-case`, `with-column`, `scaled-case`, `case-fit`, `setting-fit`, `case-y`; `fit-parts` as an `lr-fit`, `fit-flat`, `coef-flat`, `scaled-parts`, `gauged-fit`, `gauged-case-fit` (a case's gauged float64 fit at the tight tol and max-iter, with `#:C`, `#:sample-weight` and `#:class-weight`), `gauged-sklearn`, `correct`; the shared `setting`s (`default-setting`, `penalty-settings`), `default-tol`, `tight-tol`, `default-tol-cap`, `cutoff-message` and `cutoff-exn?`, `balanced-class-weights ys` (each class's exact n/(k n_c), as a hash), `repeated-rows c counts` (each row repeated its count of times, unweighted) and its inverse on labels, `collapsed labels counts` (one label per row of nonzero count) |
-| `neighbors-data` | the nearest-neighbors fixtures: `ncase`, `referee-cases` (3 shapes × 4 kinds × 2 seeds), `case-rows`, the row makers (`uniform-rows`, `offset-rows`, `clustered-rows`, `grid-rows`, `integer-rows`, `dyadic-rows`, `haversine-rows`, `simplex-rows`), `seeded`, `usable` (drops the rows cosine or correlation refuses), and `search`/`searched` (fit then search, on the device or as host lists) | the `neighbors-*` tests |
+| `neighbors-data` | the nearest-neighbors fixtures: `ncase`, `referee-cases` (3 shapes × 4 kinds × 2 seeds), `case-rows`, the row makers (`uniform-rows`, `offset-rows`, `clustered-rows`, `grid-rows`, `integer-rows`, `dyadic-rows`, `haversine-rows`, `simplex-rows`, and `offset-clustered-rows`, σ 1e-3 around 8 N(0,1) centres plus an offset, U-N24's cases), `seeded`, `usable` (drops the rows cosine or correlation refuses), and `search`/`searched` (fit then search, on the device or as host lists) | the `neighbors-*` tests |
 | `neighbors-oracle` | the exact referee: `exact-terms` (each pair's selection value and ε: rationals, integers for integral rows, the transcendental metrics in double from exact sums with a 2⁻⁴⁵ allowance), `check-rows` (R0–R3, and S2 with `#:self`), `check-referee`, `ratio-of`, `worst-ratios` (printed with `NEIGHBORS_RATIOS`), `tie-equal?` | the `neighbors-*` tests |
 | `neighbors-laws` | S, Z, Y, T, P and N, and the digits checks (`check-digits-integer`, `check-digits-self`, `check-digits-self-all`) | the `neighbors-*` law tests |
 | `neighbors-determinism-data` | D: the configurations, run in this process and in fresh ones (`run-program`) | `neighbors-determinism-test` |
 | `neighbors-twin-data` | the twins over `python/neighbors_twin.py`: `twin`, `twin-configs`, `check-cuml-twins` (TC), `check-sklearn-twins` (TS, R1–R3 on sklearn's distances; `#:graph` takes sklearn's distance graph and ours), `check-cuml-graph-twins` (G3), `neighbors-twin-params` | `neighbors-twin-test`, `neighbors-twin-sklearn-test`, `neighbors-real-digits-twin-test`, `neighbors-real-digits-sklearn-test`, `neighbors-graph-twin-test` |
+| `neighbors-radius-oracle` | the radius graph's exact float32 referee (`radius-referee`, `check-radius-referee`), `radius-searched` (fit then radius graph), `graph-lists`, `radius-rows` | the `neighbors-radius-*` tests, `neighbors-twin-data`, `neighbors-determinism-data` |
 | `neighbors-graph-data` | `graph-parts` (a CSR's indptr, indices and data as host lists), `graph-rows` (a flat list cut into rows of k), `stepped-indptr` (0, k, …, mk) | `neighbors-graph-test`, `neighbors-graph-twin-test`, `nearest-neighbors-estimator-test`, `neighbors-twin-data` |
 | `neighbors-digits` | `digits` (the 1797 digits rows as float64 host lists) and `queries` (every ninth row) | the `neighbors-real-digits-*` tests, `neighbors-ivf-recall-digits-test` |
 | `neighbors-recall` | A5: `recall` (recall@10 against exact float64 distances, a hit within 1e-6 relative of the k-th), `exact-distances`, `configs` (the four IVF settings d, f, p, q), `bars`, `check-recall-bars` (3 builds per setting, each at least its bar) | the `neighbors-ivf-recall-*` tests |
