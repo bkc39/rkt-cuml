@@ -65,20 +65,88 @@
                      (inner_product . inner-product)))
 
 ;; cuVS 26.8.1's index<IdxT>::calculate_pq_dim, the pq_dim it builds with for M 0.
+(define wide-pq-columns 128)
+(define pq-dim-step 32)
+(define bits-per-byte 8)
+
 (define (cuvs-pq-dim columns)
   (define halved
-    (if (>= columns 128)
+    (if (>= columns wide-pq-columns)
         (quotient columns 2)
         columns))
-  (define rounded (* 32 (quotient halved 32)))
+  (define rounded (* pq-dim-step (quotient halved pq-dim-step)))
   (if (positive? rounded)
       rounded
       (arithmetic-shift 1 (sub1 (integer-length halved)))))
 
+(struct index-request (rows columns metric nlist M bits))
+
+(define (check-rbc-columns who request)
+  (match-define (struct* index-request ([columns columns])) request)
+  (when (> columns 3)
+    (logic-error "~a: algorithm 'rbc: X: expected at most 3 columns, got ~a" who columns)))
+
+(define (check-cosine-columns who request)
+  (match-define (struct* index-request ([columns columns] [metric metric])) request)
+  (when (and (eq? metric 'cosine) (< columns 2))
+    (logic-error "~a: metric 'cosine: algorithm 'ivfflat: X: expected at least 2 columns, got ~a"
+                 who
+                 columns)))
+
+(define (check-nlist who request)
+  (match-define (struct* index-request ([rows rows] [nlist nlist])) request)
+  (when (> nlist rows)
+    (logic-error "~a: nlist: expected at most ~a (the rows of X), got ~a" who rows nlist)))
+
+(define (check-M who request)
+  (match-define (struct* index-request ([columns columns] [M M])) request)
+  (when (and M (> M columns))
+    (logic-error "~a: M: expected at most ~a (the columns of X), got ~a" who columns M)))
+
+(define (check-whole-codes who request)
+  (match-define (struct* index-request ([columns columns] [M M] [bits bits])) request)
+  (define pq-dim (or M (cuvs-pq-dim columns)))
+  (unless (zero? (modulo (* pq-dim bits) bits-per-byte))
+    (logic-error
+     (string-append "~a: M: expected M times n-bits to be a multiple of 8, got ~a times ~a; "
+                    "change #:M or #:n-bits")
+     who
+     (or M (format "~a (cuVS's choice for d = ~a)" pq-dim columns))
+     bits)))
+
+(define index-checks
+  (hasheq 'rbc-columns
+          check-rbc-columns
+          'cosine-columns
+          check-cosine-columns
+          'nlist
+          check-nlist
+          'M
+          check-M
+          'whole-codes
+          check-whole-codes))
+
+(struct index-method (metrics nprobe checks))
+
+(define (method metrics nprobe . tags)
+  (index-method metrics nprobe (map (lambda (tag) (hash-ref index-checks tag)) tags)))
+
+(define ivf-metrics '(euclidean sqeuclidean cosine inner-product))
+
 (define index-methods
-  '((ivfflat (euclidean sqeuclidean cosine inner-product) 2 (nlist))
-    (ivfpq (euclidean sqeuclidean cosine inner-product) 3 (nlist M whole-codes))
-    (rbc (euclidean haversine) #f (rbc-columns))))
+  (hasheq 'brute
+          (method #f #f)
+          'auto
+          (method #f #f)
+          'ivfflat
+          (method ivf-metrics 2 'cosine-columns 'nlist)
+          'ivfpq
+          (method ivf-metrics 3 'nlist 'M 'whole-codes)
+          'rbc
+          (method '(euclidean haversine) #f 'rbc-columns)))
+
+(define (method-of algorithm)
+  (hash-ref index-methods algorithm))
 
 (define/who (algorithm-value who algorithm)
   (if (or (eq? algorithm 'auto) (<= 0 (algorithm-code algorithm)))
@@ -93,51 +161,20 @@
 (define (quoted-choices symbols)
   (string-join (map (lambda (s) (format "'~a" s)) symbols) ", " #:before-last " or "))
 
-(define (supported who method metric)
-  (match (assq method index-methods)
-    [(list _ metrics _ _)
-     #:when (not (memq metric metrics))
-     (logic-error "~a: metric: '~a is not supported by '~a; expected ~a"
-                  who
-                  metric
-                  method
-                  (quoted-choices metrics))]
-    [_ (void)]))
+(define (refuse-unsupported who algorithm metric)
+  (define metrics (index-method-metrics (method-of algorithm)))
+  (unless (or (not metrics) (memq metric metrics))
+    (logic-error "~a: metric: '~a is not supported by '~a; expected ~a"
+                 who
+                 metric
+                 algorithm
+                 (quoted-choices metrics))))
 
-(define (index-fits who method rows columns nlist M bits)
-  (define bounds
-    (match (assq method index-methods)
-      [(list _ _ _ bounds) bounds]
-      [#f '()]))
-  (for ([bound (in-list bounds)])
-    (case bound
-      [(rbc-columns)
-       (when (> columns 3)
-         (logic-error "~a: algorithm 'rbc: X: expected at most 3 columns, got ~a" who columns))]
-      [(nlist)
-       (when (> nlist rows)
-         (logic-error "~a: nlist: expected at most ~a (the rows of X), got ~a" who rows nlist))]
-      [(M)
-       (when (and M (> M columns))
-         (logic-error "~a: M: expected at most ~a (the columns of X), got ~a" who columns M))]
-      [(whole-codes)
-       (define pq-dim (or M (cuvs-pq-dim columns)))
-       (unless (zero? (modulo (* pq-dim bits) 8))
-         (logic-error
-          (string-append "~a: M: expected M times n-bits to be a multiple of 8, got ~a times ~a; "
-                         "change #:M or #:n-bits")
-          who
-          (or M (format "~a (cuVS's choice for d = ~a)" pq-dim columns))
-          bits))])))
+(define (index-fits who algorithm request)
+  (for ([check (in-list (index-method-checks (method-of algorithm)))])
+    (check who request)))
 
-(define (default-nprobe method)
-  (match (assq method index-methods)
-    [(list _ _ nprobe _) nprobe]
-    [#f #f]))
-
-(define rbc-metrics
-  (match (assq 'rbc index-methods)
-    [(list _ metrics _ _) metrics]))
+(define rbc-metrics (index-method-metrics (method-of 'rbc)))
 
 (define (resolved method rows columns metric k)
   (cond
@@ -200,7 +237,7 @@
   (define pq-dim (optional-count who 'M (hash-ref params 'M)))
   (define bits (bounded-count/who who 'n-bits (hash-ref params 'n-bits) #:least 4 #:most 8))
   (define-values (searched searched-p) (effective named p₀))
-  (supported who requested searched)
+  (refuse-unsupported who requested searched)
   (define-values (rows columns) (some-rows who X))
   (when (zero? columns)
     (logic-error "~a: X: expected at least 1 column, got 0" who))
@@ -211,7 +248,7 @@
      columns))
   (when (and (eq? named 'correlation) (= columns 1))
     (logic-error "~a: metric 'correlation: X: expected at least 2 columns, got 1" who))
-  (index-fits who requested rows columns lists pq-dim bits)
+  (index-fits who requested (index-request rows columns searched lists pq-dim bits))
   (define method (resolved requested rows columns searched k))
   (define out (deposit-for/who who resources))
   (define model-out (deposit-for/who who resources))
@@ -225,7 +262,7 @@
                             (or searched-p 0.0)
                             (algorithm-code method)
                             lists
-                            (or probes (default-nprobe method) 0)
+                            (or probes (index-method-nprobe (method-of method)) 0)
                             (or pq-dim 0)
                             bits))
   (match-define (list copy) (deposit->list out))
@@ -236,25 +273,31 @@
                             searched
                             searched-p
                             method
-                            (fitted-index who method model-out opaque-bytes)))
+                            (fitted-index who method model-out opaque-bytes copy)))
 
-(define (fitted-index who method model-out opaque-bytes)
-  (cond
-    [(eq? method 'brute) #f]
-    [else
-     (define-values (model _)
-       (deposit->native-model/who who
-                                  method
-                                  model-out
-                                  cuml-neighbors-model-release-job
-                                  #:opaque-bytes opaque-bytes))
-     model]))
+(define index-rows (make-ephemeron-hasheq))
+
+(define (native-index who method model-out opaque-bytes)
+  (define-values (model _)
+    (deposit->native-model/who who
+                               method
+                               model-out
+                               cuml-neighbors-model-release-job
+                               #:opaque-bytes opaque-bytes))
+  model)
+
+(define (keeping index rows)
+  (hash-set! index-rows index rows)
+  index)
+
+(define (fitted-index who method model-out opaque-bytes copy)
+  (and (not (eq? method 'brute)) (keeping (native-index who method model-out opaque-bytes) copy)))
 
 (define (index-anchor who method index)
+  (define brute? (eq? method 'brute))
   (cond
-    [(and (eq? method 'brute) index)
-     (logic-error "~a: result: index: expected #f under 'brute, got ~e" who index)]
-    [(eq? method 'brute) #f]
+    [(and brute? index) (logic-error "~a: result: index: expected #f under 'brute, got ~e" who index)]
+    [brute? #f]
     [else (live-anchor/who who index method)]))
 
 (define (neighbour-count who k rows query?)
