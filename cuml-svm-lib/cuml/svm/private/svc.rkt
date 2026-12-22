@@ -2,7 +2,7 @@
 
 (require (only-in cuml/core/private/define-who define/who)
          (only-in cuml/core/private/deposit deposit-for/who)
-         (only-in cuml/core/private/hyperparameters bound-params define-codes define-hyperparameters)
+         (only-in cuml/core/private/hyperparameters bound-params define-hyperparameters)
          (only-in cuml/core/private/label-codes prop:label-codes)
          (only-in cuml/core/private/labels
                   class-codes/who
@@ -11,15 +11,19 @@
                   label-codes/who
                   label-kind?
                   list-kind?
-                  weight-view/who
-                  y-kind/who
-                  y-rows/who)
+                  y-kind/who)
          (only-in cuml/core/private/logic-error logic-error)
          (only-in racket/match match match* match-define struct*)
-         (only-in raft current-device-resources device-matrix? dtype shape)
+         (only-in raft current-device-resources)
          (only-in raft/unsafe deposit->list)
-         (only-in "kernel.rkt" kernel-code svm-kernel svm-settings/who svm-solver)
-         (only-in "native.rkt" cuml-svm-svc-apply-job cuml-svm-svc-fit-job svm-label-jobs))
+         (only-in "apply.rkt"
+                  checked-columns/who
+                  decision-values/who
+                  fit-settings/who
+                  float-matrix/who
+                  svm-kernel-fit)
+         (only-in "kernel.rkt" svm-kernel svm-solver)
+         (only-in "native.rkt" cuml-svm-svc-fit-job svm-label-jobs))
 
 (provide (struct-out svc-result)
          svc-decision-function
@@ -64,18 +68,6 @@
   [max-iter #f]
   [nochange-steps 1000])
 
-(define float-dtypes '(float32 float64))
-
-(define (float-matrix who X #:dtype [dt #f])
-  (define allowed
-    (if dt
-        (list dt)
-        float-dtypes))
-  (define wanted (or dt "float32 or float64"))
-  (if (and (device-matrix? X) (memq (dtype X) allowed))
-      X
-      (logic-error "~a: X: expected a device-matrix of ~a, got ~e" who wanted X)))
-
 (define ((two-classes who) classes)
   (match classes
     [(list _ _) (void)]
@@ -96,17 +88,12 @@
                      #:sample-weight [sample-weight #f]
                      #:hyperparameters svc-params
                      #:resources [resources (current-device-resources)])
-  (float-matrix who X)
+  (float-matrix/who who X)
   (define kind (y-kind/who who y))
-  (define params (bound-params svc-params))
-  (define-values (kernel-settings solver-settings) (svm-settings/who who params (dtype X)))
+  (define-values (kernel-settings solver-settings w)
+    (fit-settings/who who X y (bound-params svc-params) sample-weight))
   (match-define (svm-kernel code degree₀ mode gamma₀ coef0₀ cache) kernel-settings)
-  (match-define (svm-solver C₀ tol₀ max-iter₀ nochange) solver-settings)
-  (define w (weight-view/who who sample-weight))
-  (match-define (list rows _) (shape X))
-  (when (zero? rows)
-    (logic-error "~a: X: expected at least 1 row, got 0" who))
-  (y-rows/who who rows y)
+  (match-define (svm-solver C₀ tol₀ _ max-iter₀ nochange) solver-settings)
   (define-values (classes codes)
     (class-codes/who who svm-label-jobs kind y (two-classes who) resources))
   (define out (deposit-for/who who resources))
@@ -146,20 +133,9 @@
               coef0₀
               cache))
 
-(define (checked-result who result X)
+(define (applied who result X mode resources)
   (unless (svc-result? result)
     (logic-error "~a: result: expected an svc-result, got ~e" who result))
-  (match-define (struct* svc-result ([support-vectors sv])) result)
-  (match-define (list _ columns) (shape sv))
-  (float-matrix who X #:dtype (dtype sv))
-  (match-define (list _ given) (shape X))
-  (unless (= given columns)
-    (logic-error "~a: X: expected ~a columns, got ~a" who columns given)))
-
-(define-codes apply-mode [decision 0] [labels 1])
-
-(define (applied who result X mode resources)
-  (checked-result who result X)
   (match-define (struct* svc-result
                          ([support-vectors sv] [dual-coef dual]
                                                [intercept intercept]
@@ -171,24 +147,13 @@
                                                [coef0 coef0]
                                                [cache-size cache]))
     result)
-  (define classes-view (and (eq? mode 'labels) (class-view kind classes resources)))
-  (define out (deposit-for/who who resources))
-  (cuml-svm-svc-apply-job who
-                          resources
-                          X
-                          sv
-                          dual
-                          intercept
-                          classes-view
-                          out
-                          (kernel-code kernel)
-                          degree
-                          gamma
-                          coef0
-                          cache
-                          (apply-mode mode))
-  (match-define (list v) (deposit->list out))
-  v)
+  (checked-columns/who who sv X)
+  (decision-values/who who
+                       (svm-kernel-fit sv dual intercept kernel degree gamma coef0 cache)
+                       X
+                       resources
+                       #:classes (and (eq? mode 'labels) (class-view kind classes resources))
+                       #:mode mode))
 
 (define/who (svc-decision-function who result X #:resources [resources (current-device-resources)])
   (applied who result X 'decision resources))

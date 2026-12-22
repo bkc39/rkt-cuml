@@ -17,7 +17,7 @@
          (only-in threading ~>)
          (only-in "private/common-data.rkt" on-vector)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" dyadic-blobs svc-result->svm-fit))
+         (only-in "private/svm-data.rkt" alternating-weights dyadic-blobs result->svm-fit))
 
 (test-case "parameters round-trip and print"
   (define e (svc #:C 2.5 #:kernel 'poly #:degree 2 #:gamma 'auto))
@@ -36,20 +36,17 @@
   (for ([dt (in-list dtypes)])
     (test-case (format "~a" dt)
       (define X (on-matrix rows dt))
-      (define w
-        (on-vector (for/list ([i (in-range 120)])
-                     (if (odd? i) 2.0 1.0))
-                   dt))
+      (define w (on-vector (alternating-weights 120) dt))
       (define e (fit (svc #:kernel 'rbf #:C 2.0) X labels #:sample-weight w))
       (define r (svc-fit X labels #:kernel 'rbf #:C 2.0 #:sample-weight w))
       (check-true (fitted? e))
-      (check-equal? (svc-result->svm-fit (svc-model e)) (svc-result->svm-fit r))
+      (check-equal? (result->svm-fit (svc-model e)) (result->svm-fit r))
       (check-equal? (predict e X) (svc-predict r X))
       (check-equal? (device-vector->list (decision-function e X))
                     (device-vector->list (svc-decision-function r X)))
       (check-equal? (score e X labels)
                     (~> (count equal? (svc-predict r X) labels) (/ 120) exact->inexact))
       (check-equal?
-       (svc-result->svm-fit
+       (result->svm-fit
         (svc-model (fit (svc) X labels #:sample-weight (on-vector (make-list 120 1.0) dt))))
-       (svc-result->svm-fit (svc-model (fit (svc) X labels)))))))
+       (result->svm-fit (svc-model (fit (svc) X labels)))))))

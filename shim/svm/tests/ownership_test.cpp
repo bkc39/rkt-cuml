@@ -8,6 +8,7 @@
 #include <cuml/common/logger.hpp>
 #include <cuml/matrix/kernel_params.hpp>
 #include <cuml/svm/svc.hpp>
+#include <cuml/svm/svr.hpp>
 #include <optional>
 #include <raft/core/handle.hpp>
 #include <random>
@@ -53,7 +54,7 @@ void expect_rebuilt_bitwise(int kernel, int n, int d) {
   std::vector<T> decisions;
   std::vector<T> labels;
   std::vector<T> unique;
-  std::optional<cumlrkt::svm::svc_parts<T>> kept;
+  std::optional<cumlrkt::svm::svm_parts<T>> kept;
   {
     ML::SVM::SvmModel<T> model{};
     model.support_matrix.nnz = -1;
@@ -66,7 +67,7 @@ void expect_rebuilt_bitwise(int kernel, int n, int d) {
     unique = on_host(model.unique_labels, 2, h);
     kept.emplace(copy_out(h, model));
   }
-  cumlrkt::svm::svc_parts<T>& parts = *kept;
+  cumlrkt::svm::svm_parts<T>& parts = *kept;
   const int ns = static_cast<int>(parts.n_support);
   ASSERT_GT(ns, 0);
   rmm::device_uvector<T> columns(static_cast<std::size_t>(ns) * d,
@@ -109,6 +110,74 @@ TEST_P(ownership, O1_rebuilt_predicts_bitwise) {
 }
 
 INSTANTIATE_TEST_SUITE_P(svc, ownership,
+                         ::testing::Combine(::testing::Values(0, 1, 2, 3),
+                                            ::testing::Bool(),
+                                            ::testing::Bool()),
+                         [](const auto& info) {
+                           return std::string("kernel") +
+                                  std::to_string(std::get<0>(info.param)) +
+                                  (std::get<1>(info.param) ? "_f64" : "_f32") +
+                                  (std::get<2>(info.param) ? "_large"
+                                                           : "_small");
+                         });
+
+template <typename T>
+void expect_svr_rebuilt_bitwise(int kernel, int n, int d) {
+  const raft::handle_t h;
+  problem<T> p = regression<T>(n, d, static_cast<unsigned>(n + d + kernel));
+  auto x = on_device(p.columns, h);
+  auto y = on_device(p.labels, h);
+  ML::matrix::KernelParams k{static_cast<ML::matrix::KernelType>(kernel), 3,
+                             1.0 / d, kernel_coef0};
+  const ML::SVM::SvmParameter param = svr_defaults();
+  std::vector<T> predictions;
+  std::optional<cumlrkt::svm::svm_parts<T>> kept;
+  {
+    ML::SVM::SvmModel<T> model{};
+    model.support_matrix.nnz = -1;
+    const model_guard<T> guard{h, model};
+    ML::SVM::svrFit(h, x.data(), n, d, y.data(), param, k, model,
+                    static_cast<const T*>(nullptr));
+    settle(h);
+    EXPECT_EQ(model.n_classes, 0);
+    EXPECT_EQ(model.unique_labels, nullptr);
+    predictions = predicted(h, x.data(), n, d, k, model, false);
+    kept.emplace(copy_out(h, model));
+  }
+  cumlrkt::svm::svm_parts<T>& parts = *kept;
+  const int ns = static_cast<int>(parts.n_support);
+  ASSERT_GT(ns, 0);
+  rmm::device_uvector<T> columns(static_cast<std::size_t>(ns) * d,
+                                 stream_of(h));
+  to_columns(h, parts.support_vectors.data(), ns, d,
+             static_cast<const T*>(nullptr), columns.data(), 0);
+  const T b = on_host(parts.intercept.data(), 1, h)[0];
+  const ML::SVM::SvmModel<T> again =
+      rebuilt<T>({.n_support = ns,
+                  .n_cols = d,
+                  .b = b,
+                  .dual = parts.dual.data(),
+                  .support_columns = columns.data()});
+  EXPECT_TRUE(
+      bitwise(predicted(h, x.data(), n, d, k, again, false), predictions));
+}
+
+class svr_ownership
+    : public ::testing::TestWithParam<std::tuple<int, bool, bool>> {};
+
+TEST_P(svr_ownership, O1_rebuilt_predicts_bitwise) {
+  CUMLRKT_REQUIRE_GPU();
+  const auto [kernel, wide, large] = GetParam();
+  const int n = large ? large_rows : small_rows;
+  const int d = large ? large_cols : small_cols;
+  if (wide) {
+    expect_svr_rebuilt_bitwise<double>(kernel, n, d);
+  } else {
+    expect_svr_rebuilt_bitwise<float>(kernel, n, d);
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(svr, svr_ownership,
                          ::testing::Combine(::testing::Values(0, 1, 2, 3),
                                             ::testing::Bool(),
                                             ::testing::Bool()),

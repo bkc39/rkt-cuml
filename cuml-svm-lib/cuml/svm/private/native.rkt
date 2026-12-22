@@ -11,11 +11,12 @@
          racket/runtime-path
          (only-in raft/unsafe define-job))
 
-(provide current-label-classes-job
+(provide cuml-svm-apply-job
+         current-label-classes-job
          cuml-svm-label-classes-job
          cuml-svm-label-encode-job
-         cuml-svm-svc-apply-job
          cuml-svm-svc-fit-job
+         cuml-svm-svr-fit-job
          libcuml-version
          svm-label-jobs)
 
@@ -49,9 +50,32 @@
                     (out _int32))
             #:exn exn:fail:cuml)
 
-(define-job cuml-svm-svc-apply-job
+(define-job cuml-svm-svr-fit-job
             library
-            "cuml_svm_svc_apply_job"
+            "cuml_svm_svr_fit_job"
+            (handle view
+                    view
+                    view
+                    deposit
+                    _int32
+                    _int32
+                    _int32
+                    _double
+                    _double
+                    _double
+                    _double
+                    _double
+                    _double
+                    _int32
+                    _int32
+                    (out _double)
+                    (out _int32)
+                    (out _int32))
+            #:exn exn:fail:cuml)
+
+(define-job cuml-svm-apply-job
+            library
+            "cuml_svm_apply_job"
             (handle view view view view view deposit _int32 _int32 _double _double _double _int32)
             #:exn exn:fail:cuml)
 

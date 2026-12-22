@@ -1,50 +1,70 @@
 #lang racket/base
 
-(require (only-in cuml/svm svc-decision-function)
+(require (for-syntax racket/base
+                     syntax/parse/pre)
          (only-in math/bigfloat bf bf-precision bfexp bftanh bigfloat->rational)
          (only-in racket/flonum flsingle)
-         (only-in racket/list count first)
+         (only-in racket/list append* count first make-list)
          (only-in racket/match match match-define struct*)
-         (only-in rackunit check-true test-case)
-         (only-in raft device-vector->list)
+         (only-in rackunit check-equal? check-pred check-true test-case)
+         (only-in raft/tests/private/gpu test-gpu)
+         (only-in syntax/parse/define define-syntax-parse-rule)
          (only-in threading ~>)
          (only-in "common-data.rkt" gamma unit-roundoff)
          (only-in "exact-algebra.rkt" dot)
-         (only-in "linear-data.rkt" check-law-case law-case on-matrix)
+         (only-in "linear-data.rkt" check-law-case dtypes law-case on-matrix)
          (only-in "svm-data.rkt"
                   case-fit
+                  decisions
+                  fit-tol
                   fresh-rows
-                  kkt-cases
-                  svc-result->svm-fit
+                  kernels
+                  result->svm-fit
                   svm-case
                   svm-case-dtype
                   svm-case-kernel
                   svm-case-name
                   svm-fit
+                  svm-fit-classes
+                  svr-case-epsilon
+                  svr-case?
                   weighted-cases))
 
 (provide (struct-out kkt)
+         balance-bound
+         cases-of
+         check-cases
          check-kkt
          check-referee
          check-weighted-kkt
          decision-bound
          decision-ratio
+         exact
          exact-decision
          exact-kernel
+         exact-rows
+         fit-kernel
          kkt-bounds
          kkt-of
+         narrow
+         narrowed
          penalties
-         signed-labels)
+         penalties-of
+         rounded
+         signed-labels
+         spread-duals
+         stepped
+         test-gpu-part)
 
 (struct kkt
-        (signs-agree box-excess
-                     balance
-                     gap
-                     violation
-                     zero-weight-alpha
-                     support-exact
-                     rows-exact
-                     counts)
+        (duals-nonnegative box-excess
+                           balance
+                           gap
+                           violation
+                           zero-weight-alpha
+                           support-exact
+                           rows-exact
+                           counts)
   #:transparent)
 
 (define (exact v)
@@ -81,15 +101,29 @@
   (for/list ([v (in-list y)])
     (if (equal? v positive) 1 -1)))
 
+(define (narrow dt v)
+  (define single (if (eq? dt 'float32) flsingle values))
+  (~> v real->double-flonum single))
+
+(define (narrowed dt vs)
+  (map (lambda (v) (narrow dt v)) vs))
+
 (define (rounded dt v)
-  (define narrow (if (eq? dt 'float32) flsingle values))
-  (~> v exact->inexact narrow exact))
+  (exact (narrow dt v)))
+
+(define (stepped dt v k)
+  (define size (if (eq? dt 'float32) 4 8))
+  (define bits (integer-bytes->integer (real->floating-point-bytes v size) #t))
+  (floating-point-bytes->real (integer->integer-bytes (+ bits k) size #t)))
+
+(define (penalties-of C w n dt)
+  (define CT (rounded dt C))
+  (for/list ([wi (in-list (or w (make-list n 1)))])
+    (rounded dt (* CT wi))))
 
 (define (penalties c)
   (match-define (struct* svm-case ([C C] [w w] [y y] [dtype dt])) c)
-  (define CT (rounded dt C))
-  (for/list ([wi (in-list (or w (map (lambda (_) 1) y)))])
-    (rounded dt (* CT wi))))
+  (penalties-of C w (length y) dt))
 
 (define (kkt-bounds dt tol)
   (if (eq? dt 'float32)
@@ -107,13 +141,43 @@
   (define u (exact (unit-roundoff dt)))
   (+ (* 2 u n-iter (apply max Cs)) (* (gamma (length dual) u) total)))
 
+(struct variable (sign alpha C f))
+
+(define (variables c fit gs duals Cs)
+  (match-define (struct* svm-case ([y y₀] [dtype dt])) c)
+  (define ε (and (svr-case? c) (rounded dt (svr-case-epsilon c))))
+  (if (svr-case? c)
+      (append* (for/list ([g (in-list gs)]
+                          [v (in-list y₀)]
+                          [C (in-list Cs)]
+                          [d (in-vector duals)])
+                 (define f (- g (rounded dt v)))
+                 (list (variable 1 (max d 0) C (+ f ε)) (variable -1 (max (- d) 0) C (- f ε)))))
+      (for/list ([g (in-list gs)]
+                 [y (in-list (signed-labels (svm-fit-classes fit) y₀))]
+                 [C (in-list Cs)]
+                 [d (in-vector duals)])
+        (variable y (* y d) C (- g y)))))
+
+(define (support-counts c dual)
+  (if (svr-case? c)
+      (list (count (lambda (d) (not (zero? d))) dual))
+      (list (count negative? dual) (count positive? dual))))
+
+(define (in-up? v)
+  (match-define (variable y a C _) v)
+  (or (and (> y 0) (< a C)) (and (< y 0) (> a 0))))
+
+(define (in-low? v)
+  (match-define (variable y a C _) v)
+  (or (and (< y 0) (< a C)) (and (> y 0) (> a 0))))
+
 (define (kkt-of c fit)
-  (match-define (struct* svm-case ([X X₀] [y y₀] [w w] [dtype dt])) c)
+  (match-define (struct* svm-case ([X X₀] [dtype dt])) c)
   (match-define (struct* svm-fit
                          ([sv sv₀] [support support]
                                    [dual dual₀]
                                    [b b₀]
-                                   [classes classes]
                                    [n-support n-support]
                                    [n-iter n-iter]))
     fit)
@@ -121,49 +185,31 @@
   (define sv (exact-rows sv₀))
   (define dual (map exact dual₀))
   (define b (exact b₀))
-  (define ys (signed-labels classes y₀))
   (define Cs (penalties c))
-  (define n (length X))
   (define k (fit-kernel fit))
-  (define duals (spread-duals n support dual))
-  (define alphas
-    (for/list ([y (in-list ys)]
-               [i (in-naturals)])
-      (* y (vector-ref duals i))))
-  (define fs
-    (for/list ([x (in-list X)]
-               [y (in-list ys)])
-      (- (for/sum ([s (in-list sv)] [d (in-list dual)]) (* d (k s x))) y)))
-  (define (in-up? y a C)
-    (or (and (> y 0) (< a C)) (and (< y 0) (> a 0))))
-  (define (in-low? y a C)
-    (or (and (< y 0) (< a C)) (and (> y 0) (> a 0))))
+  (define duals (spread-duals (length X) support dual))
+  (define gs
+    (for/list ([x (in-list X)])
+      (for/sum ([s (in-list sv)] [d (in-list dual)]) (* d (k s x)))))
+  (define vs (variables c fit gs duals Cs))
   (define (over pred)
-    (for/list ([f (in-list fs)]
-               [y (in-list ys)]
-               [a (in-list alphas)]
-               [C (in-list Cs)]
-               #:when (pred y a C))
-      f))
+    (for/list ([v (in-list vs)]
+               #:when (pred v))
+      (variable-f v)))
   (define highest-low (apply max (over in-low?)))
   (define lowest-up (apply min (over in-up?)))
   (define total (for/sum ([d (in-list dual)]) (abs d)))
-  (define signs (list->vector ys))
   (define rows (list->vector X₀))
-  (define signs-agree
-    (for/and ([i (in-list support)]
-              [d (in-list dual)])
-      (= (if (positive? d) 1 -1) (vector-ref signs i))))
+  (define duals-nonnegative
+    (for/and ([v (in-list vs)])
+      (>= (variable-alpha v) 0)))
   (define box-excess
     (for/fold ([worst 0])
-              ([a (in-list alphas)]
-               [C (in-list Cs)]
-               #:when (positive? C))
-      (max worst (/ a C))))
+              ([v (in-list vs)]
+               #:when (positive? (variable-C v)))
+      (max worst (/ (variable-alpha v) (variable-C v)))))
   (define zero-weight-alpha
-    (if w
-        (for/sum ([a (in-list alphas)] [wi (in-list w)] #:when (zero? wi)) (abs a))
-        0))
+    (for/sum ([v (in-list vs)] #:when (zero? (variable-C v))) (abs (variable-alpha v))))
   (define lengths-agree (= (length sv) (length support) (length dual) (apply + n-support)))
   (define support-exact
     (and lengths-agree (andmap (lambda (d) (not (zero? d))) dual) (apply < support)))
@@ -172,11 +218,11 @@
          (for/and ([s (in-list sv)]
                    [i (in-list support)])
            (equal? s (map (lambda (v) (rounded dt v)) (vector-ref rows i))))))
-  (define counts (equal? n-support (list (count negative? dual) (count positive? dual))))
+  (define counts (equal? n-support (support-counts c dual)))
   (define balance (/ (abs (apply + dual)) (balance-bound dt n-iter Cs dual total)))
   (define gap (- highest-low lowest-up))
   (define violation (max (+ highest-low b) (- (- b) lowest-up)))
-  (kkt signs-agree
+  (kkt duals-nonnegative
        box-excess
        balance
        gap
@@ -233,47 +279,78 @@
            [(zero? gap) 0]
            [else +inf.0]))))
 
+(define current-part (make-parameter #f))
+
+(define-syntax-parse-rule (test-gpu-part title:expr
+                                         #:part i:exact-positive-integer
+                                         #:of k:exact-positive-integer
+                                         body:expr ...+)
+  #:fail-unless (<= (syntax-e #'i) (syntax-e #'k)) "expected #:part at most #:of"
+  (test-gpu (format "~a, part ~a of ~a" title i k)
+    (parameterize ([current-part (cons (- i 1) k)])
+      body ...)))
+
+(define (in-part cases)
+  (match (current-part)
+    [#f cases]
+    [(cons i k)
+     (for/list ([c (in-list cases)]
+                [j (in-naturals)]
+                #:when (= (modulo j k) i))
+       c)]))
+
+(define (cases-of cases
+                  #:dtypes [chosen-dtypes dtypes]
+                  #:kernels [chosen-kernels kernels]
+                  #:epsilon [epsilon #f])
+  (for/list ([c (in-list cases)]
+             #:when (memq (svm-case-dtype c) chosen-dtypes)
+             #:when (memq (svm-case-kernel c) chosen-kernels)
+             #:when (or (not epsilon) (and (svr-case? c) (eqv? (svr-case-epsilon c) epsilon))))
+    c))
+
+(define (check-cases cases check)
+  (define chosen (in-part cases))
+  (check-pred pair? chosen "the selection has no case")
+  (for ([c (in-list chosen)])
+    (test-case (svm-case-name c)
+      (check c))))
+
 (define fresh 200)
 
-(define (check-referee kernels #:dtypes [dtypes '(float32 float64)] #:half [half #f])
-  (define chosen
-    (for/list ([c (in-list (kkt-cases))]
-               #:when (memq (svm-case-kernel c) kernels)
-               #:when (memq (svm-case-dtype c) dtypes))
-      c))
-  (for ([c (in-list chosen)]
-        [i (in-naturals)]
-        #:when (or (not half) (= (modulo i 2) half)))
-    (match-define (struct* svm-case ([X X] [dtype dt])) c)
-    (test-case (svm-case-name c)
-      (define r (case-fit c))
-      (define rows (fresh-rows fresh (length (first X)) (length X)))
-      (define decisions (device-vector->list (svc-decision-function r (on-matrix rows dt))))
-      (check-law-case "R1" (decision-ratio (svc-result->svm-fit r) dt rows decisions) 1))))
+(define (referee c)
+  (match-define (struct* svm-case ([X X] [dtype dt])) c)
+  (define r (case-fit c))
+  (define rows (fresh-rows fresh (length (first X)) (length X)))
+  (check-law-case "R1"
+                  (decision-ratio (result->svm-fit r) dt rows (decisions r (on-matrix rows dt)))
+                  1))
 
-(define kkt-tol 1e-3)
+(define (check-referee cases chosen-kernels #:dtypes [chosen-dtypes dtypes])
+  (check-cases (cases-of cases #:dtypes chosen-dtypes #:kernels chosen-kernels) referee))
 
-(define (check-kkt c [fit (svc-result->svm-fit (case-fit c))])
+(define (check-kkt c [fit (result->svm-fit (case-fit c))])
   (match-define (struct* svm-case ([dtype dt])) c)
-  (define-values (box gap-bound) (kkt-bounds dt kkt-tol))
+  (define-values (box gap-bound) (kkt-bounds dt fit-tol))
   (match-define (struct* kkt
-                         ([signs-agree signs] [box-excess excess]
-                                              [balance ratio]
-                                              [gap gap]
-                                              [violation violation]
-                                              [zero-weight-alpha zero-alpha]
-                                              [support-exact support]
-                                              [rows-exact rows]
-                                              [counts counts]))
+                         ([duals-nonnegative nonnegative] [box-excess excess]
+                                                          [balance ratio]
+                                                          [gap gap]
+                                                          [violation violation]
+                                                          [zero-weight-alpha zero-alpha]
+                                                          [support-exact support]
+                                                          [rows-exact rows]
+                                                          [counts counts]))
     (kkt-of c fit))
-  (law-case "K1 signs"
-    (check-true signs))
+  (unless (svr-case? c)
+    (law-case "K1 duals nonnegative"
+      (check-true nonnegative)))
   (check-law-case "K1 box" excess box)
   (check-law-case "K2" ratio 1)
   (check-law-case "K3" gap gap-bound)
   (check-law-case "K4" violation gap-bound)
   (law-case "K5"
-    (check-true (zero? zero-alpha)))
+    (check-equal? zero-alpha 0))
   (law-case "K6"
     (check-true support)
     (check-true counts))
@@ -281,7 +358,4 @@
     (check-true rows)))
 
 (define (check-weighted-kkt dt)
-  (for ([c (in-list (weighted-cases))]
-        #:when (eq? (svm-case-dtype c) dt))
-    (test-case (svm-case-name c)
-      (check-kkt c))))
+  (check-cases (cases-of (weighted-cases) #:dtypes (list dt)) check-kkt))
