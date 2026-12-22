@@ -4,28 +4,27 @@
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
                   nearest-neighbors-result-fit-method)
-         (only-in racket/list check-duplicates take)
+         (only-in racket/function curry)
+         (only-in racket/list check-duplicates count split-at take)
          (only-in racket/match match-define)
          (only-in racket/math infinite?)
          (only-in racket/sequence in-slice sequence->list)
-         (only-in rackunit check-equal? check-true test-case)
+         (only-in rackunit check-equal? check-not-false check-true test-case)
          (only-in raft device-matrix->list* list*->device-matrix)
          (only-in "private/neighbors-data.rkt" kind-rows seeded uniform-rows)
          (only-in "private/neighbors-twin-data.rkt" answers check-cuml-twins request twin)
          (only-in "private/python-env.rkt" bits->floats test-twin))
 
-(define (split all n)
-  (values (take all n) (list-tail all n)))
-
 (define (rbc-twins)
-  (for*/list ([data (in-list '((uniform 2 euclidean) (uniform 3 euclidean)
-                                                     (clustered 2 euclidean)
-                                                     (clustered 3 euclidean)
-                                                     (haversine 2 haversine)))]
+  (for*/list ([data (in-list (list '(uniform 2 euclidean)
+                                    '(uniform 3 euclidean)
+                                    '(clustered 2 euclidean)
+                                    '(clustered 3 euclidean)
+                                    '(haversine 2 haversine)))]
               [k (in-list '(7 25))]
               [query? (in-list '(#t #f))])
     (match-define (list kind d metric) data)
-    (define-values (X Q) (split (seeded (+ 90 d) (lambda () (kind-rows kind 440 d))) 400))
+    (define-values (X Q) (split-at (seeded (+ 90 d) (lambda () (kind-rows kind 440 d))) 400))
     (twin (format "rbc ~a ~ad k ~a ~a" kind d k (if query? "query" "self"))
           X
           (and query? Q)
@@ -37,22 +36,27 @@
 (test-twin "rbc searches are Python cuML's rbc: distances bitwise, indices up to ties"
   (check-cuml-twins (rbc-twins) #:op "cuml-rbc" #:algorithm 'rbc))
 
+(define auto-configs
+  (list '(euclidean 2 uniform (1 2 3 4))
+        '(minkowski 2 uniform (1 2 3 4))
+        '(minkowski 3 uniform (1 2 3 4))
+        '(haversine 2 haversine (2))
+        '(sqeuclidean 2 uniform (1 2 3 4))))
+
 (define (auto-twins)
-  (for*/list ([d (in-list '(1 2 3 4))]
-              [config (in-list
-                       '((euclidean 2) (minkowski 2) (minkowski 3) (haversine 2) (sqeuclidean 2)))]
-              #:unless (and (equal? config '(haversine 2)) (not (= d 2)))
+  (for*/list ([config (in-list auto-configs)]
+              #:do [(match-define (list metric p kind ds) config)]
+              [d (in-list ds)]
               [shape (in-list '((100 10) (100 11) (99 10) (121 11) (120 11)))])
-    (match-define (list metric p) config)
     (match-define (list n k) shape)
-    (define X
-      (seeded (+ n d) (lambda () (kind-rows (if (eq? metric 'haversine) 'haversine 'uniform) n d))))
+    (define X (seeded (+ n d) (lambda () (kind-rows kind n d))))
     (twin (format "auto ~ad ~a p ~a n ~a k ~a" d metric p n k) X #f metric p k 'float32)))
 
 (test-twin "'auto picks Python cuML's _fit_method"
   (define twins (auto-twins))
+  (define asked (map (curry request "fit-method") twins))
   (for ([t (in-list twins)]
-        [theirs (in-list (answers (map (lambda (asked) (request "fit-method" asked)) twins)))])
+        [theirs (in-list (answers asked))])
     (match-define (twin name X _ metric p k _) t)
     (test-case name
       (define r
@@ -76,7 +80,7 @@
 
 (define (recall-against I I*)
   (/ (for/sum ([row (in-list I)] [row* (in-list I*)])
-              (for/sum ([j (in-list row)]) (if (member j row*) 1 0)))
+              (count (lambda (j) (member j row*)) row))
      (exact->inexact (* (length I) (length (car I))))))
 
 (test-twin "Python cuML's raw IVF still pads, leaves k > 256 unsorted and breaks correlation"
@@ -93,10 +97,10 @@
                    (raw (twin "correlation" corr (take corr 100) 'correlation 2 10 'float32)
                         'ivfflat
                         (hasheq 'nlist 8 'nprobe 8)))))
-  (define padded-row (car (distance-rows padded 10)))
+  (match-define (cons padded-row _) (distance-rows padded 10))
+  (match-define (cons padded-indices _) (hash-ref padded 'indices))
   (check-true (ormap infinite? padded-row) "U-N11: a padded row holds an infinite distance")
-  (check-true (and (check-duplicates (car (hash-ref padded 'indices))) #t)
-              "U-N11: a padded row repeats an index")
+  (check-not-false (check-duplicates padded-indices) "U-N11: a padded row repeats an index")
   (check-true (ormap unsorted? (distance-rows unsorted 300)) "U-N12: a row past k 256 is unsorted")
   (define r
     (nearest-neighbors-fit (list*->device-matrix corr #:dtype 'float32)

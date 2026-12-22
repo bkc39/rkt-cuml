@@ -1,7 +1,7 @@
 #lang racket/base
 
 (require (only-in cuml/neighbors nearest-neighbors-fit nearest-neighbors-kneighbors)
-         (only-in racket/list take)
+         (only-in racket/list split-at take)
          (only-in racket/match match-define)
          (only-in racket/math exact-floor pi)
          (only-in raft device-matrix->list* list*->device-matrix)
@@ -144,7 +144,7 @@
                 [(jensenshannon) (simplex-rows (+ n m) d)]
                 [(cosine correlation) (take (usable metric (kind-rows kind (* 2 (+ n m)) d)) (+ n m))]
                 [else (kind-rows kind (+ n m) d)]))
-            (values (take all n) (list-tail all n)))))
+            (split-at all n))))
 
 (define (usable metric rows)
   (if (memq metric '(cosine correlation))

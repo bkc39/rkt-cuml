@@ -6,6 +6,7 @@
                   nearest-neighbors-kneighbors
                   nearest-neighbors-result-index)
          (only-in racket/flonum flvector-ref for/flvector in-flvector)
+         (only-in racket/list count)
          (only-in racket/match match-define)
          (only-in racket/sequence sequence->list)
          (only-in rackunit check-true)
@@ -13,27 +14,29 @@
          (only-in "linear-data.rkt" law-case)
          (only-in "neighbors-calls.rkt" keyword-call))
 
-(provide bars
-         check-recall-bars
-         configs
-         exact-distances
-         recall
-         recall-k)
+(provide check-recall-bars)
 
 (define recall-k 10)
 
-(define configs
-  '((d ivfflat ()) (f ivfflat ((#:nlist . 16) (#:nprobe . 4)))
-                   (p ivfpq ())
-                   (q ivfpq ((#:nlist . 16) (#:nprobe . 8)))))
+(define recall-configs
+  (list '(flat-default ivfflat ())
+        '(flat-16-4 ivfflat ((#:nlist . 16) (#:nprobe . 4)))
+        '(pq-default ivfpq ())
+        '(pq-16-8 ivfpq ((#:nlist . 16) (#:nprobe . 8)))))
 
 (define bars
-  #hash(((digits euclidean) . #hasheq((d . 0.95) (f . 0.96) (p . 0.95) (q . 0.96)))
-        ((digits cosine) . #hasheq((d . 0.94) (f . 0.96) (p . 0.91) (q . 0.91)))
-        ((digits inner-product) . #hasheq((d . 0.83) (f . 0.90) (p . 0.92) (q . 0.96)))
-        ((uniform euclidean) . #hasheq((d . 0.68) (f . 0.75) (p . 0.76) (q . 0.89)))
-        ((clustered euclidean) . #hasheq((d . 0.99) (f . 0.99) (p . 0.88) (q . 0.89)))
-        ((normal euclidean) . #hasheq((d . 0.79) (f . 0.89) (p . 0.88) (q . 0.93)))))
+  (hash '(digits euclidean)
+        #hasheq((flat-default . 0.95) (flat-16-4 . 0.96) (pq-default . 0.95) (pq-16-8 . 0.96))
+        '(digits cosine)
+        #hasheq((flat-default . 0.94) (flat-16-4 . 0.96) (pq-default . 0.91) (pq-16-8 . 0.91))
+        '(digits inner-product)
+        #hasheq((flat-default . 0.83) (flat-16-4 . 0.90) (pq-default . 0.92) (pq-16-8 . 0.96))
+        '(uniform euclidean)
+        #hasheq((flat-default . 0.68) (flat-16-4 . 0.75) (pq-default . 0.76) (pq-16-8 . 0.89))
+        '(clustered euclidean)
+        #hasheq((flat-default . 0.99) (flat-16-4 . 0.99) (pq-default . 0.88) (pq-16-8 . 0.89))
+        '(normal euclidean)
+        #hasheq((flat-default . 0.79) (flat-16-4 . 0.89) (pq-default . 0.88) (pq-16-8 . 0.93))))
 
 (define (row->flvector row)
   (for/flvector #:length (length row) ([v (in-list row)]) (exact->inexact v)))
@@ -51,18 +54,24 @@
     (define δ (- x y))
     (+ s (* δ δ))))
 
+(define (norm x)
+  (sqrt (dot x x)))
+
 (define (exact-distances X Q metric)
   (define xs (map row->flvector X))
-  (define norms (map (lambda (x) (sqrt (dot x x))) xs))
+  (define norms (map norm xs))
   (for/vector ([q (in-list Q)])
     (define fq (row->flvector q))
-    (define qn (sqrt (dot fq fq)))
+    (define qn (norm fq))
     (for/flvector #:length (length xs)
                   ([x (in-list xs)] [xn (in-list norms)])
                   (case metric
                     [(euclidean) (squared-distance fq x)]
                     [(cosine) (- 1.0 (/ (dot fq x) (* qn xn)))]
-                    [else (- (dot fq x))]))))
+                    [(inner-product) (- (dot fq x))]
+                    [else (raise-argument-error 'exact-distances
+                                                "(or/c 'euclidean 'cosine 'inner-product)"
+                                                metric)]))))
 
 (define (kth row k)
   (list-ref (sort (sequence->list (in-flvector row)) <) (sub1 k)))
@@ -72,9 +81,7 @@
     (for/list ([row (in-vector E)]
                [I (in-list I-rows)])
       (define e-k (kth row k))
-      (define hits
-        (for/sum ([j (in-list I)])
-                 (if (<= (flvector-ref row j) (+ e-k (* 1e-6 (abs e-k)) 1e-9)) 1 0)))
+      (define hits (count (lambda (j) (<= (flvector-ref row j) (+ e-k (* 1e-6 (abs e-k)) 1e-9))) I))
       (/ hits (exact->inexact k))))
   (/ (apply + per-row) (length per-row)))
 
@@ -92,7 +99,7 @@
   (define E (exact-distances X Q metric))
   (define X-matrix (list*->device-matrix X #:dtype 'float32))
   (define Q-matrix (list*->device-matrix Q #:dtype 'float32))
-  (for ([config (in-list configs)])
+  (for ([config (in-list recall-configs)])
     (match-define (list name method kws) config)
     (define bar (hash-ref (hash-ref bars (list data metric)) name))
     (law-case (format "~a ~a ~a" data metric name)
