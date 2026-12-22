@@ -31,6 +31,11 @@ void require_index_options(const index_options& o);
 
 void require_index_fits(const index_options& o, int64_t n, int64_t d);
 
+// rbc_build_index loses its index on a throw (U-N15): refuse what it refuses
+// before the call.
+rbc_index built_rbc(const raft::handle_t& handle,
+                    const matrix<float, int64_t>& x, int32_t metric);
+
 std::unique_ptr<neighbors_model> built_model(const raft::handle_t& handle,
                                              const matrix<float, int64_t>& x,
                                              const index_options& o);

@@ -122,6 +122,8 @@ std::unique_ptr<ML::knnIndex> built_ivf(const raft::handle_t& handle,
   return index;
 }
 
+}  // namespace
+
 rbc_index built_rbc(const raft::handle_t& handle,
                     const matrix<float, int64_t>& x, int32_t metric) {
   std::uintptr_t raw = 0;
@@ -129,8 +131,6 @@ rbc_index built_rbc(const raft::handle_t& handle,
                       static_cast<ML::distance::DistanceType>(metric));
   return rbc_index(raw);
 }
-
-}  // namespace
 
 void require_algorithm_metric(int32_t algorithm, int32_t metric) {
   require_algorithm(algorithm);

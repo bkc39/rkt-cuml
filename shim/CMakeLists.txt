@@ -216,7 +216,8 @@ endif()
 
 cumlrkt_family(neighbors
   SOURCES neighbors/src/neighbors.cpp neighbors/src/nearest_neighbors.cpp
-          neighbors/src/approximate.cpp
+          neighbors/src/approximate.cpp neighbors/src/radius.cpp
+          neighbors/src/radius_graph.cpp neighbors/src/radius_device.cu
           neighbors/src/knn_checks.cu neighbors/src/knn_device.cu
           common/src/rows.cu
   TESTS neighbors/tests/narrow_test.cpp neighbors/tests/drop_self_test.cpp
@@ -226,9 +227,10 @@ cumlrkt_family(neighbors
         neighbors/tests/model_test.cpp neighbors/tests/nprobe_test.cpp
         neighbors/tests/padding_test.cpp neighbors/tests/sort_test.cpp
         neighbors/tests/pq_bits_test.cpp neighbors/tests/rbc_width_test.cpp
-        neighbors/tests/cosine_columns_test.cpp
+        neighbors/tests/cosine_columns_test.cpp neighbors/tests/radius_test.cpp
         neighbors/src/approximate.cpp neighbors/src/knn_checks.cu
-        neighbors/src/knn_device.cu common/src/rows.cu
+        neighbors/src/knn_device.cu neighbors/src/radius_device.cu
+        neighbors/src/radius_graph.cpp common/src/rows.cu
 )
 if(TARGET cumlrkt_neighbors_tests)
   target_link_libraries(cumlrkt_neighbors_tests PRIVATE cuml_runtime)

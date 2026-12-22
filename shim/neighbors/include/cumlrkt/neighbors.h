@@ -85,6 +85,27 @@ CUMLRKT_API int cuml_neighbors_kneighbors(void* handle, const rr_view* fitted,
 CUMLRKT_API void cuml_neighbors_kneighbors_job(void* args, size_t args_len,
                                                rr_job_outcome* outcome);
 
+/* The fitted rows (the fit's float32 copy) within radius of each row of query,
+   or with query NULL of each fitted row but itself (a duplicate of it kept),
+   under EUCLIDEAN on at most 3 columns. A pair is kept when s, the float32 sum
+   in column order of the float32 squares of the float32 differences (round to
+   nearest, no contraction), is at most the float32 square of radius rounded
+   to float32. model is NULL under BRUTE, else the live index of algorithm
+   built on fitted. An RBC model's index is searched; any other fit builds a
+   temporary RBC index for the call. cuVS's search runs at radius plus an
+   allowance for its expanded-L2 pruning, and its candidates are filtered by
+   the rule above. Deposits the m x n graph in CSR: int32 indptr, int32
+   indices ascending in each row, float32 data (sqrt(s) under DISTANCE, 1
+   under CONNECTIVITY; zeros kept). */
+CUMLRKT_API int cuml_neighbors_radius_graph(void* handle, const rr_view* fitted,
+                                            const rr_view* model,
+                                            const rr_view* query,
+                                            rr_deposit* out, int32_t metric,
+                                            double radius, int32_t layout,
+                                            int32_t algorithm);
+CUMLRKT_API void cuml_neighbors_radius_graph_job(void* args, size_t args_len,
+                                                 rr_job_outcome* outcome);
+
 /* Frees the index behind a model anchor; a second release returns. */
 CUMLRKT_API int cuml_neighbors_model_release(void* handle,
                                              const rr_view* model);

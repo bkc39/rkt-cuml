@@ -18,6 +18,7 @@
 #include "knn_checks.hpp"
 #include "knn_device.hpp"
 #include "metrics.hpp"
+#include "result_checks.hpp"
 #include "raftrkt/csr.hpp"
 #include "raftrkt/deposit.hpp"
 #include "raftrkt/job.hpp"
@@ -26,54 +27,6 @@
 namespace cumlrkt::neighbors {
 
 namespace {
-
-template <typename T>
-struct staged {
-  std::optional<buffer<T>> owned;
-  matrix<T, int64_t> rows;
-};
-
-template <typename T>
-staged<T> staged_rows(const rr_view* view, const char* name,
-                      rmm::cuda_stream_view stream) {
-  const rr_view& v = *raftrkt::require(view, name);
-  if (v.rank != 2) {
-    throw logic_error(
-        std::format("{}: expected a matrix, got rank {}", name, v.rank));
-  }
-  const int64_t n = v.shape[0];
-  const int64_t d = v.shape[1];
-  require_index(name, n, d);
-  require_some(name, "row", n);
-  require_some(name, "column", d);
-  if (raftrkt::has_layout(v, raftrkt::layout::row_major)) {
-    return {std::nullopt, rows_of<T, int64_t>(view, name, n, d)};
-  }
-  raftrkt::detail::require_bound<2>(view, name, raftrkt::dtype_code<T>);
-  buffer<T> owned = scratch<T>(n * d, stream);
-  strided_rows<T, T>(static_cast<const T*>(v.data), n, d, v.strides[0],
-                     v.strides[1], owned.data(), stream);
-  T* data = owned.data();
-  return {std::move(owned), {data, n, d}};
-}
-
-template <typename T>
-buffer<float> narrowed(const matrix<T, int64_t>& x,
-                       rmm::cuda_stream_view stream) {
-  buffer<float> out = scratch<float>(x.n * x.d, stream);
-  narrowed_rows(x.data, x.n, x.d, x.d, 1, out.data(), stream);
-  return out;
-}
-
-template <typename T>
-float* searchable(const staged<T>& q, std::optional<buffer<float>>& copy,
-                  rmm::cuda_stream_view stream) {
-  if constexpr (std::is_same_v<T, float>) {
-    return q.rows.data;
-  } else {
-    return copy.emplace(narrowed(q.rows, stream)).data();
-  }
-}
 
 void require_metric(int32_t metric) {
   if (!accepted_metric(metric)) {
@@ -275,40 +228,19 @@ void search_rows(const raft::handle_t& h, const matrix<float, int64_t>& x,
   });
 }
 
-struct indexed_result {
-  const rr_view* fitted;
-  const rr_view* model;
-};
-
 void kneighbors(const raft::handle_t& h, const indexed_result& result,
                 const rr_view* query, rr_deposit* into, search s,
                 int32_t algorithm) {
-  const rr_view* const fitted = result.fitted;
-  const rr_view* const model = result.model;
   require_layout(s.layout);
   require_metric(s.metric);
   require_minkowski_p(s.metric, s.p);
   require_some("n-neighbors", "neighbour", s.k);
   require_algorithm_metric(algorithm, s.metric);
-  const matrix<float, int64_t> x = rows_of<float, int64_t>(
-      fitted, "result", raftrkt::any_extent, raftrkt::any_extent);
-  require_index("result", x.n, x.d);
-  require_some("result", "row", x.n);
-  require_some("result", "column", x.d);
-  require_shaped("result", s.metric, x.d);
-  if (algorithm == CUML_NEIGHBORS_ALGORITHM_BRUTE) {
-    if (model != nullptr) {
-      throw logic_error(
-          "model: expected none under brute force, got a model anchor");
-    }
-    search_rows(h, x, query, into, s);
-    return;
-  }
-  const auto use = use_model<neighbors_model>(model, "model",
-                                              kind_of(algorithm), stream_of(h));
-  require_model_matches(*use, x, s.metric, s.p);
-  s.model = &*use;
-  search_rows(h, x, query, into, s);
+  checked_result(h, result, {algorithm, s.metric, s.p},
+                 [&](const matrix<float, int64_t>& x, neighbors_model* model) {
+                   s.model = model;
+                   search_rows(h, x, query, into, s);
+                 });
 }
 
 }  // namespace
