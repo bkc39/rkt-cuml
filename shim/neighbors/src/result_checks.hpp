@@ -79,8 +79,6 @@ struct result_measure {
   double p;
 };
 
-// Checks the fitted rows' shape, then the model against them (none under
-// brute force), and runs fn(x, model) holding the model's shared lock.
 template <typename Fn>
 void checked_result(const raft::handle_t& h, const indexed_result& result,
                     const result_measure& m, Fn&& fn) {

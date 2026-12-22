@@ -62,7 +62,6 @@ int64_t kept_offsets(int64_t* counts, int64_t m, rmm::cuda_stream_view stream);
 
 void require_graph_entries(int64_t nnz);
 
-// keys hold row * 2^32 + column, one per entry.
 graph_parts sorted_graph(const int64_t* offsets, buffer<int64_t>&& keys,
                          buffer<float>&& data, int64_t m,
                          rmm::cuda_stream_view stream);
@@ -80,8 +79,6 @@ struct radius_query {
   int64_t budget;
 };
 
-// The graph of the pairs of q's candidates at q.searched kept by the exact
-// float32 test; rows ascending by column.
 graph_parts radius_graph_of(const raft::handle_t& handle, std::uintptr_t index,
                             const radius_query& q);
 
