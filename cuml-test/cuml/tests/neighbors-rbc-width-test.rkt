@@ -1,43 +1,57 @@
 #lang racket/base
 
 (require (only-in cuml/neighbors nearest-neighbors-fit nearest-neighbors-kneighbors)
-         (only-in racket/list take)
+         (only-in racket/list last split-at)
+         (only-in racket/math sqr)
          (only-in rackunit check-equal? check-true)
-         (only-in raft device-matrix->list* list*->device-matrix)
+         (only-in raft device-matrix->list*)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in "private/neighbors-calls.rkt" on)
          (only-in "private/neighbors-data.rkt" seeded uniform-rows)
-         (only-in "private/neighbors-oracle.rkt" tie-equal?))
+         (only-in "private/neighbors-oracle.rkt" distance-violations expanded-l2-bound tie-equal?))
 
-(define n (* 1025 1025))
+(define most-width 1024)
+(define n (sqr (add1 most-width)))
 
-(define (expanded-l2-bound q x)
-  (* 20 (expt 2.0 -24) (for/sum ([v (in-sequences q x)]) (* v v))))
+(define (outside-violations I)
+  (for*/list ([row (in-list I)]
+              [j (in-list row)]
+              #:unless (< -1 j n))
+    j))
 
-(define (expanded-l2-violations X Q D I)
-  (for*/list ([(D-row I-row q) (in-parallel D I Q)]
-              [(dist j) (in-parallel D-row I-row)]
-              [x (in-value (vector-ref X j))]
-              [exact (in-value (for/sum ([a (in-list q)] [b (in-list x)]) (expt (- a b) 2)))]
-              #:unless (<= (abs (- (* dist dist) exact)) (expanded-l2-bound q x)))
-    (list j dist exact)))
+(define (kth-near? rows q D-row I-row D*-row I*-row)
+  (define (squared-last D-row)
+    (sqr (inexact->exact (last D-row))))
+  (<= (abs (- (squared-last D-row) (squared-last D*-row)))
+      (+ (expanded-l2-bound q (vector-ref rows (last I-row)))
+         (expanded-l2-bound q (vector-ref rows (last I*-row))))))
+
+(define (kth-violations X Q D I D* I*)
+  (define rows (list->vector X))
+  (for/list ([q (in-list Q)]
+             [D-row (in-list D)]
+             [I-row (in-list I)]
+             [D*-row (in-list D*)]
+             [I*-row (in-list I*)]
+             [i (in-naturals)]
+             #:unless (kth-near? rows q D-row I-row D*-row I*-row))
+    (list i (last D-row) (last D*-row))))
 
 (test-gpu "rbc serves k 1024 past ⌊√n⌋ ≥ 1025 and searches k 1025 by brute force"
-  (define rows (seeded 76 (lambda () (uniform-rows (+ n 20) 2))))
-  (define Q (list-tail rows n))
-  (define X (take rows n))
-  (define X-matrix (list*->device-matrix X #:dtype 'float32))
-  (define Q-matrix (list*->device-matrix Q #:dtype 'float32))
+  (define-values (X Q) (split-at (seeded 76 (lambda () (uniform-rows (+ n 20) 2))) n))
+  (define X-matrix (on X 'float32))
+  (define Q-matrix (on Q 'float32))
   (define rbc (nearest-neighbors-fit X-matrix #:algorithm 'rbc))
   (define brute (nearest-neighbors-fit X-matrix #:algorithm 'brute))
   (define (searched r k)
     (define-values (D I) (nearest-neighbors-kneighbors r Q-matrix #:n-neighbors k))
     (values (device-matrix->list* D) (device-matrix->list* I)))
-  (define-values (D I) (searched rbc 1024))
-  (check-true (for*/and ([row (in-list I)]
-                         [j (in-list row)])
-                (< -1 j n)))
-  (check-equal? (expanded-l2-violations (list->vector X) Q D I) '())
-  (define-values (D₊ I₊) (searched rbc 1025))
-  (define-values (D* I*) (searched brute 1025))
+  (define-values (D I) (searched rbc most-width))
+  (check-equal? (outside-violations I) '())
+  (check-equal? (distance-violations X Q D I #:form 'expanded) '())
+  (define-values (D° I°) (searched brute most-width))
+  (check-equal? (kth-violations X Q D I D° I°) '())
+  (define-values (D₊ I₊) (searched rbc (add1 most-width)))
+  (define-values (D* I*) (searched brute (add1 most-width)))
   (check-equal? D₊ D*)
   (check-true (tie-equal? D₊ I₊ D* I*)))
