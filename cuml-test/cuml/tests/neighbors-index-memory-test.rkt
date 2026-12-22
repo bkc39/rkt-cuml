@@ -78,11 +78,10 @@
                 (raised (lambda ()
                           (apply call-search
                                  (hash-ref procedures procedure)
-                                 (map (lambda (a)
-                                        (if (symbol? a)
-                                            (hash-ref named a)
-                                            (list a)))
-                                      args))))
+                                 (for/list ([a (in-list args)])
+                                   (if (symbol? a)
+                                       (hash-ref named a)
+                                       (list a))))))
                 (format "~a" row))))
 
 (test-process-memory (format
