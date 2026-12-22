@@ -313,10 +313,7 @@
                   most
                   k)]))
 
-(define (result-rows who result)
-  (match-define (struct* nearest-neighbors-result
-                         ([X fitted] [n-samples-fit rows] [n-features-in columns]))
-    result)
+(define (check-fitted who fitted rows columns)
   (unless (and (device-matrix? fitted) (eq? (dtype fitted) 'float32))
     (logic-error "~a: result: X: expected a float32 device-matrix, got ~e" who fitted))
   (define fitted-shape (shape fitted))
@@ -324,8 +321,7 @@
     (logic-error "~a: result: X: expected shape ~a (n-samples-fit by n-features-in), got ~a"
                  who
                  (list rows columns)
-                 fitted-shape))
-  (values fitted rows columns))
+                 fitted-shape)))
 
 (define (query-rows who X rows columns)
   (cond
@@ -339,12 +335,15 @@
 
 (define (searched who result X n-neighbors mode resources)
   (match-define (struct* nearest-neighbors-result
-                         ([n-neighbors default-k] [effective-metric metric]
-                                                  [effective-p p]
-                                                  [fit-method method]
-                                                  [index index]))
+                         ([X fitted] [n-samples-fit rows]
+                                     [n-features-in columns]
+                                     [n-neighbors default-k]
+                                     [effective-metric metric]
+                                     [effective-p p]
+                                     [fit-method method]
+                                     [index index]))
     result)
-  (define-values (fitted rows columns) (result-rows who result))
+  (check-fitted who fitted rows columns)
   (define searched-p
     (if (eq? metric 'minkowski)
         (p-value/who who p)
@@ -408,12 +407,17 @@
              #:resources [resources (current-device-resources)])
   (search-arguments who result X)
   (check-mode who mode)
-  (define r (radius-value/who who (or radius (nearest-neighbors-result-radius result))))
-  (define-values (fitted rows columns) (result-rows who result))
-  (define m (query-rows who X rows columns))
   (match-define (struct* nearest-neighbors-result
-                         ([effective-metric metric] [fit-method method] [index index]))
+                         ([X fitted] [n-samples-fit rows]
+                                     [n-features-in columns]
+                                     [effective-metric metric]
+                                     [fit-method method]
+                                     [index index]
+                                     [radius fitted-radius]))
     result)
+  (define r (radius-value/who who (or radius fitted-radius)))
+  (check-fitted who fitted rows columns)
+  (define m (query-rows who X rows columns))
   (unless (eq? metric 'euclidean)
     (logic-error "~a: metric: the radius graph searches 'euclidean only, got '~a" who metric))
   (when (> columns most-radius-columns)
