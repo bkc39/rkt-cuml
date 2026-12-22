@@ -7,6 +7,7 @@
 #include <memory>
 #include <raft/core/handle.hpp>
 #include <rmm/cuda_stream_view.hpp>
+#include <string>
 #include <utility>
 
 #include "cumlrkt/common.hpp"
@@ -26,6 +27,37 @@ namespace {
 constexpr int32_t least_bits = 4;
 constexpr int32_t most_bits = 8;
 constexpr int64_t most_rbc_columns = 3;
+constexpr int64_t bits_per_byte = 8;
+constexpr int64_t wide_pq_columns = 128;
+constexpr int64_t pq_dim_step = 32;
+
+// cuVS 26.8.1's index<IdxT>::calculate_pq_dim, the pq_dim it builds with for
+// M 0 (cpp/src/neighbors/ivf_pq_index.cu).
+int64_t cuvs_pq_dim(int64_t d) {
+  const int64_t halved = d >= wide_pq_columns ? d / 2 : d;
+  const int64_t rounded = halved / pq_dim_step * pq_dim_step;
+  if (rounded > 0) {
+    return rounded;
+  }
+  int64_t r = 1;
+  while (r * 2 <= halved) {
+    r *= 2;
+  }
+  return r;
+}
+
+void require_whole_codes(const index_options& o, int64_t d) {
+  const int64_t pq_dim = o.pq_dim == 0 ? cuvs_pq_dim(d) : o.pq_dim;
+  if (pq_dim * o.n_bits % bits_per_byte == 0) {
+    return;
+  }
+  const std::string m =
+      o.pq_dim == 0 ? std::format("{} (cuVS's choice for d = {})", pq_dim, d)
+                    : std::format("{}", pq_dim);
+  throw logic_error(std::format(
+      "M: expected M times n-bits to be a multiple of 8, got {} times {}", m,
+      o.n_bits));
+}
 
 bool ivf(int32_t algorithm) {
   return algorithm == CUML_NEIGHBORS_ALGORITHM_IVFFLAT ||
@@ -92,9 +124,6 @@ std::unique_ptr<ML::knnIndex> built_ivf(const raft::handle_t& handle,
   return index;
 }
 
-// rbc_build_index news its index before building it and loses it on a throw
-// (plans/upstream-bugs.md U-N15), so every input its build refuses is
-// refused before the call, and the index is owned the moment it returns.
 rbc_index built_rbc(const raft::handle_t& handle,
                     const matrix<float, int64_t>& x, int32_t metric) {
   std::uintptr_t raw = 0;
@@ -145,15 +174,21 @@ void require_index_fits(const index_options& o, int64_t n, int64_t d) {
     throw logic_error(std::format(
         "M: expected at most {} (the columns of X), got {}", d, o.pq_dim));
   }
+  if (o.algorithm == CUML_NEIGHBORS_ALGORITHM_IVFPQ) {
+    require_whole_codes(o, d);
+  }
 }
 
+// rbc_build_index news its index before building it and loses it on a throw
+// (plans/upstream-bugs.md U-N15), so the two require_ calls here refuse every
+// input its build refuses, and the index is owned the moment it returns.
 std::unique_ptr<neighbors_model> built_model(const raft::handle_t& handle,
                                              const matrix<float, int64_t>& x,
                                              const index_options& o) {
   require_index_options(o);
   require_index_fits(o, x.n, x.d);
-  const index_shape shape{x.n,         x.d,     o.metric, o.p,
-                          o.algorithm, o.nlist, o.pq_dim, o.n_bits};
+  const index_shape shape{x.n,      x.d,      o.metric, o.p,   o.algorithm,
+                          o.nlist,  o.pq_dim, o.n_bits, x.data};
   if (o.algorithm == CUML_NEIGHBORS_ALGORITHM_RBC) {
     rbc_index index = built_rbc(handle, x, o.metric);
     settle(handle);
@@ -199,6 +234,12 @@ void require_model_matches(const neighbors_model& m,
   if (searched_p(m.shape.metric, m.shape.p) != searched_p(metric, p)) {
     throw logic_error(
         std::format("result: expected the index's p {}, got {}", m.shape.p, p));
+  }
+  if (m.shape.x != x.data) {
+    throw logic_error(std::format(
+        "result: expected the rows the index was built on, got other rows of "
+        "{} by {}",
+        x.n, x.d));
   }
 }
 

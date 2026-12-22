@@ -116,6 +116,7 @@ TEST(NeighborsModel, TheCApiChecksTheModelAgainstTheResult) {
   const resources res;
   const filled<float> x(res, lcg_rows(n, d, 3U), {n, d});
   const filled<float> other(res, lcg_rows(n - 1, d, 4U), {n - 1, d});
+  const filled<float> same_shape(res, lcg_rows(n, d, 3U), {n, d});
   fitted ivfflat(res);
   fitted rbc(res);
   ASSERT_EQ(fit(res, x.view(), ivfflat, CUML_NEIGHBORS_ALGORITHM_IVFFLAT),
@@ -139,6 +140,10 @@ TEST(NeighborsModel, TheCApiChecksTheModelAgainstTheResult) {
       searched(res, other.view(), anchor, CUML_NEIGHBORS_ALGORITHM_IVFFLAT),
       searched(res, fitted_x, anchor, CUML_NEIGHBORS_ALGORITHM_IVFFLAT,
                CUML_NEIGHBORS_METRIC_SQEUCLIDEAN),
+      searched(res, same_shape.view(), anchor,
+               CUML_NEIGHBORS_ALGORITHM_IVFFLAT),
+      searched(res, &ivfflat.out.r.regions[0], &rbc.model.r.regions[0],
+               CUML_NEIGHBORS_ALGORITHM_RBC),
       outcome(cuml_neighbors_model_release(res.handle, anchor)),
       outcome(cuml_neighbors_model_release(res.handle, anchor)),
       searched(res, fitted_x, anchor, CUML_NEIGHBORS_ALGORITHM_IVFFLAT)};
@@ -148,6 +153,10 @@ TEST(NeighborsModel, TheCApiChecksTheModelAgainstTheResult) {
                 "model: expected none under brute force, got a model anchor",
                 "model: expected a ivfflat model, got a rbc model", "accepted",
                 fewer_rows, "result: expected the index's metric code 1, got 0",
+                "result: expected the rows the index was built on, got other "
+                "rows of 400 by 2",
+                "result: expected the rows the index was built on, got other "
+                "rows of 400 by 2",
                 "accepted", "accepted",
                 "model: expected a live model, got a released one"}));
 }
@@ -191,7 +200,8 @@ TEST(NeighborsModel, AnLpIndexIsCheckedForItsP) {
                                      CUML_NEIGHBORS_ALGORITHM_IVFFLAT,
                                      nlist,
                                      0,
-                                     n_bits};
+                                     n_bits,
+                                     nullptr};
   const neighbors::neighbors_model lp(handle_of(res), shape,
                                       std::unique_ptr<ML::knnIndex>{});
   const matrix<float, int64_t> x{nullptr, n, d};

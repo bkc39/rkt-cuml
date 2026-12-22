@@ -2,6 +2,7 @@
 
 #include <cuda_runtime_api.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cuml/neighbors/knn.hpp>
 #include <memory>
@@ -23,6 +24,7 @@ struct index_shape {
   int32_t nlist;
   int32_t pq_dim;
   int32_t n_bits;
+  const float* x;
 };
 
 class rbc_index {
@@ -74,6 +76,14 @@ constexpr int64_t isqrt(int64_t n) {
     ++r;
   }
   return r;
+}
+
+// rbc_knn_query returns rows of index 2^63 - 1 at inf, silently, for widths
+// above 1024 (plans/upstream-bugs.md U-N20).
+inline constexpr int64_t most_rbc_width = 1024;
+
+constexpr bool rbc_serves(int64_t n, int64_t width) {
+  return width <= std::min(isqrt(n), most_rbc_width);
 }
 
 class neighbors_model final : public cumlrkt::model {

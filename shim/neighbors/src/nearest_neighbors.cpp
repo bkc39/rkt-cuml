@@ -177,7 +177,7 @@ search_parts indexed_searched(const raft::handle_t& handle,
   if (model->shape.algorithm != CUML_NEIGHBORS_ALGORITHM_RBC) {
     return ivf_searched(handle, *model, query, m, width, name);
   }
-  if (width > isqrt(x.n)) {
+  if (!rbc_serves(x.n, width)) {
     return brute_searched(handle, x, query, m, width, s);
   }
   return rbc_searched(handle, *model, query, m, width);

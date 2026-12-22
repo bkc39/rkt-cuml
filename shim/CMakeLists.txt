@@ -225,6 +225,7 @@ cumlrkt_family(neighbors
         neighbors/tests/jensen_shannon_test.cpp neighbors/tests/query_test.cpp
         neighbors/tests/model_test.cpp neighbors/tests/nprobe_test.cpp
         neighbors/tests/padding_test.cpp neighbors/tests/sort_test.cpp
+        neighbors/tests/pq_bits_test.cpp neighbors/tests/rbc_width_test.cpp
         neighbors/src/approximate.cpp neighbors/src/knn_checks.cu
         neighbors/src/knn_device.cu common/src/rows.cu
 )

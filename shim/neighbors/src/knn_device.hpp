@@ -34,13 +34,9 @@ struct padded_row {
   int64_t held;
 };
 
-// The first row of an m x width result holding a non-finite distance, and
-// how many of its distances are finite; row -1 when there is none.
 padded_row first_padded_row(const float* distances, int64_t m, int64_t width,
                             rmm::cuda_stream_view stream);
 
-// Sorts each row of an m x width result by distance, ascending or
-// descending, keeping the order of equal distances.
 void sort_rows(float* distances, int64_t* indices, int64_t m, int64_t width,
                bool descending, rmm::cuda_stream_view stream);
 
