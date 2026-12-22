@@ -123,17 +123,17 @@
 
 (struct index-method (metrics nprobe checks))
 
-(define (method metrics nprobe . tags)
+(define (method-row metrics nprobe . tags)
   (index-method metrics nprobe (map (lambda (tag) (hash-ref index-checks tag)) tags)))
 
 (define ivf-metrics '(euclidean sqeuclidean cosine inner-product))
 
 (define index-methods
-  (hasheq 'brute (method #f #f)
-          'auto (method #f #f)
-          'ivfflat (method ivf-metrics 2 'cosine-columns 'nlist)
-          'ivfpq (method ivf-metrics 3 'nlist 'M 'whole-codes)
-          'rbc (method '(euclidean haversine) #f 'rbc-columns)))
+  (hasheq 'brute (method-row #f #f)
+          'auto (method-row #f #f)
+          'ivfflat (method-row ivf-metrics 2 'cosine-columns 'nlist)
+          'ivfpq (method-row ivf-metrics 3 'nlist 'M 'whole-codes)
+          'rbc (method-row '(euclidean haversine) #f 'rbc-columns)))
 
 (define (method-of algorithm)
   (hash-ref index-methods algorithm))

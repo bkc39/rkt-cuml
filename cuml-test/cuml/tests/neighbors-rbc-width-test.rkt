@@ -20,8 +20,8 @@
     j))
 
 (define (kth-near? rows q D-row I-row D*-row I*-row)
-  (define (squared-last D-row)
-    (sqr (inexact->exact (last D-row))))
+  (define (squared-last distances)
+    (sqr (inexact->exact (last distances))))
   (<= (abs (- (squared-last D-row) (squared-last D*-row)))
       (+ (expanded-l2-bound q (vector-ref rows (last I-row)))
          (expanded-l2-bound q (vector-ref rows (last I*-row))))))
