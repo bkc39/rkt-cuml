@@ -122,7 +122,8 @@
                          #:setup setup
                          #:refusals-per-sample [refusals-per-sample 5]
                          #:buffers-per-round [buffers-per-round 2]
-                         #:buffers-per-refusal [buffers-per-refusal 0])
+                         #:buffers-per-refusal [buffers-per-refusal 0]
+                         #:mid-fit-buffers [mid-fit-buffers 0])
   (define (refuse-all calls)
     (for* ([call (in-list calls)]
            [_ (in-range refusals-per-sample)])
@@ -157,7 +158,8 @@
                       (sample-used sample)
                       "a refused call holds no pool memory once it returns")
         (values (cons sample samples) (cons refused refused-drops))))
-    (define refused-per-sample (* buffers-per-refusal refusals-per-sample (length calls)))
+    (define refused-per-sample
+      (* refusals-per-sample (+ (* buffers-per-refusal (length calls)) mid-fit-buffers)))
     (define wanted (+ (* buffers-per-round rounds) (* refused-per-sample (length samples))))
     (check-true (collect-until (lambda () (>= (buffer-drop-count) (+ drops wanted)))))
     (define freed (- (buffer-drop-count) drops))

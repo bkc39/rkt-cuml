@@ -1,7 +1,8 @@
 #lang racket/base
 
 (require (only-in raft/tests/private/gpu test-gpu)
+         (only-in "private/svm-data.rkt" kkt-cases)
          (only-in "private/svm-oracle.rkt" check-referee))
 
 (test-gpu "the float32 poly decisions are within B of the exact decision"
-  (check-referee '(poly) #:dtypes '(float32)))
+  (check-referee (kkt-cases) '(poly) #:dtypes '(float32)))

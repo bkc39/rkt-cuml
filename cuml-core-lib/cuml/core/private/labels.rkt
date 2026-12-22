@@ -13,6 +13,8 @@
 
 (provide (struct-out label-jobs)
          class-codes/who
+         class-weights/who
+         classes-of-kind?
          class-view
          decode-labels
          define-label-jobs
@@ -39,6 +41,17 @@
 (struct label-kind ())
 (struct list-kind label-kind (member? <? =? key unified?))
 (struct device-kind label-kind (dtype))
+
+(define (label-member? kind v)
+  (match kind
+    [(device-kind (or 'int32 'int64)) (exact-integer? v)]
+    [(? device-kind?) (real? v)]
+    [_ ((list-kind-member? kind) v)]))
+
+(define (classes-of-kind? kind classes)
+  (and (list? classes)
+       (for/and ([c (in-list classes)])
+         (label-member? kind c))))
 
 (define (key-of kind v #:unify? [unify? #f])
   ((list-kind-key kind) unify? v))
@@ -107,6 +120,9 @@
               (map exact->inexact sorted)
               sorted)
           (map (lambda (key) (hash-ref table key)) keys)))
+
+(define/who (class-weights who kind classes cw)
+  (host-weights who (if (device-kind? kind) real-labels kind) classes cw))
 
 (define (host-weights who kind classes cw)
   (define (weight-key c)

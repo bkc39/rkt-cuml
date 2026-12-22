@@ -28,7 +28,7 @@
 (test-case "an analyzer timeout is listed by file as a warning, and the lane still passes"
   (call-with-fixture
    (lambda (file)
-     (define-values (ok? output) (run-resyntax file "--analyzer-timeout" "1"))
+     (define-values (ok? output) (run-resyntax file "--analyzer-timeout" "0"))
      (check-true ok?)
      (check-regexp-match #rx"warning: files not fully analysed: 1;" output)
      (check-regexp-match
@@ -40,9 +40,9 @@
 (test-case "RESYNTAX_ANALYZER_TIMEOUT sets the analyzer timeout"
   (call-with-fixture (lambda (file)
                        (define-values (ok? output)
-                         (with-environment (["RESYNTAX_ANALYZER_TIMEOUT" "1"]) (run-resyntax file)))
+                         (with-environment (["RESYNTAX_ANALYZER_TIMEOUT" "0"]) (run-resyntax file)))
                        (check-true ok?)
-                       (check-regexp-match #rx"analyzer timeout 1 ms" output)
+                       (check-regexp-match #rx"analyzer timeout 0 ms" output)
                        (check-regexp-match #rx"warning: files not fully analysed: 1;" output))))
 
 (test-case "a run that analyses every file says so"

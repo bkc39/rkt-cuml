@@ -3,7 +3,7 @@
 (require (only-in racket/list range)
          (only-in racket/match match-define)
          (only-in raft device-matrix)
-         (only-in "common-data.rkt" [on-vector vector])
+         (only-in "common-data.rkt" [on-vector vector] with-element)
          (only-in "linear-data.rkt" [on-matrix matrix])
          (only-in "refusal-rows.rkt" row))
 
@@ -15,8 +15,7 @@
          shared-fit-rows
          targets
          window-refusal
-         with-cell
-         with-element)
+         with-cell)
 
 (define (collinear-refusal algorithm)
   (pregexp
@@ -39,11 +38,6 @@
     (for/list ([x (in-list row)]
                [c (in-naturals)])
       (if (and (= r i) (= c j)) value x))))
-
-(define (with-element xs i value)
-  (for/list ([x (in-list xs)]
-             [k (in-naturals)])
-    (if (= k i) value x)))
 
 (define (overflow-X)
   (matrix (for/list ([r (in-list grid)])
