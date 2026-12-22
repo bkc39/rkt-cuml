@@ -71,15 +71,15 @@ above 0, and it computes in float64.
    and search the @racket[nprobe] lists nearest each query (@racket[#f]: 2 under
    @racket['ivfflat], 3 under @racket['ivfpq]; above @racket[nlist] it probes them all). They take
    @racket['euclidean], @racket['sqeuclidean], @racket['cosine] (on at least 2 columns under
-   @racket['ivfflat]) and @racket['inner-product], are approximate, and no fit is reproducible: there is no seed. @racket['ivfflat] with
-   @racket[nprobe] at least @racket[nlist] returns exact distances. A search row the probed lists
-   cannot fill is refused.}
+   @racket['ivfflat]) and @racket['inner-product], are approximate, and no fit is reproducible:
+   there is no seed. @racket['ivfflat] with @racket[nprobe] at least @racket[nlist] returns exact
+   distances. A search row the probed lists cannot fill is refused.}
  @item{@racket['ivfpq] also compresses each row to @racket[M] codes of @racket[n-bits] bits:
-   @racket[M] is at most d, @racket[#f] lets cuVS choose, and @racket[M] (cuVS's choice under
-   @racket[#f]) times @racket[n-bits] must be a multiple of 8. Its distances are approximate.}
+   @racket[M] is at most d, @racket[#f] lets cuVS choose, and @racket[M], or cuVS's choice when
+   @racket[#f], times @racket[n-bits] must be a multiple of 8. Its distances are approximate.}
  @item{@racket['rbc] (random ball cover) takes @racket['euclidean] or @racket['haversine] on at
    most 3 columns, exact to the rounding of the expanded form above; when k (k + 1 without X)
-   exceeds ⌊√n⌋ or 1024 it searches brute force.}
+   exceeds the lesser of ⌊√n⌋ and 1024 it searches brute force.}
  @item{@racket['auto] is @racket['rbc] when X has 2 or 3 columns, the metric is
    @racket['euclidean] or @racket['haversine] and n-neighbors² ≤ n, else @racket['brute].}]
 The four index keys are checked whenever given and used only by the algorithms that take them.

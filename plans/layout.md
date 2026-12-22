@@ -3598,21 +3598,27 @@ N1-a, N1-c..N1-k and N1-o as recommended in the N1 spec; N1-b came out **keep**:
     today; it guards a future Lp index, and a gtest builds an Lp-shaped model to cover it.
     Last, the model records the device pointer of the copy it was built on and refuses a
     result whose X is any other matrix: "result: expected the rows the index was built on,
-    got other rows of N by D" (review round 1, L1). The index keeps that copy alive (an
-    ephemeron table, index to X, in `nearest-neighbors.rkt`), so no later fit's copy can
-    take its address while the index lives (review round 2, L1).
+    got other rows of N by D" (review round 1, L1). The index keeps that copy alive (its
+    release procedure holds X and drops it once the release job returns), so no later
+    fit's copy can take its address while the index can be searched (review rounds 2 and
+    3, L1).
 - **rbc width.** rbc returns garbage rows past width 1024 (U-N20), so the fallback is at
-  min(⌊√n⌋, 1024), natively (`most_rbc_width`). The self-mode boundary at n ≥ 1025² is not
-  tested end to end: a self search there deposits n × 1025 distances and indices, about
-  13 GB; gtest `RbcWidth` covers the query boundary at n = 1025² and the width rule.
+  the lesser of ⌊√n⌋ and 1024, natively (`most_rbc_width`). The self-mode boundary at
+  n ≥ 1025² is not tested end to end: a self search there deposits n × 1025 distances and
+  indices, about 13 GB; gtest `RbcWidth` covers the query boundary at n = 1025² and the width rule.
 - **ivfpq codes.** cuVS throws unless M times n-bits is a multiple of 8 (U-N21); Racket and
   the shim refuse it before the build, reading M #f as cuVS 26.8.1's `calculate_pq_dim`
-  (halve from 128 columns, round down to 32, else the largest power of two at most d).
+  (`cuvs-pq-dim`, `cuvs_pq_dim`).
 - **ivfflat cosine.** cuVS's ivfflat build refuses cosine on 1 column (U-N22); Racket and
   the shim refuse it first. The other `RAFT_EXPECTS` on the three build paths in cuVS 26.8.1
   are copied (empty X, nlist ≤ n, pq_bits 4 to 8, whole codes, rbc's metrics) or
   unreachable (internal invariants, a fresh index, kmeans' trainset ≥ nlist); n·d past
   2³¹−1 is refused by `require_index`.
+- **ivfpq launch (U-N23).** An ivfpq search can throw `cudaErrorInvalidValue` from cuVS's
+  JIT launcher depending on earlier calls in the process, so no refusal can see it. It
+  reaches Racket as an `exn:fail:cuml` of kind `'cuda` named for the caller, the index
+  stays releasable and the pool returns to its level. `neighbors-ivfpq-launch-test.rkt`
+  and the raw IVF twin pin the five-step reproducer, each in a fresh process.
 - **U-N15.** `rbc_build_index` `new`s its index before `build`, so a throw in `build` loses
   it. Every input `build` refuses (d > 3, metric, n) is refused first; the integer handle
   is owned by an `rbc_index` (which calls `rbc_free_index`) the moment the call returns. An allocation failure inside the
