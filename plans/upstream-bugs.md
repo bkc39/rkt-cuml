@@ -223,6 +223,10 @@ packet (§4) has the detail.
 | V2 #170 | NaN or ±inf in the kernel matrix fits silently, with non-finite predictions; Python and sklearn refuse | `svcFit`, `svrFit` | refused (U16) |
 | V2 #170 | no symmetry check: one asymmetric entry fits silently; a strongly asymmetric matrix (K + ½N(0,1)) gives no return in 240 s (float32 svc and svr), a silent fit (float64 svc) or U1's abort (float64 svr). Python and sklearn accept it | `SmoSolver` | refused, naming the first asymmetric pair (U17) |
 | V2 #170 | Python cuML computes `'scale'` γ on the kernel matrix (ZeroDivisionError on a constant one; sklearn accepts it) and accepts γ −1, degree −2 or 2.5 and coef0 NaN with precomputed (sklearn refuses) | `SVMBase._get_gamma`, `SVC`, `SVR` | validated as sklearn does, never resolved (U18) |
+| V3 #171 | OvO with `'precomputed'` raises "Precomputed kernel matrix must be square, got shape (191, 300)": `SVC` sets no `pairwise` tag, so `OneVsOneClassifier` slices the rows of the kernel matrix and not its columns. OvR fits | `SVC._fit_multiclass` | G[rows, rows] sliced per pair in the shim (U19) |
+| V3 #171 | a `class_weight` dict for k ≥ 3 is re-applied to each binary estimator's 0/1 labels: with integer labels weight[0] goes to each pair's first class and weight[1] to its second, silently (reproduced bitwise for OvO and OvR); other labels raise "The classes, [0, 1], are not in class_weight" | `SVC._fit_multiclass` | global class weights, a row's multiplier its class's for the whole fit (U20) |
+| V3 #171 | `'balanced'` for k ≥ 3 is recomputed per binary fit (OvO n_pair/(2·n_c); OvR n/(2·n_c) and n/(2·n_rest)), while `class_weight_` reports n/(k·n_c) | `SVC._fit_multiclass` | global n/(k·n_c) over all rows (U21) |
+| V3 #171 | `sample_weight` is ignored for k ≥ 3 (the decision is bitwise the unweighted fit), and with it the folded class weights; the only notice is a CUML logger line, not a Python warning | `SVC._fit_multiclass` | honoured: each binary fit takes its rows' weights (U22) |
 
 ## Tooling
 

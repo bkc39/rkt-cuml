@@ -9,15 +9,16 @@
                   fitted?
                   predict
                   score)
-         (only-in cuml/svm svc-decision-function svc-fit svc-predict)
+         (only-in cuml/svm svc-decision-function svc-fit svc-multiclass-result-estimators svc-predict)
          (only-in racket/list count make-list)
          (only-in rackunit check-equal? check-false check-true test-case)
-         (only-in raft device-vector->list)
+         (only-in raft device-matrix->list* device-vector->list)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in threading ~>)
          (only-in "private/common-data.rkt" on-vector)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
-         (only-in "private/svm-data.rkt" alternating-weights dyadic-blobs result->svm-fit)
+         (only-in "private/svm-data.rkt" alternating-weights dyadic-blobs result->svm-fit shapes)
+         (only-in "private/svm-multiclass.rkt" law-blobs)
          (only-in "private/svm-precomputed.rkt" linear-gram))
 
 (test-case "parameters round-trip and print"
@@ -61,3 +62,28 @@
       (check-equal? (predict e G) (svc-predict r G))
       (check-equal? (score e G labels)
                     (~> (count equal? (svc-predict r G) labels) (/ 120) exact->inexact)))))
+
+(test-gpu "a three-class estimator with class weights equals the procedures"
+  (define-values (three-rows three-labels) (law-blobs 3))
+  (for* ([dt (in-list dtypes)]
+         [form (in-list shapes)])
+    (test-case (format "~a ~a" dt form)
+      (define X (on-matrix three-rows dt))
+      (define e
+        (fit (svc #:kernel 'linear #:class-weight 'balanced #:decision-function-shape form)
+             X
+             three-labels))
+      (define r
+        (svc-fit X
+                 three-labels
+                 #:kernel 'linear
+                 #:class-weight 'balanced
+                 #:decision-function-shape form))
+      (check-equal? (map result->svm-fit (svc-multiclass-result-estimators (svc-model e)))
+                    (map result->svm-fit (svc-multiclass-result-estimators r)))
+      (check-equal? (predict e X) (svc-predict r X))
+      (check-equal? (device-matrix->list* (decision-function e X))
+                    (device-matrix->list* (svc-decision-function r X)))
+      (check-equal?
+       (score e X three-labels)
+       (~> (count equal? (svc-predict r X) three-labels) (/ (length three-labels)) exact->inexact)))))

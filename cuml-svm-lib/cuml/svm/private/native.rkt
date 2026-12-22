@@ -32,7 +32,11 @@
             (handle view
                     view
                     view
+                    view
                     deposit
+                    _int32
+                    _int32
+                    _int32
                     _int32
                     _int32
                     _int32

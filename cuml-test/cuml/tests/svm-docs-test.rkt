@@ -4,6 +4,8 @@
          (only-in cuml/svm
                   svc-decision-function
                   svc-fit
+                  svc-multiclass-result-class-weight
+                  svc-multiclass-result-estimators
                   svc-predict
                   svc-result-n-support
                   svc-result-support
@@ -12,7 +14,7 @@
                   svr-predict
                   svr-result-n-support)
          (only-in rackunit check-equal?)
-         (only-in raft device-vector->list list*->device-matrix list->device-vector)
+         (only-in raft device-vector->list list*->device-matrix list->device-vector shape)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" check-cuml-error))
 
@@ -37,7 +39,7 @@
 
 (test-gpu "the manual: svc-fit's refusals"
   (check-cuml-error 'logic
-                    "svc-fit: y: expected two classes, got one ('a)"
+                    "svc-fit: y: expected at least two classes, got one ('a)"
                     (lambda () (svc-fit (X) '(a a a a a a))))
   (check-cuml-error 'logic
                     "svc-fit: gamma: expected 'scale, 'auto or a finite real at least 0, got -1.0"
@@ -59,6 +61,26 @@
   (check-cuml-error 'logic
                     "svc-fit: X: expected a square kernel matrix, got 6x2"
                     (lambda () (svc-fit (gram rows '((0.0 0.0) (1.0 1.0))) y #:kernel 'precomputed))))
+
+(define (X3)
+  (list*->device-matrix
+   '((0.0 0.0) (0.0 1.0) (1.0 0.0) (1.0 1.0) (4.0 0.0) (5.0 0.0) (0.0 4.0) (1.0 4.0) (0.0 5.0))
+   #:dtype 'float64))
+
+(define y3 '(a a a a b b c c c))
+
+(test-gpu "the manual: svc-fit with three classes"
+  (define m (svc-fit (X3) y3 #:kernel 'linear))
+  (check-equal? (length (svc-multiclass-result-estimators m)) 3)
+  (check-equal? (svc-predict m (X3)) y3)
+  (check-equal? (shape (svc-decision-function m (X3))) '(9 3))
+  (check-equal?
+   (svc-multiclass-result-class-weight (svc-fit (X3) y3 #:kernel 'linear #:class-weight 'balanced))
+   '(0.75 1.5 1.0))
+  (check-cuml-error
+   'logic
+   "svc-fit: class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got '#hash((a . 0))"
+   (lambda () (svc-fit (X3) y3 #:class-weight (hash 'a 0)))))
 
 (test-gpu "the manual: the estimator scores its training rows"
   (check-equal? (score (fit (svc #:kernel 'linear) (X) y) (X) y) 1.0))

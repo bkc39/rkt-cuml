@@ -116,10 +116,7 @@
       (#:nochange-steps . -1)]
      ["svc-fit: sample-weight: expected a device-vector or #f, got 'w" (#:sample-weight . w)]
      ["svc-fit: y: expected 40 elements, got 2" (y . (0 1))]
-     ["svc-fit: y: expected two classes, got one (0)" (y . ,(make-list 40 0))]
-     ["svc-fit: y: expected two classes, got 3 (0 1 ...); multiclass svc is not supported"
-      (y . ,(for/list ([i (in-range 40)])
-              (modulo i 3)))]
+     ["svc-fit: y: expected at least two classes, got one (0)" (y . ,(make-list 40 0))]
      ["svc-fit: y: expected integral class labels, got 1.5" (y . ,(cons 1.5 (cdr labels)))]
      ["svc-fit: X: row 0, column 0: expected a finite value, got nan" (X . ,(with-cell +nan.0))]
      ["svc-fit: X: row 0, column 0: expected a finite value, got inf" (X . ,(with-cell +inf.0))]
@@ -255,7 +252,7 @@
           (list (with-intercept result b) "intercept: expected a finite value with |b| + "))))
   (for ([apply-svc (in-list (list svc-predict svc-decision-function))]
         [who (in-list '(svc-predict svc-decision-function))])
-    (check-refused (format "~a: result: expected an svc-result, got 'r" who)
+    (check-refused (format "~a: result: expected an svc-result or svc-multiclass-result, got 'r" who)
                    (lambda () (apply-svc 'r (on-matrix rows 'float64))))
     (check-refused (format "~a: X: expected a device-matrix of float64, got" who)
                    (lambda () (apply-svc r64 (on-matrix rows 'float32))))

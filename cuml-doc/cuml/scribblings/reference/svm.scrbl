@@ -18,6 +18,10 @@
 (define X (list*->device-matrix '((0.0 0.0) (0.0 1.0) (1.0 0.0) (3.0 3.0) (3.0 4.0) (4.0 3.0))
                                 #:dtype 'float64))
 (define y '(a a a b b b))
+(define X3 (list*->device-matrix '((0.0 0.0) (0.0 1.0) (1.0 0.0) (1.0 1.0) (4.0 0.0) (5.0 0.0)
+                                   (0.0 4.0) (1.0 4.0) (0.0 5.0))
+                                 #:dtype 'float64))
+(define y3 '(a a a a b b c c c))
 ]
 
 @defstruct*[svc-result ([support-vectors (or/c #f device-matrix?)]
@@ -40,7 +44,23 @@ y·α, positive for the second class; the intercept; and the count of support ve
 which predict requires. With @racket['precomputed] there are no support vectors and no γ, so both
 are @racket[#f]. Unlike Python cuML's total, @racket[n-support] counts each class, as
 scikit-learn's does. @racket[label-kind] is opaque, as
-@racket[logistic-regression-result]'s.}
+@racket[logistic-regression-result]'s; the constructor refuses classes that are not its labels.}
+
+@defstruct*[svc-multiclass-result ([estimators (listof svc-result?)]
+                                   [classes list?]
+                                   [label-kind any/c]
+                                   [decision-function-shape (or/c 'ovo 'ovr)]
+                                   [class-weight (listof flonum?)]
+                                   [n-features-in exact-positive-integer?])]{
+A fitted C-SVC of three or more classes: its binary fits, in order — every pair of classes i < j
+for @racket['ovo], every class against the others for @racket['ovr] — each an @racket[svc-result]
+whose classes are 0 and 1, 1 being the pair's second class or the class against the rest, its
+@racket[support] rows of X; and each class's weight multiplier (1.0 without
+@racket[class-weight]). Python cuML's @tt{support_}, @tt{intercept_} and @tt{n_iter_} are the
+estimators' concatenated in this order; like Python cuML it has no @tt{dual_coef_} or
+@tt{n_support_} of its own. The constructor refuses a field outside its contract, fewer than three
+classes or classes that are not labels of @racket[label-kind], a number of estimators other than
+the shape's, or class weights not one per class.}
 
 @defproc[(svc-fit [X device-matrix?]
                   [y (or/c device-vector? list?)]
@@ -54,12 +74,14 @@ scikit-learn's does. @racket[label-kind] is opaque, as
                   [#:cache-size cache-size (and/c rational? positive?) 1024.0]
                   [#:max-iter max-iter (or/c #f #,int32-count) #f]
                   [#:nochange-steps nochange-steps #,int32-natural 1000]
+                  [#:decision-function-shape shape (or/c 'ovo 'ovr) 'ovo]
+                  [#:class-weight class-weight (or/c #f 'balanced hash?) #f]
                   [#:params params (or/c #f hash?) #f]
                   [#:resources resources device-resources? (current-device-resources)])
-         svc-result?]{
+         (or/c svc-result? svc-multiclass-result?)]{
 Solves the C-SVC dual by SMO: minimise ½αᵀQα − Σα subject to 0 ≤ αᵢ ≤ C·wᵢ and Σyᵢαᵢ = 0,
 Qᵢⱼ = yᵢyⱼk(xᵢ, xⱼ), until the largest violating pair is within @racket[tol]. @racket[y] holds
-exactly two classes: integral numbers on the device, or a list of reals, strings or symbols.
+two or more classes: integral numbers on the device, or a list of reals, strings or symbols.
 @racket['scale] is 1/(d·Var X) over every element, @racket['auto] 1/d; @racket['sigmoid] is
 tanh(γ⟨x, x′⟩ + coef0), @racket['poly] (γ⟨x, x′⟩ + coef0)^degree. @racket[max-iter] bounds the
 pair updates (@racket[#f]: none). X is used as given: kernel SVMs are not scale-invariant, so
@@ -101,28 +123,55 @@ dtype, @racket['precomputed] with that Gram is the @racket['linear] fit, bit for
 (svc-result-support-vectors p)
 (svc-predict p (gram '((0.5 0.5) (3.5 3.5)) rows))
 (eval:error (svc-fit (gram rows '((0.0 0.0) (1.0 1.0))) y #:kernel 'precomputed))
+]
+
+With two classes the result is the binary fit above, whatever @racket[decision-function-shape].
+With k ≥ 3 it is an @racket[svc-multiclass-result] of k(k−1)/2 (@racket['ovo]) or k
+(@racket['ovr]) binary fits, each the fit above on its rows, fitted one after another.
+@racket['scale] γ is each binary fit's own, as Python cuML's; scikit-learn's SVC computes one over
+X. A @racket['precomputed] @racket['ovo] fit reads each pair's rows and columns of the matrix
+(Python cuML 26.08 refuses it). @racket[class-weight] multiplies each row's weight by its class's,
+each rounded to X's dtype. @racket['balanced] gives class c n/(k·n_c), n_c its rows whatever their
+weights, as scikit-learn's @tt{compute_class_weight}. A hash gives its classes their values and the
+rest 1, and is refused when it misses a class and names a label that is none. Either is refused
+when a class's weight, or C times it, rounds to 0. The weights are
+the whole fit's in every binary fit, as scikit-learn's SVC; Python cuML recomputes them per binary
+fit and ignores @racket[sample-weight] when k ≥ 3.
+@examples[#:eval ev #:label #f
+(define m (svc-fit X3 y3 #:kernel 'linear))
+(length (svc-multiclass-result-estimators m))
+(svc-predict m X3)
+(shape (svc-decision-function m X3))
+(svc-multiclass-result-class-weight (svc-fit X3 y3 #:kernel 'linear #:class-weight 'balanced))
+(eval:error (svc-fit X3 y3 #:class-weight (hash 'a 0)))
 ]}
 
-@defproc[(svc-decision-function [result svc-result?]
+@defproc[(svc-decision-function [result (or/c svc-result? svc-multiclass-result?)]
                                 [X device-matrix?]
                                 [#:resources resources device-resources? (current-device-resources)])
-         device-vector?]{
+         (or/c device-vector? device-matrix?)]{
 Σᵢ dual-coefᵢ·k(svᵢ, x) + intercept for each row, in the fit's dtype. The result's
 @racket[cache-size] only batches the rows here, so it need only be positive and finite in that dtype.
 X is refused when one batch's kernel tile, its rows by the support vectors, overflows an int index,
 naming how many rows to predict on at a time. The result is refused when its intercept is not
 finite or can overflow the dtype once added to the kernel sum. With a @racket['precomputed] fit, X holds kernel rows
 against the training points, one column per training row.
+
+With an @racket[svc-multiclass-result], an n×k matrix, column c for class c: for @racket['ovo]
+the votes of the pairs (the second class where the pair's decision is at least 0, else the first)
+plus their summed decisions s mapped to s/(3(|s| + 1)), in float64, as scikit-learn's
+@tt{OneVsOneClassifier}; for @racket['ovr] each class's binary decision in the fit's dtype.
 @examples[#:eval ev #:label #f
 (device-vector->list (svc-decision-function r X))
+(svc-decision-function m (list*->device-matrix '((0.5 0.5)) #:dtype 'float64))
 ]}
 
-@defproc[(svc-predict [result svc-result?]
+@defproc[(svc-predict [result (or/c svc-result? svc-multiclass-result?)]
                       [X device-matrix?]
                       [#:resources resources device-resources? (current-device-resources)])
          (or/c device-vector? list?)]{
 The second class where the decision function is at least 0, else the first, as @racket[y] was
-given.
+given. With an @racket[svc-multiclass-result], the class of the largest column, the first on a tie.
 @examples[#:eval ev #:label #f
 (svc-predict r X)
 ]}
@@ -136,7 +185,9 @@ given.
                      [#:tol tol (and/c rational? positive?) 1e-3]
                      [#:cache-size cache-size (and/c rational? positive?) 1024.0]
                      [#:max-iter max-iter (or/c #f #,int32-count) #f]
-                     [#:nochange-steps nochange-steps #,int32-natural 1000])
+                     [#:nochange-steps nochange-steps #,int32-natural 1000]
+                     [#:decision-function-shape shape (or/c 'ovo 'ovr) 'ovo]
+                     [#:class-weight class-weight (or/c #f 'balanced hash?) #f])
          (and/c hash? hash-eq? immutable?)]{
 The hyperparameters of @racket[svc-fit] and @racket[svc], as @racket[kmeans-params].}
 
@@ -234,6 +285,8 @@ The hyperparameters of @racket[svr-fit] and @racket[svr], as @racket[kmeans-para
               [#:cache-size cache-size (and/c rational? positive?) 1024.0]
               [#:max-iter max-iter (or/c #f #,int32-count) #f]
               [#:nochange-steps nochange-steps #,int32-natural 1000]
+              [#:decision-function-shape shape (or/c 'ovo 'ovr) 'ovo]
+              [#:class-weight class-weight (or/c #f 'balanced hash?) #f]
               [#:resources resources (or/c #f device-resources?) #f])
          svc?]{
 The estimator: @racket[fit] is @racket[svc-fit] with @racket[#:sample-weight] and needs
@@ -246,8 +299,8 @@ as wrong.
 
 @defproc[(svc? [v any/c]) boolean?]{Whether @racket[v] is an svc estimator.}
 
-@defproc[(svc-model [estimator svc?]) (or/c #f svc-result?)]{
-The @racket[svc-result] of the fit that made @racket[estimator], or @racket[#f].}
+@defproc[(svc-model [estimator svc?]) (or/c #f svc-result? svc-multiclass-result?)]{
+The result of the fit that made @racket[estimator], or @racket[#f].}
 
 @section[#:tag "svr-estimator"]{SVR estimator}
 
