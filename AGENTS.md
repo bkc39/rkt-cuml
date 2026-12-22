@@ -357,7 +357,8 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
 - *nn-index.* `index` is a `native-model` from `deposit->native-model/who`
   (kind `'ivfflat`, `'ivfpq` or `'rbc`; `#f` under brute force). Native
   side, `neighbors_model` (`neighbors_model.hpp`) owns the `ML::knnIndex` or
-  the rbc index (`rbc_free_index` in its deleter) and records n, d, metric,
+  the rbc index (an `rbc_index` that owns the integer handle and calls
+  `rbc_free_index`) and records n, d, metric,
   p and algorithm. Every refusal comes before the build; the build is the
   job's last step before the deposits, and `unique_ptr` frees the index on
   any throw before `publish_model`. rbc_build_index loses its index on a

@@ -3594,11 +3594,11 @@ N1-a, N1-c..N1-k and N1-o as recommended in the N1 spec; N1-b came out **keep**:
     ("model: expected a ivfflat model, got a rbc model"); then the model's n, d, metric
     and p against the result's: "result: expected the index's N rows of D columns, got
     N' by D'", "result: expected the index's metric code C, got C'", "result: expected the
-    index's p P, got P'". No index metric is minkowski, so the p check is unreachable
-    today; it guards a future Lp index.
+    index's p P, got P'". No index metric is minkowski, so no fit reaches the p check
+    today; it guards a future Lp index, and a gtest builds an Lp-shaped model to cover it.
 - **U-N15.** `rbc_build_index` `new`s its index before `build`, so a throw in `build` loses
-  it. Every input `build` refuses (d > 3, metric, n) is refused first; the raw handle is
-  wrapped in a `unique_ptr` the moment the call returns. An allocation failure inside the
+  it. Every input `build` refuses (d > 3, metric, n) is refused first; the integer handle
+  is owned by an `rbc_index` (which calls `rbc_free_index`) the moment the call returns. An allocation failure inside the
   build still leaks.
 - **Refit.** The estimator's refit leaves the previous fit's index live (hdbscan's rule); the
   index goes with its result.
