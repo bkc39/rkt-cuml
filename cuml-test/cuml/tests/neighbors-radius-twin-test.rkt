@@ -10,7 +10,8 @@
          (only-in "private/neighbors-radius-oracle.rkt"
                   check-radius-referee
                   radius-rows
-                  radius-searched)
+                  radius-searched
+                  subset?)
          (only-in "private/neighbors-twin-data.rkt"
                   answers
                   check-cuml-radius-twins
@@ -45,8 +46,7 @@
   (define mine (radius-rows (radius-searched X Q 1e-2 'connectivity)))
   (define missed
     (for/sum ([a (in-list their-rows)] [b (in-list mine)])
-      (check-true (for/and ([j (in-list a)])
-                    (and (memv j b) #t)))
+      (check-true (subset? a b))
       (- (length b) (length a))))
   (check-true (positive? missed) "Python cuML misses pairs here (U-N24)")
   (check-radius-referee "ours is the referee's" (radius-searched X Q 1e-2 'distance) X Q 1e-2 'distance)

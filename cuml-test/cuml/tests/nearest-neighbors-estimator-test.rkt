@@ -30,7 +30,8 @@
          (only-in "private/linear-data.rkt" dtypes)
          (only-in "private/neighbors-data.rkt" listed)
          (only-in "private/neighbors-graph-data.rkt" graph-parts graph-rows)
-         (only-in "private/neighbors-oracle.rkt" tie-equal?))
+         (only-in "private/neighbors-oracle.rkt" tie-equal?)
+         (only-in "private/neighbors-radius-oracle.rkt" graph-lists))
 
 (define rows
   (for/list ([i (in-range 30)])
@@ -112,18 +113,11 @@
          [radius (in-list '(#f 0.75))]
          [mode (in-list '(connectivity distance))])
     (test-case (format "~a ~a ~a" (and query 'Q) radius mode)
-      (define-values (indptr indices data)
-        (graph-parts (radius-neighbors-graph e query #:radius radius #:mode mode)))
-      (check-equal? (list indptr indices data)
-                    (call-with-values
-                     (lambda ()
-                       (graph-parts
-                        (nearest-neighbors-radius-neighbors-graph r query #:radius radius #:mode mode)))
-                     list))))
-  (check-equal? (call-with-values (lambda () (graph-parts (radius-neighbors-graph e Q))) list)
-                (call-with-values
-                 (lambda () (graph-parts (nearest-neighbors-radius-neighbors-graph r Q #:radius 1.5)))
-                 list))
+      (check-equal?
+       (graph-lists (radius-neighbors-graph e query #:radius radius #:mode mode))
+       (graph-lists (nearest-neighbors-radius-neighbors-graph r query #:radius radius #:mode mode)))))
+  (check-equal? (graph-lists (radius-neighbors-graph e Q))
+                (graph-lists (nearest-neighbors-radius-neighbors-graph r Q #:radius 1.5)))
   (check-cuml-error 'logic
                     "radius-neighbors-graph: radius: expected a positive finite real, got 0"
                     (lambda () (radius-neighbors-graph e Q #:radius 0))))

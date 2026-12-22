@@ -27,7 +27,7 @@
                   referee-cases)
          (only-in "neighbors-graph-data.rkt" graph-parts graph-rows)
          (only-in "neighbors-oracle.rkt" check-rows exact-terms tie-equal? γ η)
-         (only-in "neighbors-radius-oracle.rkt" exact-squared graph-lists radius-rows radius-searched)
+         (only-in "neighbors-radius-oracle.rkt" exact-squared graph-lists radius-rows radius-searched subset?)
          (only-in "python-env.rkt"
                   bits->floats
                   floats->bits
@@ -231,10 +231,6 @@
                  (json-null))
           'radius radius
           'algorithm (symbol->string algorithm)))
-
-(define (subset? small large)
-  (for/and ([j (in-list small)])
-    (and (memv j large) #t)))
 
 (define (radius-graph-of t)
   (match-define (radius-twin _ X Q radius algorithm) t)

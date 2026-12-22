@@ -13,7 +13,8 @@
          graph-lists
          radius-referee
          radius-rows
-         radius-searched)
+         radius-searched
+         subset?)
 
 (define (exact-squared q x)
   (for/sum ([a (in-list q)] [b (in-list x)]) (expt (- (inexact->exact a) (inexact->exact b)) 2)))
@@ -32,18 +33,11 @@
   (define d (length (car X)))
   (define n (length X))
   (define xs (flat X))
-  (define qs
-    (if Q
-        (flat Q)
-        xs))
-  (define m
-    (if Q
-        (length Q)
-        n))
+  (define qs (flat (or Q X)))
   (define r32 (flsingle (real->double-flonum radius)))
   (define e2 (flsingle (fl* r32 r32)))
   (define rows
-    (for/list ([i (in-range m)])
+    (for/list ([i (in-range (length (or Q X)))])
       (for*/list ([j (in-range n)]
                   #:unless (and (not Q) (= i j))
                   [s (in-value (squared-sum qs i xs j d))]
@@ -52,10 +46,15 @@
               (if (eq? mode 'distance)
                   (flsingle (flsqrt s))
                   1.0)))))
+  (define entries (append* rows))
   (values (for/fold ([at '(0)] #:result (reverse at)) ([row (in-list rows)])
             (cons (+ (car at) (length row)) at))
-          (map car (append* rows))
-          (map cdr (append* rows))))
+          (map car entries)
+          (map cdr entries)))
+
+(define (subset? small large)
+  (for/and ([j (in-list small)])
+    (and (memv j large) #t)))
 
 (define (graph-lists G)
   (define-values (indptr indices data) (graph-parts G))

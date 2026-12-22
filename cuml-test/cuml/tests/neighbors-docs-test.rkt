@@ -51,7 +51,6 @@
   (define-values (D I) (nearest-neighbors-kneighbors nn (Q)))
   (check-equal? (device-matrix->list* D) '((0.5 1.1180340051651) (0.5 1.1180340051651)))
   (check-equal? (device-matrix->list* I) '((0 1) (3 4)))
-  (check-equal? (device-matrix->list* D) '((0.5 1.1180340051651) (0.5 1.1180340051651)))
   (define-values (D₀ I₀) (nearest-neighbors-kneighbors nn #:n-neighbors 1))
   (check-equal? (device-matrix->list* D₀) '((1.0) (1.0) (2.0) (1.0) (1.0) (2.0)))
   (check-equal? (device-matrix->list* I₀) '((1) (0) (0) (4) (3) (3)))

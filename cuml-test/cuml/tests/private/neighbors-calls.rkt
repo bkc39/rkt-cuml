@@ -88,7 +88,17 @@
     [`(other-rows ,n ,d)
      (format "result: expected the rows the index was built on, got other rows of ~a by ~a" n d)]
     ['(released) "model: expected a live model, got a released one"]
-    [`(literal ,message) message]
+    [`(result ,v) (format "result: expected a nearest-neighbors-result, got ~e" v)]
+    [`(x ,v) (format "X: expected #f or a device-matrix of float32 or float64, got ~e" v)]
+    [`(mode ,v) (format "mode: expected 'connectivity or 'distance, got ~e" v)]
+    [`(fitted-shape ,n ,d ,got-n ,got-d)
+     (format "result: X: expected shape (~a ~a) (n-samples-fit by n-features-in), got (~a ~a)"
+             n
+             d
+             got-n
+             got-d)]
+    [`(x-columns ,d ,got) (format "X: expected ~a columns, got ~a" d got)]
+    [`(x-rows ,got) (format "X: expected at least 1 row, got ~a" got)]
     [`(radius ,v) (format "radius: expected a positive finite real, got ~e" v)]
     [`(radius-flonum ,v)
      (format "radius: expected a positive real representable as a nonzero flonum, got ~e" v)]

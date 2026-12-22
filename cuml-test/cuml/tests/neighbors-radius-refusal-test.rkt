@@ -6,10 +6,12 @@
                   nearest-neighbors-radius-neighbors-graph
                   nearest-neighbors-result
                   nearest-neighbors-result-X)
-         (only-in racket/match match-define)
+         (only-in racket/function curry)
+         (only-in racket/match match-define match-lambda)
          (only-in rackunit test-case)
          (only-in raft device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in "private/common-data.rkt" scaled-rows)
          (only-in "private/cuml-error.rkt" prefixed)
          (only-in "private/linear-data.rkt" dtypes)
          (only-in "private/neighbors-calls.rkt" call-search index-of message-of on refused search-prefix))
@@ -19,18 +21,14 @@
     (for/list ([j (in-range 3)])
       (+ 0.25 (* 0.5 (modulo (+ (* 7 i) (* 3 j)) 11))))))
 
-(define wide-rows
-  (for/list ([row (in-list rows)])
-    (cons 0.5 row)))
+(define wide-rows (map (curry cons 0.5) rows))
 
-(define far-rows
-  (for/list ([row (in-list rows)])
-    (map (lambda (v) (* v 2e10)) row)))
+(define far-rows (scaled-rows rows 2e10))
 
 (define haversine-rows
-  (for/list ([row (in-list rows)])
-    (match-define (list a b _) row)
-    (list (* 0.1 a) (* 0.1 b))))
+  (map (match-lambda
+         [(list a b _) (list (* 0.1 a) (* 0.1 b))])
+       rows))
 
 (define who (search-prefix nearest-neighbors-radius-neighbors-graph))
 
@@ -46,11 +44,11 @@
   (define r (nearest-neighbors-fit (on rows dt)))
   (define X (on rows dt))
   (define narrow (on '((1.0 2.0)) dt))
-  `(((literal "result: expected a nearest-neighbors-result, got 'r") r)
-    ((literal "result: expected a nearest-neighbors-result, got 'r") r ((#:radius . 0)))
-    ((literal "X: expected #f or a device-matrix of float32 or float64, got 'X") ,r X ((#:mode . m)))
-    ((literal "mode: expected 'connectivity or 'distance, got 'weights") ,r ((#:mode . weights)))
-    ((literal "mode: expected 'connectivity or 'distance, got 'weights")
+  `(((result r) r)
+    ((result r) r ((#:radius . 0)))
+    ((x X) ,r X ((#:mode . m)))
+    ((mode weights) ,r ((#:mode . weights)))
+    ((mode weights)
      ,r
      ,X
      ((#:mode . weights) (#:radius . 0)))
@@ -64,16 +62,16 @@
     ((radius-overflows 1e+39) ,r ,X ((#:radius . 1e39)))
     ((radius 0.0) ,(struct-copy nearest-neighbors-result r [radius 0.0]) ,X)
     ((radius 0) ,(struct-copy nearest-neighbors-result r [n-samples-fit 11]) ((#:radius . 0)))
-    ((literal "result: X: expected shape (11 3) (n-samples-fit by n-features-in), got (12 3)")
+    ((fitted-shape 11 3 12 3)
      ,(struct-copy nearest-neighbors-result r [n-samples-fit 11])
      ,narrow)
-    ((literal "X: expected 3 columns, got 2") ,r ,narrow)
-    ((literal "X: expected 3 columns, got 2") ,r ,(device-matrix 0 2 #:dtype dt))
-    ((literal "X: expected at least 1 row, got 0") ,r ,(device-matrix 0 3 #:dtype dt))
+    ((x-columns 3 2) ,r ,narrow)
+    ((x-columns 3 2) ,r ,(device-matrix 0 2 #:dtype dt))
+    ((x-rows 0) ,r ,(device-matrix 0 3 #:dtype dt))
     ((radius-metric manhattan) ,(nearest-neighbors-fit (on rows dt) #:metric 'manhattan) ,X)
     ((radius-metric sqeuclidean) ,(nearest-neighbors-fit (on rows dt) #:metric 'sqeuclidean))
     ((radius-metric cosine) ,(nearest-neighbors-fit (on rows dt) #:metric 'cosine) ,X)
-    ((literal "X: expected 4 columns, got 3")
+    ((x-columns 4 3)
      ,(nearest-neighbors-fit (on wide-rows dt) #:metric 'manhattan)
      ,X)
     ((radius-metric manhattan) ,(nearest-neighbors-fit (on wide-rows dt) #:metric 'manhattan))
