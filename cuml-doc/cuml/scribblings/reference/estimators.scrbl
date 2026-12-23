@@ -158,24 +158,20 @@ The class probabilities of @racket[X], their logarithms, and the scores they com
 The distances and indices of the nearest fitted rows; without @racket[X], of each fitted row but
 itself.}
 
-@defproc[(kneighbors-graph [neighbors neighbors?]
-                           [X any/c #f]
-                           [#:n-neighbors n-neighbors (or/c #f exact-positive-integer?) #f]
-                           [#:mode mode (or/c 'connectivity 'distance) 'connectivity])
-         any/c]{
+@deftogether[(@defproc[(kneighbors-graph
+                        [neighbors neighbors?] [X any/c #f]
+                        [#:n-neighbors n-neighbors (or/c #f exact-positive-integer?) #f]
+                        [#:mode mode (or/c 'connectivity 'distance) 'connectivity])
+                       any/c]
+              @defproc[(radius-neighbors-graph
+                        [neighbors neighbors?] [X any/c #f]
+                        [#:radius radius (or/c #f (and/c real? positive? (</c +inf.0))) #f]
+                        [#:mode mode (or/c 'connectivity 'distance) 'connectivity])
+                       any/c])]{
 
-The same search as a sparse graph: row i holds the neighbours of row i of @racket[X], or of fitted
-row i without @racket[X], weighted by distance under @racket['distance] and by 1 otherwise.}
-
-@defproc[(radius-neighbors-graph [neighbors neighbors?]
-                                 [X any/c #f]
-                                 [#:radius radius (or/c #f (and/c real? positive? (</c +inf.0))) #f]
-                                 [#:mode mode (or/c 'connectivity 'distance) 'connectivity])
-         any/c]{
-
-The fitted rows within a radius as a sparse graph, row i for row i of @racket[X], or for fitted
-row i (itself excluded) without @racket[X], weighted by distance under @racket['distance] and by 1
-otherwise.}
+The search as a sparse graph, of the nearest fitted rows or of those within @racket[radius]: row i
+holds the neighbours of row i of @racket[X], or of fitted row i (itself excluded) without
+@racket[X], weighted by distance under @racket['distance] and by 1 otherwise.}
 
 @defproc[(score [scorer scorer?]
                 [X any/c]
