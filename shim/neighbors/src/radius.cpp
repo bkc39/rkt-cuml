@@ -47,8 +47,8 @@ void require_radius_metric(int32_t metric) {
 
 float radius_of(double radius) {
   const auto r = static_cast<float>(radius);
-  if (!(std::isfinite(radius) && radius > 0.0 && std::isfinite(r) &&
-        r > 0.0F)) {
+  if (!std::isfinite(radius) || radius <= 0.0 || !std::isfinite(r) ||
+      r <= 0.0F) {
     throw logic_error(
         std::format("radius: expected a positive finite real whose float32 "
                     "rounding is positive and finite, got {}",
@@ -142,9 +142,20 @@ void radius_query_into(const raft::handle_t& h,
   radius_rows(h, x, model, {query, q.rows.n, false}, out, s);
 }
 
+struct radius_request {
+  int32_t metric;
+  double radius;
+  int32_t layout;
+  int32_t algorithm;
+};
+
 void radius_graph(const raft::handle_t& h, const indexed_result& result,
-                  const rr_view* query, rr_deposit* out, int32_t metric,
-                  double radius, int32_t layout, int32_t algorithm) {
+                  const rr_view* query, rr_deposit* out,
+                  const radius_request& request) {
+  const int32_t metric = request.metric;
+  const double radius = request.radius;
+  const int32_t layout = request.layout;
+  const int32_t algorithm = request.algorithm;
   require_radius_layout(layout);
   require_radius_metric(metric);
   const radius_search s{radius, radius_of(radius),
@@ -180,7 +191,11 @@ int cuml_neighbors_radius_graph(void* handle, const rr_view* fitted,
       [&](const raft::handle_t& h) {
         cumlrkt::neighbors::radius_graph(
             h, {.fitted = fitted, .model = model}, query,
-            raftrkt::require(out, "out"), metric, radius, layout, algorithm);
+            raftrkt::require(out, "out"),
+            {.metric = metric,
+             .radius = radius,
+             .layout = layout,
+             .algorithm = algorithm});
       });
 }
 

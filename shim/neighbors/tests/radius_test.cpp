@@ -18,6 +18,12 @@ namespace cumlrkt::test {
 namespace {
 
 constexpr int column_bits = 32;
+constexpr float search_radius = 0.2F;
+constexpr float search_slack = 0.01F;
+constexpr int64_t narrow_budget = 7;
+constexpr int64_t wide_budget = 64;
+constexpr uint32_t batch_seed = 7U;
+constexpr uint32_t order_seed = 11U;
 
 struct host_graph {
   std::vector<int64_t> counts;
@@ -25,9 +31,18 @@ struct host_graph {
   std::vector<float> data;
 };
 
+struct radius_case {
+  std::vector<float> q;
+  std::vector<float> x;
+  int64_t d;
+  float r;
+  bool self;
+  bool distance;
+};
+
 // The rule of neighbors.h, one IEEE operation per statement.
-host_graph emulated(const std::vector<float>& q, const std::vector<float>& x,
-                    int64_t d, float r, bool self, bool distance) {
+host_graph emulated(const radius_case& rc) {
+  const auto& [q, x, d, r, self, distance] = rc;
   const auto m = static_cast<int64_t>(q.size()) / d;
   const auto n = static_cast<int64_t>(x.size()) / d;
   const float e2 = r * r;
@@ -53,8 +68,8 @@ host_graph emulated(const std::vector<float>& q, const std::vector<float>& x,
   return g;
 }
 
-host_graph filtered(const std::vector<float>& q, const std::vector<float>& x,
-                    int64_t d, float r, bool self, bool distance) {
+host_graph filtered(const radius_case& rc) {
+  const auto& [q, x, d, r, self, distance] = rc;
   const auto m = static_cast<int64_t>(q.size()) / d;
   const auto n = static_cast<int64_t>(x.size()) / d;
   std::vector<int64_t> indptr;
@@ -142,8 +157,8 @@ TEST(Radius, FilterBitwise) {
   const std::vector<float> q{0.0F, 0.0F, 0.5F, 0.5F, 1e-30F, 0.0F, 0.3F, 0.4F};
   for (const float r : {1.0F, 0.5F, 1.4142135F, 1e-25F}) {
     for (const bool distance : {false, true}) {
-      expect_same(filtered(q, x, 2, r, false, distance),
-                  emulated(q, x, 2, r, false, distance));
+      const radius_case rc{q, x, 2, r, false, distance};
+      expect_same(filtered(rc), emulated(rc));
     }
   }
 }
@@ -151,8 +166,9 @@ TEST(Radius, FilterBitwise) {
 TEST(Radius, SelfDrop) {
   CUMLRKT_REQUIRE_GPU();
   const std::vector<float> x{0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 3.0F, 3.0F};
-  const host_graph got = filtered(x, x, 2, 1.0F, true, false);
-  expect_same(got, emulated(x, x, 2, 1.0F, true, false));
+  const radius_case rc{x, x, 2, 1.0F, true, false};
+  const host_graph got = filtered(rc);
+  expect_same(got, emulated(rc));
   EXPECT_EQ(got.counts, (std::vector<int64_t>{2, 2, 2, 0}));
 }
 
@@ -172,7 +188,7 @@ struct listed_graph {
 listed_graph graph_at(const raft::handle_t& h, std::uintptr_t index,
                       const rmm::device_uvector<float>& x, int64_t n,
                       bool self, int64_t budget) {
-  const float r = 0.2F;
+  const float r = search_radius;
   const neighbors::graph_parts g = neighbors::radius_graph_of(
       h, index,
       {.x = x.data(),
@@ -181,7 +197,7 @@ listed_graph graph_at(const raft::handle_t& h, std::uintptr_t index,
        .query = self ? x.data() : x.data() + 2,
        .m = self ? n : n - 1,
        .self = self,
-       .searched = neighbors::searched_radius(r, 0.01F),
+       .searched = neighbors::searched_radius(r, search_slack),
        .e2 = r * r,
        .distance = true,
        .budget = budget});
@@ -197,7 +213,9 @@ std::vector<int64_t> candidate_indptr(const raft::handle_t& h,
   const int64_t m = self ? n : n - 1;
   auto counted = on_device(std::vector<int64_t>(m + 1, 0));
   ML::rbc_radius_neighbors_graph(h, index, self ? x.data() : x.data() + 2, m,
-                                 2, neighbors::searched_radius(0.2F, 0.01F),
+                                 2,
+                                 neighbors::searched_radius(search_radius,
+                                                            search_slack),
                                  counted.data());
   h.sync_stream();
   return read_back(counted.data(), counted.size());
@@ -212,28 +230,40 @@ bool has_wide_batch(const std::vector<int64_t>& bounds) {
   return false;
 }
 
+void expect_batches_agree(const raft::handle_t& h, std::uintptr_t index,
+                          const rmm::device_uvector<float>& x, int64_t n,
+                          bool self) {
+  const listed_graph whole =
+      graph_at(h, index, x, n, self, neighbors::most_radius_candidates);
+  for (const int64_t budget : {narrow_budget, wide_budget}) {
+    const listed_graph batched = graph_at(h, index, x, n, self, budget);
+    EXPECT_EQ(batched.indptr, whole.indptr) << budget;
+    EXPECT_EQ(batched.indices, whole.indices) << budget;
+    EXPECT_EQ(batched.data, whole.data) << budget;
+  }
+  EXPECT_GT(whole.indices.size(), static_cast<std::size_t>(wide_budget));
+}
+
+void expect_wide_batches(const raft::handle_t& h, std::uintptr_t index,
+                         const rmm::device_uvector<float>& x, int64_t n,
+                         bool self) {
+  const std::vector<int64_t> bounds = neighbors::candidate_batches(
+      candidate_indptr(h, index, x, n, self), wide_budget);
+  EXPECT_GT(bounds.size(), 3U);
+  EXPECT_TRUE(has_wide_batch(bounds));
+}
+
 TEST(Radius, BatchesAgree) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   const raft::handle_t& h = handle_of(res);
   constexpr int64_t n = 300;
-  auto x = on_device(lcg_rows(n, 2, 7U));
+  auto x = on_device(lcg_rows(n, 2, batch_seed));
   const neighbors::rbc_index index =
       neighbors::built_rbc(h, {x.data(), n, 2}, CUML_NEIGHBORS_METRIC_EUCLIDEAN);
   for (const bool self : {false, true}) {
-    const listed_graph whole = graph_at(h, index.get(), x, n, self,
-                                        neighbors::most_radius_candidates);
-    for (const int64_t budget : {7, 64}) {
-      const listed_graph batched = graph_at(h, index.get(), x, n, self, budget);
-      EXPECT_EQ(batched.indptr, whole.indptr) << budget;
-      EXPECT_EQ(batched.indices, whole.indices) << budget;
-      EXPECT_EQ(batched.data, whole.data) << budget;
-    }
-    EXPECT_GT(whole.indices.size(), 64U);
-    const std::vector<int64_t> bounds = neighbors::candidate_batches(
-        candidate_indptr(h, index.get(), x, n, self), 64);
-    EXPECT_GT(bounds.size(), 3U);
-    EXPECT_TRUE(has_wide_batch(bounds));
+    expect_batches_agree(h, index.get(), x, n, self);
+    expect_wide_batches(h, index.get(), x, n, self);
   }
 }
 
@@ -242,10 +272,10 @@ TEST(Radius, RowsAscending) {
   const resources res;
   const raft::handle_t& h = handle_of(res);
   constexpr int64_t n = 400;
-  auto x = on_device(lcg_rows(n, 2, 11U));
+  auto x = on_device(lcg_rows(n, 2, order_seed));
   const neighbors::rbc_index index =
       neighbors::built_rbc(h, {x.data(), n, 2}, CUML_NEIGHBORS_METRIC_EUCLIDEAN);
-  const listed_graph g = graph_at(h, index.get(), x, n, false, 7);
+  const listed_graph g = graph_at(h, index.get(), x, n, false, narrow_budget);
   for (std::size_t i = 0; i + 1 < g.indptr.size(); ++i) {
     for (int32_t e = g.indptr[i] + 1; e < g.indptr[i + 1]; ++e) {
       EXPECT_LT(g.indices[e - 1], g.indices[e]) << "row " << i;

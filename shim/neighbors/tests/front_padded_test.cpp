@@ -21,20 +21,37 @@ namespace {
 constexpr int64_t pad_floats =
     static_cast<int64_t>(neighbors::front_pad_bytes / sizeof(float));
 
+constexpr float grid_levels = 4.0F;
+constexpr int64_t grid_n = 1000;
+constexpr uint32_t grid_seed = 31U;
+constexpr int64_t cycled_n = 400;
+constexpr uint32_t cycled_seed = 7U;
+constexpr int64_t clustered_n = 4000;
+constexpr float far_offset = 1000.0F;
+constexpr float near_offset = 100.0F;
+constexpr float centre_spread = 2.0F;
+
 std::vector<float> grid_rows(int64_t n, int64_t d, uint32_t seed) {
   std::vector<float> x = lcg_rows(n, d, seed);
   std::ranges::transform(x, x.begin(),
-                         [](float v) { return std::floor(v * 4.0F); });
+                         [](float v) { return std::floor(v * grid_levels); });
   return x;
 }
 
-std::vector<float> cycled_rows(int64_t n, int64_t d, int64_t values,
-                               uint32_t seed) {
-  const std::vector<float> pool = lcg_rows(values, d, seed);
+struct cycle {
+  int64_t n;
+  int64_t d;
+  int64_t values;
+  uint32_t seed;
+};
+
+std::vector<float> cycled_rows(const cycle& c) {
+  const std::vector<float> pool = lcg_rows(c.values, c.d, c.seed);
   std::vector<float> x;
-  for (int64_t i = 0; i < n; ++i) {
-    const int64_t r = i % values;
-    x.insert(x.end(), pool.begin() + (r * d), pool.begin() + ((r + 1) * d));
+  for (int64_t i = 0; i < c.n; ++i) {
+    const int64_t r = i % c.values;
+    x.insert(x.end(), pool.begin() + (r * c.d),
+             pool.begin() + ((r + 1) * c.d));
   }
   return x;
 }
@@ -52,8 +69,15 @@ std::vector<float> distinct_rows(const std::vector<float>& x, int64_t d) {
   return kept;
 }
 
-std::vector<float> offset_clustered_rows(int64_t n, int64_t d, float offset,
-                                         uint32_t seed) {
+struct clusters_at {
+  int64_t n;
+  int64_t d;
+  float offset;
+  uint32_t seed;
+};
+
+std::vector<float> offset_clustered_rows(const clusters_at& at) {
+  const auto& [n, d, offset, seed] = at;
   constexpr int64_t clusters = 8;
   constexpr float jitter = 1e-3F;
   const std::vector<float> centres = lcg_rows(clusters, d, seed);
@@ -62,7 +86,7 @@ std::vector<float> offset_clustered_rows(int64_t n, int64_t d, float offset,
   for (int64_t i = 0; i < n; ++i) {
     const auto c = static_cast<int64_t>(noise[i * (d + 1)] * clusters);
     for (int64_t j = 0; j < d; ++j) {
-      x[(i * d) + j] = offset + (2.0F * centres[(c * d) + j]) +
+      x[(i * d) + j] = offset + (centre_spread * centres[(c * d) + j]) +
                        (jitter * noise[(i * (d + 1)) + j + 1]);
     }
   }
@@ -124,14 +148,18 @@ TEST(FrontPadded, BuffersFreeThroughTheirResource) {
 
 TEST(FrontPadded, GridLandmarks) {
   CUMLRKT_REQUIRE_GPU();
-  built_over(grid_rows(1000, 1, 31U), 1);
+  built_over(grid_rows(grid_n, 1, grid_seed), 1);
 }
 
 TEST(FrontPadded, DuplicatedLandmarks) {
   CUMLRKT_REQUIRE_GPU();
   for (const int64_t d : {1, 2, 3}) {
     for (const int64_t values : {4, 8}) {
-      built_over(cycled_rows(400, d, values, 7U), d);
+      built_over(cycled_rows({.n = cycled_n,
+                              .d = d,
+                              .values = values,
+                              .seed = cycled_seed}),
+                 d);
     }
   }
 }
@@ -140,8 +168,13 @@ TEST(FrontPadded, OffsetLandmarks) {
   CUMLRKT_REQUIRE_GPU();
   for (const int64_t d : {1, 2, 3}) {
     for (const uint32_t seed : {1U, 2U, 3U, 4U, 5U}) {
-      built_over(offset_clustered_rows(4000, d, 1000.0F, seed), d);
-      built_over(offset_clustered_rows(4000, d, 100.0F, seed), d);
+      for (const float offset : {far_offset, near_offset}) {
+        built_over(offset_clustered_rows({.n = clustered_n,
+                                          .d = d,
+                                          .offset = offset,
+                                          .seed = seed}),
+                   d);
+      }
     }
   }
 }

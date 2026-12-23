@@ -73,8 +73,9 @@ class front_padded_resource {
                               alignment);
   }
 
-  friend void get_property(const front_padded_resource&,
-                           cuda::mr::device_accessible) noexcept {}
+  friend void get_property(const front_padded_resource& /*resource*/,
+                           cuda::mr::device_accessible /*property*/) noexcept {
+  }
 
  private:
   static constexpr std::size_t pad_for(std::size_t alignment) {
