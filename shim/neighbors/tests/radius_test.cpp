@@ -40,7 +40,6 @@ struct radius_case {
   bool distance;
 };
 
-// The rule of neighbors.h, one IEEE operation per statement.
 host_graph emulated(const radius_case& rc) {
   const auto& [q, x, d, r, self, distance] = rc;
   const auto m = static_cast<int64_t>(q.size()) / d;
