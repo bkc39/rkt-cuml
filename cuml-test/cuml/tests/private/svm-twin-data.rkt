@@ -1,23 +1,22 @@
 #lang racket/base
 
 (require (for-syntax racket/base)
-         (only-in cuml/svm
-                  svc-decision-function
-                  svc-fit
-                  svc-predict
-                  svc-result-gamma
-                  svc-result-n-iter
-                  svc-result-support)
+         (only-in cuml/svm svc-decision-function svc-fit svc-predict svc-result-support)
          (only-in cuml/svm/private/native libcuml-version)
          (only-in json json-null)
+         (only-in racket/flonum ->fl fl* fl/)
+         (only-in racket/hash hash-union)
+         (only-in racket/list first)
          (only-in racket/match match-define struct*)
          (only-in racket/runtime-path define-runtime-path)
          (only-in rackunit check-equal? check-true test-case)
          (only-in raft device-matrix->list* device-vector->list)
+         (only-in threading ~>)
          (only-in "common-data.rkt" worst)
          (only-in "linear-data.rkt" check-law-case law-case on-matrix)
          (only-in "logistic-data.rkt" correct lr-case-X lr-case-y)
          (only-in "python-env.rkt"
+                  bits->floats
                   floats->bits
                   matrix->bits
                   python-sklearn-version
@@ -25,26 +24,82 @@
                   twin-default-params
                   twin-results)
          (only-in "real-logistic-data.rkt" labelled-case labelled-set)
-         (only-in "svm-data.rkt" dyadic-blobs svc-result->svm-fit svm-fit))
+         (only-in "svm-data.rkt"
+                  dyadic-blobs
+                  gram-rows
+                  gram-source
+                  result->svm-fit
+                  svm-fit
+                  svm-fit-gamma))
 
 (provide (struct-out fixture)
+         (struct-out gram-fixture)
+         (struct-out multiclass-trial)
          (struct-out trial)
+         (struct-out twin)
          breast-cancer
          check-cuml-twins
          check-sklearn-dtype
          check-sklearn-twins
+         differs-only-on?
+         fitted-trials
+         gamma-bits
+         gram-gamma
+         one-rounding?
+         precomputed-trials
+         resolved
+         result->hash
+         scale-gamma
          separable-blobs
+         sklearn-bound
          sklearn-trials
-         svc-twin-params
+         svc-twin
          trial-fit
+         twin-answers
          twin-fixtures
-         twin-gammas)
+         twin-gammas
+         twin-params
+         twin-request)
 
-(define-runtime-path twin "../python/svc_twin.py")
+(define-runtime-path svc-script "../python/svc_twin.py")
+
+(struct twin (script fit targets settings outputs sklearn-bounds))
+
+(define svc-twin
+  (twin svc-script
+        (lambda (X labels _dt kernel gamma) (svc-fit X labels #:kernel kernel #:gamma gamma))
+        (lambda (labels _dt) labels)
+        (hasheq)
+        (lambda (r X dt)
+          (hasheq 'predict (svc-predict r X)
+                  'decision_bits (floats->bits dt (device-vector->list (svc-decision-function r X)))))
+        (hasheq 'linear 0.04 'poly 0.064 'rbf 0.002)))
 
 (struct fixture (name rows labels))
 
 (struct trial (fixture dtype kernel gamma))
+
+(struct multiclass-trial trial (shape))
+
+(struct gram-fixture fixture (kernel))
+
+(define gram-gamma 0.25)
+
+(define (gram-of fx kernel)
+  (match-define (struct* fixture ([name name] [rows rows] [labels labels])) fx)
+  (define source (gram-source rows kernel gram-gamma 3 0))
+  (gram-fixture (format "~a ~a gram" name kernel) (gram-rows source rows) labels kernel))
+
+(define (precomputed-trials fx dt)
+  (for/list ([kernel (in-list '(linear rbf))])
+    (trial (gram-of fx kernel) dt 'precomputed gram-gamma)))
+
+(define (sklearn-bound family t)
+  (match-define (struct* trial ([fixture fx] [kernel kernel])) t)
+  (hash-ref (twin-sklearn-bounds family)
+            (if (gram-fixture? fx)
+                (gram-fixture-kernel fx)
+                kernel)))
 
 (define (blobs n d seed #:sep [sep 3/2] #:flip [flip 1/20])
   (define-values (rows labels) (dyadic-blobs n d seed #:sep sep #:flip flip))
@@ -67,91 +122,108 @@
       (symbol->string gamma)
       (real->double-flonum gamma)))
 
-(define (trial-fit t)
+(define ((trial-fit family) t)
   (match-define (struct* trial
                          ([fixture (struct* fixture ([rows rows] [labels labels]))] [dtype dt]
                                                                                     [kernel kernel]
                                                                                     [gamma gamma]))
     t)
-  (svc-fit (on-matrix rows dt) labels #:kernel kernel #:gamma gamma))
+  ((twin-fit family) (on-matrix rows dt) labels dt kernel gamma))
 
-(define (twin-request op t gamma)
+(define (twin-request family op t gamma #:settings [settings (hasheq)])
   (match-define (struct* trial
                          ([fixture (struct* fixture ([rows rows] [labels labels]))] [dtype dt]
                                                                                     [kernel kernel]))
     t)
-  (hasheq 'op op
-          'dtype (symbol->string dt)
-          'X (matrix->bits dt (device-matrix->list* (on-matrix rows dt)))
-          'y labels
-          'w (json-null)
-          'kernel (symbol->string kernel)
-          'gamma (gamma->json gamma)
-          'degree 3
-          'coef0 0.0
-          'C 1.0
-          'tol 1e-3
-          'cache_size 1024.0))
+  (~> (hasheq 'op op
+              'dtype (symbol->string dt)
+              'X (matrix->bits dt (device-matrix->list* (on-matrix rows dt)))
+              'y ((twin-targets family) labels dt)
+              'w (json-null)
+              'kernel (symbol->string kernel)
+              'gamma (gamma->json gamma)
+              'degree 3
+              'coef0 0.0
+              'C 1.0
+              'tol 1e-3
+              'cache_size 1024.0)
+      (hash-union (twin-settings family) settings #:combine newer)))
 
-(define (svc-twin-results requests)
-  (twin-results twin
-                requests
-                #:expected-cuml libcuml-version
-                #:expected-sklearn python-sklearn-version))
+(define (newer _old new)
+  new)
 
-(define (svc-twin-params #:unbound unbound)
-  (twin-default-params twin
+(define (twin-params family #:unbound unbound)
+  (twin-default-params (twin-script family)
                        #:unbound unbound
                        #:expected-cuml libcuml-version
                        #:expected-sklearn python-sklearn-version))
 
-(define (requested op trials fits gamma-of)
-  (svc-twin-results (for/list ([t (in-list trials)]
-                               [r (in-list fits)])
-                      (twin-request op t (gamma-of t r)))))
+(define (twin-answers family requests)
+  (twin-results (twin-script family)
+                requests
+                #:expected-cuml libcuml-version
+                #:expected-sklearn python-sklearn-version))
 
-(define (fitted-trials op trials gamma-of)
-  (define fits (map trial-fit trials))
-  (values fits (requested op trials fits gamma-of)))
+(define (requested family op trials fits gamma-of)
+  (twin-answers family
+                (for/list ([t (in-list trials)]
+                           [r (in-list fits)])
+                  (twin-request family op t (gamma-of t r)))))
 
-(define (svc-result->hash r rows dt)
-  (match-define (struct* svm-fit ([sv sv] [dual dual] [b b])) (svc-result->svm-fit r))
-  (define X (on-matrix rows dt))
-  (hasheq 'support (device-vector->list (svc-result-support r))
-          'n_iter (svc-result-n-iter r)
-          'predict (svc-predict r X)
-          'support_vectors_bits (matrix->bits dt sv)
-          'dual_coef_bits (floats->bits dt dual)
-          'intercept_bits (floats->bits dt (list b))
-          'decision_bits (floats->bits dt (device-vector->list (svc-decision-function r X)))))
-
-(define compared
-  '(support n_iter predict support_vectors_bits dual_coef_bits intercept_bits decision_bits))
-
-;; 'scale gamma's distance from Python's in ulps where it is not 0;
-;; T1 for those fixtures runs with our gamma passed to Python as a number.
-(define scale-ulps (hash '("blobs 300x4 sep 3/2" float64) 1))
-
-(define (scale-ulps-of t)
-  (match-define (struct* trial ([fixture (struct* fixture ([name name]))] [dtype dt] [gamma gamma]))
-    t)
-  (if (eq? gamma 'scale)
-      (hash-ref scale-ulps (list name dt) 0)
-      0))
-
-(define (ulps gamma theirs)
-  (match-define (list ours) (floats->bits 'float64 (list gamma)))
-  (match-define (list bits) (hash-ref theirs 'gamma64_bits))
-  (abs (- ours bits)))
+(define (fitted-trials family op trials gamma-of)
+  (define fits (map (trial-fit family) trials))
+  (values fits (requested family op trials fits gamma-of)))
 
 (define (as-given t _r)
   (trial-gamma t))
 
-(define (check-cuml-twins trials)
-  (define-values (fits answers) (fitted-trials "cuml-fit" trials as-given))
+(define (resolved t r)
+  (or (svm-fit-gamma (result->svm-fit r)) (trial-gamma t)))
+
+(define (result->hash family r rows dt)
+  (match-define (struct* svm-fit ([sv sv] [support support] [dual dual] [b b] [n-iter n-iter]))
+    (result->svm-fit r))
+  (hash-union (hasheq 'support support
+                      'n_iter n-iter
+                      'support_vectors_bits (if sv
+                                                (matrix->bits dt sv)
+                                                '())
+                      'dual_coef_bits (floats->bits dt dual)
+                      'intercept_bits (floats->bits dt (list b)))
+              ((twin-outputs family) r (on-matrix rows dt) dt)
+              #:combine newer))
+
+(define (scale-gamma d variance)
+  (fl/ 1.0 (fl* (->fl d) variance)))
+
+(define (their-variance dt theirs [k 0])
+  (match-define (list bits) (hash-ref theirs 'variance_bits))
+  (match-define (list variance) (bits->floats dt (list (+ bits k))))
+  variance)
+
+(define (one-rounding? dt d gamma theirs)
+  (for/or ([k (in-list '(-1 0 1))])
+    (= gamma (scale-gamma d (their-variance dt theirs k)))))
+
+(define (their-scale-gamma? dt d theirs)
+  (= (first (hash-ref theirs 'gamma64_bits)) (gamma-bits (scale-gamma d (their-variance dt theirs)))))
+
+(define (gamma-bits gamma)
+  (first (floats->bits 'float64 (list gamma))))
+
+(define (departs? t r theirs)
+  (and (eq? (trial-gamma t) 'scale)
+       (not (= (gamma-bits (svm-fit-gamma (result->svm-fit r)))
+               (first (hash-ref theirs 'gamma64_bits))))))
+
+(define (check-cuml-twins family trials)
+  (define-values (fits answers) (fitted-trials family "cuml-fit" trials as-given))
   (define pinned
-    (if (ormap (lambda (t) (positive? (scale-ulps-of t))) trials)
-        (requested "cuml-fit" trials fits resolved)
+    (if (for/or ([t (in-list trials)]
+                 [r (in-list fits)]
+                 [theirs (in-list answers)])
+          (departs? t r theirs))
+        (requested family "cuml-fit" trials fits resolved)
         answers))
   (for ([t (in-list trials)]
         [r (in-list fits)]
@@ -162,14 +234,16 @@
                                                                                   [kernel kernel]
                                                                                   [gamma gamma]))
       t)
-    (define departs (scale-ulps-of t))
     (test-case (format "~a ~a ~a gamma ~a" name dt kernel gamma)
       (when (eq? gamma 'scale)
-        (check-equal? (ulps (svc-result-gamma r) theirs) departs "T2"))
-      (define ours (svc-result->hash r rows dt))
-      (define reference (if (positive? departs) at-ours theirs))
-      (for ([key (in-list compared)])
-        (check-equal? (hash-ref ours key) (hash-ref reference key) (format "T1 ~a" key))))))
+        (define d (length (first rows)))
+        (law-case "T2"
+          (check-true (their-scale-gamma? dt d theirs))
+          (check-true (one-rounding? dt d (svm-fit-gamma (result->svm-fit r)) theirs))))
+      (define ours (result->hash family r rows dt))
+      (define reference (if (departs? t r theirs) at-ours theirs))
+      (for ([(key v) (in-hash ours)])
+        (check-equal? v (hash-ref reference key) (format "T1 ~a" key))))))
 
 (define sklearn-kernels '(linear poly rbf))
 
@@ -177,15 +251,10 @@
   (for/list ([kernel (in-list sklearn-kernels)])
     (trial fx dt kernel 'scale)))
 
-(define sklearn-bounds (hasheq 'linear 0.04 'poly 0.064 'rbf 0.002))
-
 (define sklearn-margin 0.05)
 
-(define (resolved _t r)
-  (svc-result-gamma r))
-
 (define (check-sklearn-twins trials #:separable? [separable? #f])
-  (define-values (fits answers) (fitted-trials "sklearn-fit" trials resolved))
+  (define-values (fits answers) (fitted-trials svc-twin "sklearn-fit" trials resolved))
   (for ([t (in-list trials)]
         [r (in-list fits)]
         [theirs (in-list answers)])
@@ -204,12 +273,13 @@
         [separable?
          (law-case "S3"
            (check-equal? labels their-labels)
-           (check-true (margin-only? (device-vector->list (svc-result-support r))
-                                     (hash-ref theirs 'support)
-                                     ours
-                                     their-decisions)))]
+           (check-true (differs-only-on? (lambda (d e) (and (on-margin? d) (on-margin? e)))
+                                         (device-vector->list (svc-result-support r))
+                                         (hash-ref theirs 'support)
+                                         ours
+                                         their-decisions)))]
         [else
-         (check-law-case "S1" (worst ours their-decisions) (hash-ref sklearn-bounds kernel))
+         (check-law-case "S1" (worst ours their-decisions) (sklearn-bound svc-twin t))
          (law-case "S2"
            (for ([l (in-list labels)]
                  [l-sk (in-list their-labels)]
@@ -223,12 +293,11 @@
 (define (on-margin? d)
   (<= (abs (- (abs d) 1.0)) margin-tol))
 
-(define (margin-only? ours theirs ds es)
-  (for/and ([d (in-list ds)]
-            [e (in-list es)]
+(define (differs-only-on? on? ours theirs . columns)
+  (for/and ([row (in-list (apply map list columns))]
             [i (in-naturals)]
             #:unless (eq? (and (memv i ours) #t) (and (memv i theirs) #t)))
-    (and (on-margin? d) (on-margin? e))))
+    (apply on? row)))
 
 (define (check-sklearn-dtype dt)
   (test-twin (format

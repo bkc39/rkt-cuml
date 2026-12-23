@@ -34,6 +34,20 @@ def inputs(case):
     return X, y, w
 
 
+def recording_variance(cls):
+    class Recorded(cls):
+        def _get_gamma(self, X):
+            self.variance = X.var().item() if self.gamma == "scale" else None
+            return super()._get_gamma(X)
+
+    return Recorded
+
+
+def put_variance(out, m, dtype):
+    if m.variance is not None:
+        put(out, "variance", np.asarray([m.variance], dtype=dtype))
+
+
 def fitted(m, dtype):
     out = {}
     put(out, "coef", np.asarray(host(m.coef_), dtype=dtype))

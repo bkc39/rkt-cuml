@@ -12,7 +12,7 @@ Scope: clustering (k-means, DBSCAN, single-linkage agglomerative,
 spectral, HDBSCAN) and metrics (contingency, adjusted Rand, silhouette,
 trustworthiness, R², accuracy, mean squared error), preprocessing (standard
 scaling), decomposition (PCA) and manifold (UMAP, t-SNE, spectral embedding); epic #53 adds the rest of decomposition and
-manifold, and epic #97 linear models (ordinary least squares, `linear-regression`; ridge, `ridge`; lasso and elastic net, `lasso` and `elastic-net`; logistic regression, `logistic-regression`; minibatch SGD, `mbsgd-regressor` and `mbsgd-classifier`), and epic #167 support vector machines (binary `svc` in leg V0, #168), and epic #117 nearest neighbours (exact brute-force `nearest-neighbors` in leg N0, #118; the graph and the ivfflat, ivfpq and rbc indexes in leg N1, #119; and the radius graph in leg N2, #120). `plans/layout.md` holds the owner's decisions;
+manifold, and epic #97 linear models (ordinary least squares, `linear-regression`; ridge, `ridge`; lasso and elastic net, `lasso` and `elastic-net`; logistic regression, `logistic-regression`; minibatch SGD, `mbsgd-regressor` and `mbsgd-classifier`), and epic #167 support vector machines (binary `svc` in leg V0, #168; epsilon-SVR `svr` in leg V1, #169; `'precomputed` kernels in leg V2, #170; multiclass `svc` and class weights in leg V3, #171), and epic #117 nearest neighbours (exact brute-force `nearest-neighbors` in leg N0, #118; the graph and the ivfflat, ivfpq and rbc indexes in leg N1, #119; and the radius graph in leg N2, #120). `plans/layout.md` holds the owner's decisions;
 `plans/starting-notes.md` what rkt-raft established.
 
 ## Layout
@@ -30,13 +30,13 @@ A multi-package repository in typed-racket's style: every package is
 | `cuml-manifold-lib/` | cuml-manifold-lib | `cuml/manifold` (`umap-params`, `umap-fit`, `umap-transform`, `umap-fit-transform`, the `umap-result` struct, `tsne-params`, `tsne-fit`, `tsne-fit-transform`, the `tsne-result` struct, `spectral-embedding-params`, `spectral-embedding-fit`, `spectral-embedding-fit-graph`, `spectral-embedding-fit-transform` and the `spectral-embedding-result` struct), `cuml/manifold/private/` (the bodies, their `/who` forms, `curve.rkt`'s a, b fit, `support.rkt`'s `drawn-seed`, `finite-real?`, `metric-code`, `rows-of` and `boolean->int` (from `hyperparameters.rkt`), shared by UMAP, t-SNE and spectral embedding, and the loader of `libcumlrkt_manifold.so`) |
 | `cuml-linear-model-lib/` | cuml-linear-model-lib | `cuml/linear-model`: for each of `linear-regression`, `ridge`, `lasso` and `elastic-net`, its `-params` table, `-fit`, `-predict` and `-result` struct; `logistic-regression`'s table, `-fit`, `-decision-function`, `-predict`, `-predict-proba`, `-predict-log-proba` and `-result`; `mbsgd-regressor`'s table, `-fit`, `-predict` and `-result`; `mbsgd-classifier`'s table, `-fit`, `-decision-function`, `-predict` and `-result` |
 | `cuml-linear-model-lib/` (private) | cuml-linear-model-lib | `cuml/linear-model/private/`: the bodies and their `/who` forms; `glm.rkt`'s `glm-predict`, `flag`, `intercept-flag`, `alpha-value` and `real-value`, shared by the linear models; `elastic-net.rkt`'s `define-cd-result`, each coordinate-descent result struct with its predict; `native.rkt`'s `linear-model-label-jobs` and `current-label-classes-job` (tests count the label jobs by parameterizing it); `mbsgd.rkt`, both MBSGD estimators over one `sgdFit` job; the loader of `libcumlrkt_linear_model.so` |
-| `cuml-svm-lib/` | cuml-svm-lib | `cuml/svm`: `svc-params`, `svc-fit`, `svc-decision-function`, `svc-predict` and the `svc-result` struct (binary; `'precomputed` and multiclass refused) |
-| `cuml-svm-lib/` (private) | cuml-svm-lib | `cuml/svm/private/`: `kernel.rkt` (the kernel and solver settings and their refusals), `svc.rkt` (the bodies and `/who` forms), `native.rkt` (the loader of `libcumlrkt_svm.so`, `svm-label-jobs`, `current-label-classes-job`) |
+| `cuml-svm-lib/` | cuml-svm-lib | `cuml/svm`: `svc-params`, `svc-fit`, `svc-decision-function`, `svc-predict` and the `svc-result` (binary) and `svc-multiclass-result` (k ≥ 3, its binary fits) structs; `#:class-weight`, `#:decision-function-shape`; `'precomputed` takes an n×n kernel matrix); `svr-params`, `svr-fit`, `svr-predict` and the `svr-result` struct (epsilon-SVR) |
+| `cuml-svm-lib/` (private) | cuml-svm-lib | `cuml/svm/private/`: `kernel.rkt` (the kernel and solver settings and their refusals), `apply.rkt` (`float-matrix`, the square check, the column check and the shared apply job), `svc.rkt` and `svr.rkt` (the bodies and `/who` forms), `svc-result.rkt` (the binary result, which `multiclass.rkt`'s guard reads), `multiclass.rkt` (the multiclass result, the problem order, class multipliers, the host vote), `native.rkt` (the loader of `libcumlrkt_svm.so`, `svm-label-jobs`, `current-label-classes-job`) |
 | `cuml-neighbors-lib/` | cuml-neighbors-lib | `cuml/neighbors`: `nearest-neighbors-params`, `nearest-neighbors-fit`, `nearest-neighbors-kneighbors`, `nearest-neighbors-kneighbors-graph`, `nearest-neighbors-radius-neighbors-graph` and the `nearest-neighbors-result` struct (brute force, ivfflat, ivfpq and rbc; the index a native model) |
 | `cuml-neighbors-lib/` (private) | cuml-neighbors-lib | `cuml/neighbors/private/`: `nearest-neighbors.rkt` (the bodies, `/who` forms, `metric-code`, `algorithm-code` and the refusals of the N0 and N1 decisions), `native.rkt` (the loader of `libcumlrkt_neighbors.so`) |
-| `cuml-core-lib/` (labels) | cuml-core-lib | `cuml/core/private/labels.rkt`: the label kinds, codes and class views every classifier shares, over a `label-jobs` struct of the family's `label_classes` and `label_encode` jobs (each family exports them with `CUMLRKT_LABEL_ENTRIES`, `shim/common/include/cumlrkt/label_entries.hpp`, and binds them with `define-label-jobs`, which also defines the family's `current-label-classes-job` parameter); `weight-view/who` (a device-vector or `#f`) and `y-rows/who` (y's length against X's rows); a device y's classes come from `label_classes`: `class-codes/who` runs it on every device y (svc), `fit-labels/who` only for a class-weight hash on at least one row, so a one-row y meets the same class-weight refusals as a host y before the shim's two-row minimum |
+| `cuml-core-lib/` (labels) | cuml-core-lib | `cuml/core/private/labels.rkt`: the label kinds, codes and class views every classifier shares, over a `label-jobs` struct of the family's `label_classes` and `label_encode` jobs (each family exports them with `CUMLRKT_LABEL_ENTRIES`, `shim/common/include/cumlrkt/label_entries.hpp`, and binds them with `define-label-jobs`, which also defines the family's `current-label-classes-job` parameter); `weight-view/who` (a device-vector or `#f`) and `y-rows/who` (y's length against X's rows); a device y's classes come from `label_classes`: `class-codes/who` runs it on every device y (svc), `fit-labels/who` only for a class-weight hash on at least one row, so a one-row y meets the same class-weight refusals as a host y before the shim's two-row minimum; `classes-of-kind?` (each class a label of the kind: an exact integer for an integer device y, a real for a float one), which the svc result guards check |
 | `cuml-core-lib/` (scalars) | cuml-core-lib | `cuml/core/private/scalars.rkt`: the hyperparameter checkers the families share, each converting to a flonum before it checks: `positive-value/who`, `nonnegative-value/who`, `finite-value/who`, `bounded-count/who` (`#:least`, default 1, to `int32-max`) and `narrowed/who` (a value that overflows float32, or rounds to 0 there when `#:positive`) |
-| `cuml-lib/` | cuml-lib | `cuml/main.rkt`, re-exporting `cuml/core`, `cuml/estimator`, `cuml/table` and every family; `cuml/table` (`table->device-matrix`, a `datasets-core` table to a device matrix, loading no cuML family or cuML native library); `cuml/private/` (`define-estimator` and `define-predictor` in `estimator-support.rkt`, the estimator wrappers: `kmeans`, `dbscan`, `agglomerative-clustering`, `spectral-clustering`, `hdbscan`, `standard-scaler`, `pca`, `truncated-svd`, `umap`, `tsne`, `spectral-embedding`, `linear-regression`, `ridge`, `lasso`, `elastic-net`, `logistic-regression`, `mbsgd-regressor`, `mbsgd-classifier`, `svc`, `nearest-neighbors` (its `kneighbors` an `applied` clause over `gen:neighbors`), and `table.rkt`, the conversion's body) |
+| `cuml-lib/` | cuml-lib | `cuml/main.rkt`, re-exporting `cuml/core`, `cuml/estimator`, `cuml/table` and every family; `cuml/table` (`table->device-matrix`, a `datasets-core` table to a device matrix, loading no cuML family or cuML native library); `cuml/private/` (`define-estimator` and `define-predictor` in `estimator-support.rkt`, the estimator wrappers: `kmeans`, `dbscan`, `agglomerative-clustering`, `spectral-clustering`, `hdbscan`, `standard-scaler`, `pca`, `truncated-svd`, `umap`, `tsne`, `spectral-embedding`, `linear-regression`, `ridge`, `lasso`, `elastic-net`, `logistic-regression`, `mbsgd-regressor`, `mbsgd-classifier`, `svc`, `svr`, `nearest-neighbors` (its `kneighbors` an `applied` clause over `gen:neighbors`), and `table.rkt`, the conversion's body) |
 | `cuml-doc/` | cuml-doc | the one manual, `cuml/scribblings/cuml.scrbl` |
 | `cuml-test/` | cuml-test | every Racket test, `cuml/tests/`, and the twin harness |
 | `cuml-glmnet-test/` | cuml-glmnet-test | the glmnet parity tests, `cuml/tests/*glmnet*` and `cuml/tests/private/*glmnet-data.rkt`; a package of its own, licensed GPL-2.0-or-later and in no catalog, because glmnet is GPL and cuml-test stays Apache-2.0; it may require cuml-test's helpers, never the reverse (`lint/licence.rkt`) |
@@ -291,19 +291,37 @@ For a classifier:
   estimator's `fit` offers no `#:sample-weight`; `score`'s stays, it is the
   scorer's.
 
-For SVMs (`svc.rkt`; the full rules are `plans/layout.md`'s V0 section):
+For SVMs (`svc.rkt`, `svr.rkt`; the full rules are `plans/layout.md`'s V0 and V1 sections):
 
-- *svm-ownership.* `svcFit`'s model is guarded by `model_guard`
+- *svm-ownership.* `svcFit`'s and `svrFit`'s model is guarded by `model_guard`
   (`svm_model.hpp`), whose destructor calls `svmFreeBuffers` on every path;
   `copy_out` moves the support vectors (row-major), support, dual
   coefficients and intercept into raft buffers, and predict rebuilds a
   borrowed `SvmModel` with `rebuilt`. `ownership_test` pins that the
   rebuilt model's decisions are bit-identical to cuML's own.
 - *svm-labels.* y goes through `cuml/core/private/labels` with
-  `svm-label-jobs`: exactly two classes, `classes[1]` positive; predict is
-  `classes[1]` where the decision is at least 0.
+  `svm-label-jobs`: at least two classes; k = 2 is the binary fit,
+  `classes[1]` positive; predict is `classes[1]` where the decision is at
+  least 0.
+- *svm-multiclass.* k ≥ 3 is p binary fits run from Racket over
+  `cuml_svm_svc_fit`'s row selection (n-classes, negative, positive;
+  negative −1 is one class against the rest): OvO pairs (i, j), i < j, in
+  order, each fitting classes[j] as positive on its rows; OvR one fit per
+  class on every row. The shim gathers the rows (G[rows, rows] for kernel 4)
+  into V0's column copy, so a pair's bits are the fit on its rows, and maps
+  support back to rows of X; each estimator is an `svc-result` with classes
+  `'(0 1)`. `'scale` γ is per binary fit. Class weights are global and fold
+  into the weights as fl_T(double(w)·c) (`'balanced` c =
+  fl_T(n/(k·n_c)), n_c unweighted; a hash value's c its double).
+  The vote runs on the host in flonum ops in numpy's order (Python's
+  `_ovr_decision_function`; a pair votes for its second class where
+  d ≥ 0), float64 for ovo and X's dtype for ovr; predict takes the first
+  maximum. A sub-fit's refusal names rows of X and ends "; fitting class A
+  against class B" (or "against the rest").
 - *svm-gamma.* `'scale` is 1/(d·var), var the variance of all of X's
   elements in double two-pass, rounded once to the dtype; `'auto` is 1/d.
+  Python cuML's var is CuPy's `X.var()`, which reduces in the dtype, so
+  the two variances can differ by one ulp of the dtype and γ with them.
 - *svm-bounds.* Every refusal comes before `svcFit` allocates: finite X,
   row squared norms at most `most_row_norm<T>`, and the kernel bound
   (`kernel_checks.hpp`) at most `most_kernel_value<T>` (linear, poly) or
@@ -314,12 +332,33 @@ For SVMs (`svc.rkt`; the full rules are `plans/layout.md`'s V0 section):
   finite in T, with no cache-index check, since `svcPredict` builds no `raft::cache::Cache`;
   instead predict refuses an X whose kernel tile, `svcPredictX`'s n_batch × n_support
   (`predict_tile_elements`, mirroring its batching in T), overflows int32
-  (`require_predict_tile`; the cuVS source that indexes it is not in the store); a negative weight, a class with no positive penalty
+  (`require_predict_tile`; the cuVS source that indexes it is not in the store), and an intercept
+  that is not finite or whose |b| plus the decision bound (`decision_bound`: the kernel bound for
+  linear and poly, Σ|dual| for rbf and sigmoid, max|Kᵢⱼ|·Σ|dual| for kernel 4) exceeds
+  `most_kernel_value<T>` (`require_intercept`); a negative weight, a class with no positive penalty
   fl_T(C·wᵢ), a row whose fl_T(C·wᵢ) overflows, and one or three classes are refused,
-  never fitted.
-- *svm-twin.* `python/svc_twin.py` (ops `cuml-fit`, `sklearn-fit`,
-  `params`) through `twin_common`; cuML is bitwise, sklearn at 2× the p5
-  measurement.
+  never fitted. The shared steps live in `svm_fit.hpp`.
+- *svm-precomputed.* Kernel 4: X is the n×n symmetric finite kernel matrix,
+  passed to `svcFit`/`svrFit` without a column copy; support vectors are not
+  stored (`support-vectors` #f, three deposit regions); predict takes m×n
+  rows and the shim gathers `support`; degree, γ and coef0 are validated,
+  never resolved (`gamma` #f); the row-norm and kernel bounds become
+  max|K|·ΣCᵢ (fit) and max|K_test|·Σ|dual| (predict), both ≤
+  `most_kernel_value<T>`; `ownership_test` pins the rebuilt struct with
+  `support_idx`.
+- *svr-targets.* y is a device-vector of X's dtype, finite, with
+  max|yᵢ| ≤ fl(`most_kernel_value<T>` − ε), the one bound the refusal and its
+  row search share (`require_targets`); ε is finite and
+  at least 0 after narrowing; a fit whose first SMO gap
+  (`svr_initial_gap<T>` over the rows of positive penalty) is below fl_T(tol)
+  would have no support vectors and is refused before `svrFit`, exactly.
+- *svm-twin.* `python/svc_twin.py` and `python/svr_twin.py` (ops `cuml-fit`,
+  `sklearn-fit`, `params`; svc also `cuml-multiclass-fit`, `cuml-pairs-fit`,
+  `sklearn-multiclass-fit`, `ovr-decision` and `class-weight`) through `twin_common`; cuML is bitwise, sklearn at
+  2× the p5 measurement. `'scale` γ is bitwise only up to the variance's
+  one rounding (*svm-gamma*): T2 is γ = 1/(d·v) for a v within one ulp of
+  the dtype of Python's `X.var()`, which the twin records; where the γs
+  differ, T1 runs with our γ passed to Python as a number.
 
 For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N0 section):
 
@@ -593,8 +632,9 @@ installs it from there first. rkt-polars' `threading-doc` builds against
 that pin, so the `layout` check fails unless both `threading-lib` trees
 have the same version and the same sources.
 
-`resyntax` (`scripts/resyntax.sh`) runs its tests (`scripts/resyntax-*-test.rkt`),
-then Resyntax with the `cuml-recommendations` suite (the default
+`resyntax` (`scripts/resyntax.sh`) runs its tests (`scripts/resyntax-*-test.rkt`)
+in CI and when the branch changes `scripts/`, `lint/`, `nix/` or the flake, then
+Resyntax with the `cuml-recommendations` suite (the default
 recommendations and `cuml-rules`) against the merge base with the PR's base
 branch, which it asks `gh` for. `RESYNTAX_BASE=<ref>` names the base
 instead, for a stacked branch with no PR yet or no `gh`:
@@ -625,12 +665,13 @@ hour old, as a younger one may be another shell's.
 `checks.provision-linted-stamp` runs the provisioning text both shells ship and
 pins the stamps, which steps exit each shell in CI, and the copy.
 
-Resyntax's `identifier-usage-analyzer` is quadratic (#128), so the library
-modules with large macro expansions, such as `estimator-support.rkt`, can take
-minutes. Its times on a loaded host (#128), the first four past the 120 s
-default, so skipped and listed: `pca.rkt` 522 s, `tsvd.rkt` 417 s,
-`standard-scaler.rkt` 341 s, `glmnet-data.rkt` 180 s,
-`resyntax-timeout-test.rkt` 62 s.
+The pinned Resyntax is branch `fast` of bkc39/resyntax: upstream, with a linear
+`identifier-usage-analyzer` (#128) and `--jobs`, `--cache` and `--make`. The gate
+compiles the changed files, then analyses `RESYNTAX_JOBS` at a time (default 6,
+or fewer cores). Outside CI, a file unchanged since an earlier run is skipped,
+through the cache in `~/.cache/resyntax` that every checkout shares. The cache
+misses a change to a macro that an unchanged file uses; `RESYNTAX_NO_CACHE=1` or
+CI runs without it.
 `no-positional-access` (`lint/positional.rkt`) refuses `cadr`, `caddr`, `cadddr`,
 `second` through `tenth` and `list-ref` with a literal index under `cuml-test` and
 `cuml-glmnet-test`, except a name the file binds itself: read a test table's rows with
@@ -665,19 +706,19 @@ replace each when raft offers a public form:
 |---|---|---|
 | `raft/private/array` | `buffer->device-array`, `device-array-buffer` (a strided view) | `private/scaler-data` |
 | `raft/private/resource` | `with-release` | `loader-test`, `device-memory-test`, `private/device-memory`, `private/program`, `private/python-env` |
-| `raft/private/foreign/memory` | `buffer-drop-count`, `release-failure-count`, `resources-drop-count` | `model-test` (`release-failure-count`, `resources-drop-count`), `model-memory-test`, `memory-test`, `kmeans-memory-test`, `kmeans-estimator-memory-test`, `dbscan-memory-test`, `linkage-memory-test`, `spectral-memory-test`, `metrics-memory-test`, `standard-scaler-memory-test`, `pca-memory-test`, `tsvd-memory-test`, `linear-model-memory-test`, the `svc-*` and `svm-*` tests, `private/process-memory` |
+| `raft/private/foreign/memory` | `buffer-drop-count`, `release-failure-count`, `resources-drop-count` | `model-test` (`release-failure-count`, `resources-drop-count`), `model-memory-test`, `memory-test`, `kmeans-memory-test`, `kmeans-estimator-memory-test`, `dbscan-memory-test`, `linkage-memory-test`, `spectral-memory-test`, `metrics-memory-test`, `standard-scaler-memory-test`, `pca-memory-test`, `tsvd-memory-test`, `linear-model-memory-test`, the `svc-*`, `svr-*` and `svm-*` tests, `private/process-memory` |
 | `raft/private/job` | `executor-threads`, `jobs-live` | `model-memory-test`, `memory-test`, `kmeans-memory-test`, `kmeans-estimator-memory-test`, `dbscan-memory-test`, `linkage-memory-test`, `spectral-memory-test`, `metrics-memory-test`, `standard-scaler-memory-test`, `pca-memory-test`, `tsvd-memory-test`, `linear-model-memory-test`, `private/process-memory`, `neighbors-memory-test` |
 | `raft/tests/private/collect` | `collect-until`, `drain-finalizers!`, `settled-count` | `model-test`, `model-memory-test`, `memory-test`, `kmeans-memory-test`, `kmeans-estimator-memory-test`, `dbscan-memory-test`, `linkage-memory-test`, `spectral-memory-test`, `metrics-memory-test`, `linear-model-memory-test`, `standard-scaler-memory-test`, `standard-scaler-refusal-test`, `pca-memory-test`, `pca-refusal-test`, `tsvd-memory-test`, `tsvd-refusal-test`, `umap-refusal-test`, `tsne-refusal-test`, `spectral-embedding-refusal-test`, `table-refusal-test`, `private/process-memory`, `neighbors-memory-test` |
 | `raft/tests/private/probe` | `probe-pool-used`, `test-pools` (needs `RAFT_SHIM_PROBE`) | `private/process-memory`, `model-memory-test`, `standard-scaler-refusal-test`, `pca-refusal-test`, `tsvd-refusal-test`, `umap-refusal-test`, `tsne-refusal-test`, `spectral-embedding-refusal-test`, `table-refusal-test`, `neighbors-memory-test` |
 | `raft/tests/private/deposits` | `filled` | `model-test` |
-| `raft/tests/private/gpu` | `test-gpu`, `gpu-skip`, `test-unless-skipped` | `smoke-test`, `device-memory-test`, `docs-test`, `guide-docs-test`, `guide-decomposition-test`, `guide-embeddings-test`, `guide-embeddings-figures-test`, `guide-embeddings-seeds-test`, `guide-embeddings-twin-test`, `guide-plots-test`, `guide-twin-test`, the `kmeans-*`, `dbscan-*`, `linkage-*`, `agglomerative-*`, `spectral-*`, `hdbscan-*`, `table-*`, `metrics-*`, `scores-*`, `silhouette-*`, `trustworthiness-*`, `standard-scaler-*`, `pca-*`, `tsvd-*`, `umap-*`, `tsne-*`, `linear-regression-*`, `ridge-*`, `elastic-net-*`, `logistic-regression-*` and `mbsgd-*` tests, `preprocessing-docs-test`, `linear-model-docs-test`, `linear-model-memory-test`, the `linear-model-glmnet*` and `logistic-regression-glmnet-*` tests, the `linear-model-real-*` tests, `decomposition-docs-test`, `manifold-docs-test`, `private/process-memory`, `private/python-env`, `private/model-probe`, the `neighbors-*` tests |
+| `raft/tests/private/gpu` | `test-gpu`, `gpu-skip`, `test-unless-skipped` | `smoke-test`, `device-memory-test`, `docs-test`, `guide-docs-test`, `guide-decomposition-test`, `guide-embeddings-test`, `guide-embeddings-figures-test`, `guide-embeddings-seeds-test`, `guide-embeddings-twin-test`, `guide-plots-test`, `guide-twin-test`, the `kmeans-*`, `dbscan-*`, `linkage-*`, `agglomerative-*`, `spectral-*`, `hdbscan-*`, `table-*`, `metrics-*`, `scores-*`, `silhouette-*`, `trustworthiness-*`, `standard-scaler-*`, `pca-*`, `tsvd-*`, `umap-*`, `tsne-*`, `linear-regression-*`, `ridge-*`, `elastic-net-*`, `logistic-regression-*` and `mbsgd-*` tests, `preprocessing-docs-test`, `linear-model-docs-test`, `linear-model-memory-test`, the `linear-model-glmnet*` and `logistic-regression-glmnet-*` tests, the `linear-model-real-*` tests, `decomposition-docs-test`, `manifold-docs-test`, the `svc-*`, `svr-*` and `svm-*` tests, `private/process-memory`, `private/python-env`, `private/model-probe`, the `neighbors-*` tests |
 
 The repo's own test support, in `cuml-test/cuml/tests/private/`:
 
 | Module | Bindings |
 |---|---|
 | `cuml-error` | `check-cuml-error kind message-or-regexp thunk`, `raised` |
-| `process-memory` | `pool-sample`, `baseline-sample`, `test-process-memory`, `test-rounds-and-refusals` (one fit round, its refusals, the buffers it frees), `test-fit-memory what #:rounds #:sample-every #:setup #:buffers-per-round #:buffers-per-refusal` (the linear-model and svc memory tests: `setup` returns one round's thunk and the refusals, made once; rounds, refusals, pool and process flat; each refused call drops exactly `#:buffers-per-refusal` buffers, 0 by default, 1 for svc's encoded class codes), `device-slack`, ... (the memory tests' sampling) |
+| `process-memory` | `pool-sample`, `baseline-sample`, `test-process-memory`, `test-rounds-and-refusals` (one fit round, its refusals, the buffers it frees), `test-fit-memory what #:rounds #:sample-every #:setup #:buffers-per-round #:buffers-per-refusal #:mid-fit-buffers` (the linear-model and svc memory tests: `setup` returns one round's thunk and the refusals, made once; rounds, refusals, pool and process flat; each refused call drops exactly `#:buffers-per-refusal` buffers, 0 by default, 1 for svc's encoded class codes, and the calls refused part-way through a fit `#:mid-fit-buffers` more between them, the multiclass svc's first pair's deposit), `device-slack`, ... (the memory tests' sampling) |
 | `device-memory` | `process-device-bytes`, `no-process-memory-reason`, `process-memory-skip` |
 | `common-data` | the helpers more than one family's tests use (a host table becomes a device matrix or vector by raft's own `list*->device-matrix` and `list->device-vector`, a blank one by `device-matrix` and `device-vector`, each with `#:dtype`): `host` (a device vector, or a list, as a list), `pick` (the elements at a list of indices), `noise` (the indices labelled -1), `block-starts` (where each block of a list of block sizes starts), `repeat-each`, `kept-rows xs weights` (the elements of nonzero weight), `scaled-rows`, `columns-of`, `squared-distance`, `mean`, `relative`, `worst` (the largest absolute difference of two lists), `unit-roundoff`, `least-magnitude` (a dtype's least subnormal), `on-vector xs [dtype]` (optional host values, `#f` passing through, as a device vector; dtype `'float64` by default), `unscaled`, `flonum-exact`, `gamma` (γ_k = ku/(1 − ku)) and `gaussian`. A helper a second family needs moves here, not into the first family's module |
 | `kmeans-data` | the k-means fixtures (the grids, blobs, host conversions, weights) and tolerances (`tolerance`, `close?`, `scaled-close?`); `deviation` and `outcome` (a k-means result as host lists) |
@@ -712,15 +753,20 @@ The repo's own test support, in `cuml-test/cuml/tests/private/`:
 | `neighbors-laws` | S, Z, Y, T, P and N, and the digits checks (`check-digits-integer`, `check-digits-self`, `check-digits-self-all`) | the `neighbors-*` law tests |
 | `neighbors-determinism-data` | D: the configurations, run in this process and in fresh ones (`run-program`) | `neighbors-determinism-test` |
 | `neighbors-twin-data` | the twins over `python/neighbors_twin.py`: `twin`, `twin-configs`, `check-cuml-twins` (TC), `check-sklearn-twins` (TS, R1–R3 on sklearn's distances; `#:graph` takes sklearn's distance graph and ours), `check-cuml-graph-twins` (G3), `neighbors-twin-params` | `neighbors-twin-test`, `neighbors-twin-sklearn-test`, `neighbors-real-digits-twin-test`, `neighbors-real-digits-sklearn-test`, `neighbors-graph-twin-test` |
-| `neighbors-radius-oracle` | the radius graph's exact float32 referee (`radius-referee`, `check-radius-referee`), `radius-searched` (fit then radius graph), `graph-lists`, `radius-rows` | the `neighbors-radius-*` tests, `neighbors-twin-data`, `neighbors-determinism-data` |
+| `neighbors-radius-oracle` | the radius graph's exact float32 referee (`radius-referee`, `check-radius-referee`), `radius-searched` (fit then radius graph), `graph-lists`, `radius-rows`, `subset?` | the `neighbors-radius-*` tests, `neighbors-twin-data`, `neighbors-determinism-data` |
 | `neighbors-radius-referee` | RG1's cases, `check-referee-columns` (one d per file) | `neighbors-radius-referee-{1d,2d,3d}-test` |
 | `neighbors-graph-data` | `graph-parts` (a CSR's indptr, indices and data as host lists), `graph-rows` (a flat list cut into rows of k), `stepped-indptr` (0, k, …, mk) | `neighbors-graph-test`, `neighbors-graph-twin-test`, `nearest-neighbors-estimator-test`, `neighbors-twin-data` |
 | `neighbors-digits` | `digits` (the 1797 digits rows as float64 host lists) and `queries` (every ninth row) | the `neighbors-real-digits-*` tests, `neighbors-ivf-recall-digits-test` |
 | `neighbors-recall` | A5: `recall` (recall@10 against exact float64 distances, a hit within 1e-6 relative of the k-th), `exact-distances`, `configs` (the four IVF settings d, f, p, q), `bars`, `check-recall-bars` (3 builds per setting, each at least its bar) | the `neighbors-ivf-recall-*` tests |
 | `neighbors-calls` | `call-search` and `keyword-call` (a refusal row's keywords applied in order), `refused`, `searches`, `search-prefix`, `index-of` (a result's index) | `neighbors-refusal-test`, `neighbors-ivf-refusal-test`, `neighbors-radius-refusal-test` |
-| `svm-data` | the svc fixtures: `svm-case`, `svm-fit`, `dyadic-blobs n d seed #:sep #:flip`, `fresh-rows`, `kernels`, `kkt-cases` and `weighted-cases` (the law grid), `case-fit`, `svc-result->svm-fit`, `label-encodings` (name, classes, device dtype or `#f`) and `encoded-labels` |
-| `svm-twin-data` | the svc twins over `python/svc_twin.py`: `fixture` (name, rows, labels), `twin-fixtures` (dyadic blobs 300×4 and 2000×10), `breast-cancer` (standardised), `separable-blobs` (sep 8, no flips), `twin-gammas`, `trial` (fixture, dtype, kernel, gamma), `trial-fit`, `check-cuml-twins trials` (T1 bitwise, T2 for `'scale`), `sklearn-trials fixture dtype` (linear, poly and rbf at `'scale`), `check-sklearn-twins trials #:separable?` (S1, S2 and train accuracy; S3: labels equal and the support sets differ only on the margin), `svc-twin-params`; the twin tests split by dtype to stay under the 45 s file timeout |
-| `svm-oracle` | the exact svc oracle: `exact-kernel` (rational for linear and poly, 192-bit bigfloat for rbf and sigmoid), `kkt-of` and `check-kkt` (K1-K7; K6 strictly ascending support, K7 every support vector X's row in the dtype), `exact-decision`, `decision-bound`, `decision-ratio` and `check-referee` (R1) |
+| `svm-data` | the svc and svr fixtures: `svm-case` (name, X, y, w, C, kernel, dtype, gamma, source; an svc case), `svr-case name X y kernel dtype #:w #:C #:gamma #:epsilon #:source` (an `svm-case` with an epsilon), `gram-source` (points, kernel, gamma, degree, coef0: the rows a `'precomputed` case's matrix came from), `gram-rows source rows` (k(row, pⱼ) in double flonums, one list per row; `on-matrix` rounds once), `gram-case`, `native-case` (the linear case on a linear source's rows; any other source kernel is a match error, since `svm-case` carries no degree or coef0), `with-weights`, `precomputed-cases`, `svr-precomputed-cases` and `precomputed-weighted-cases` (the grid's rows as linear, poly, rbf and sigmoid matrices), `svm-fit` (an svr fit's `n-support` a one-element list), `dyadic-blobs n d seed #:sep #:flip`, `dyadic-multiclass-blobs n d k seed #:sep` (k centres, labels 0..k−1), `dyadic-regression n d seed`, `fresh-rows`, `kernels`, `kkt-cases` and `weighted-cases` (the svc law grid), `svr-kkt-cases` and `svr-weighted-cases` (the svr grid, ε ∈ {0, 1/10, 1/2}), `alternating-weights n` (1, 2, 1, …), `fit-tol` (the fits' and K's tol, 1e-3), `case-fit` (svr-fit for an `svr-case`, else svc-fit), `result->svm-fit` and `decisions` (either result, by its type), `label-encodings` (name, classes, device dtype or `#f`), `encoded-labels`, and `check-refused prefix thunk` (an `exn:fail:cuml` whose message starts with the prefix; the svc and svr refusal tests) |
+| `svm-twin-data` | the svc and svr twins: `twin` (script, fit, targets, settings, outputs, sklearn-bounds; `svc-twin` here, `svr-twin` in `svr-twin-data`), `fixture` (name, rows, labels), `twin-fixtures` (dyadic blobs 300×4 and 2000×10), `breast-cancer` (standardised), `separable-blobs` (sep 8, no flips), `twin-gammas`, `trial` (fixture, dtype, kernel, gamma), `trial-fit`, `twin-request family op trial gamma #:settings`, `twin-answers`, `fitted-trials`, `check-cuml-twins family trials` (T1 bitwise; T2 for `'scale`: Python's γ is 1/(d·its `X.var()`), and ours is within `one-rounding?` of it), `sklearn-trials fixture dtype` (linear, poly and rbf at `'scale`), `check-sklearn-twins trials #:separable?` (S1, S2 and train accuracy; S3: labels equal and the support sets differ only on the margin), `differs-only-on? on? ours theirs column ...` (the support sets differ only at rows where `on?` holds; S3 and the svr tube law), `precomputed-trials fixture dtype` (its linear and rbf γ ¼ matrices as `gram-fixture`s, γ sent as 0.25; S-bounds keyed by the source kernel through `sklearn-bound`), `twin-params family #:unbound`, `multiclass-trial` (a `trial` with a shape), and `gamma-bits`, `gram-gamma`, `result->hash` and `scale-gamma` for `svm-multiclass-twin`; the twin tests split by dtype to stay under the 45 s file timeout |
+| `svm-precomputed` | the `'precomputed` laws shared by the svc and svr files: `check-gram-exact` (G0: every dot product's Σ\|xᵢₖzₖ\| on the 2⁻¹² grid below 2¹², by `exact-dot?`), `check-linear-identity` (G1/G2 against `native-case`), `check-shape-laws case who` (H1-H5), `check-determinism` (D1, D2), and the refusal fixtures `linear-gram`, `gram-asymmetric`, `gram-scaled`, `gram-noisy` (K + ½N(0,1)) |
+| `svm-multiclass` | the multiclass svc laws: `law-blobs` (k = 3 120×3, k = 5 150×3), `problems-of` and `pair-rows` (the OvO and OvR problems and their rows of X), `subset-case`, `check-subfits dt #:part #:of` (M3: every estimator bitwise the binary fit on its rows, k {3, 5} × 4 kernels × both shapes × no weights, weights, a hash, both), `check-gram-pairs` (kernel 4 against linear on the same rows), `check-referees` and `ovr-decision-referee` (the vote from an independent pair enumeration), `first-argmax`, `folded`, `multipliers-of`, `law-hash` and `balanced-rationals` (the class-weight fold and `'balanced` in exact rationals) |
+| `svm-multiclass-twin` | the multiclass twins: `multiclass-fixtures` (k = 3 300×4, k = 10 2000×10), `multiclass-trials dt kernels` (both shapes; kernel 4 only with linear), `check-multiclass-twins` (M8: decision, predict, support, intercept and n-iter bitwise against Python cuML's estimators; `'scale` by T2 per estimator), `check-sklearn-multiclass kernel #:bounds #:class-weights #:least` (M9, M15: label agreement and decision bounds where the votes agree), `check-class-weight-twins dt` (M10, M14: the binary fold against Python's) |
+| `svr-oracle` | the exact ε-SVR oracle over `svm-oracle`'s kernels and bounds: `check-svr-law dt epsilon` and `check-svr-weighted-kkt dt` (through `check-cases`), `half-span ys [tol]` ((max − min − tol)/2), `initial-gap` and `span-epsilon` (Z's first SMO gap in the dtype over the targets, and an ε that many ulps from making it tol) |
+| `svr-twin-data` | the svr twin over `python/svr_twin.py`: `svr-twin`, `twin-epsilon`, `svr-twin-fixtures` (dyadic regression 300×4 and 2000×10), `diabetes-fixture` (X and y standardised), `check-svr-sklearn-twins` (S1, S2 the tube law), `check-svr-twins dt kernels` (T1 and T2 over both fixtures and `twin-gammas`; the svr twin files split poly from the rest, to stay under the 45 s file timeout) |
+| `svm-oracle` | the exact svc and svr oracle: `exact-kernel` (rational for linear and poly, 192-bit bigfloat for rbf and sigmoid), `kkt-of` and `check-kkt` (K1-K7 for either case, over the dual's variables: one per row for svc, α̂ = dual⁺ and α̂* = dual⁻ per row for svr; K1 duals nonnegative for svc only, since svr's are by construction and the box carries its K1; K6 strictly ascending support, K7 every support vector X's row in the dtype), `exact-decision`, `decision-bound`, `decision-ratio` (for a `'precomputed` fit, x is a kernel row and the kernel error is 0); the Gram branch of `kkt-of` (gᵢ = Σⱼ dualⱼ·G[i][sⱼ] over the rounded matrix; K7 is `sv` #f); `narrow`, `narrowed` (a list), `rounded` and `stepped dt v k` (k ulps of the dtype); and the svc and svr case loops: `cases-of cases #:dtypes #:kernels #:epsilon #:sources`, `check-cases cases check` (a test case per case; fails on an empty selection), `check-referee cases kernels #:dtypes` (R1), `check-weighted-kkt`, and `test-gpu-part title #:part i #:of k` (a `test-gpu` over every k-th case from the i-th, titled "title, part i of k", so a file stays under the 45 s file timeout; i > k is refused at expansion) |
 | `logistic-twin-data` | `logistic-twin op c dt #:penalty #:C ...` (an `lr-case`'s payload for `python/logistic_regression_twin.py`), `setting-twin`, `logistic-twin-results`, `their-fit`; `twin-trial`, a twin test's row |
 | `logistic-sklearn-twin` | `optimum-gap-bound dt` (a tight fit's gap to sklearn's optimum), `sklearn-trials cases settings #:dtypes` `check-sklearn-twins rows #:repeated?` and `check-weighted-sklearn-twins dt` (the weighted multiclass cases under the penalised settings, repeated): each fit at the tight tol within T3 of sklearn's optimum, at the default tol within its cap, predicting sklearn's labels off the boundary; `#:repeated? #t` gives sklearn the integer-weighted case's repeated rows (its saga does not converge under sample weights) and adds the gap of our fit of those rows to T3 (#124) |
 | `logistic-twin-rows` | the split twin files' shared grid: `rows` (dtype × case × penalty × fit-intercept), `request`, `for-each-twin proc trials #:request` (one Python batch, then `proc` on each trial and its answer), `row-fit`, `row-name`, `repeatable?`, `classes-of`, `float32-binary-bound` |
