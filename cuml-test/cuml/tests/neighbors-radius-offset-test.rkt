@@ -1,8 +1,8 @@
 #lang racket/base
 
-(require (only-in racket/list take)
+(require (only-in racket/list split-at take)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/neighbors-data.rkt" offset-clustered-rows)
+         (only-in "private/neighbors-data.rkt" offset-clustered-rows seeded uniform-rows)
          (only-in "private/neighbors-radius-oracle.rkt" check-radius-referee radius-searched))
 
 (define (check-offset d offset radius seed)
@@ -31,3 +31,14 @@
                           #f
                           radius
                           'connectivity)))
+
+(test-gpu "one far query row widens no other row's search and is not refused"
+  (define-values (X Q) (seeded 71 (lambda () (split-at (uniform-rows 1199 2) 1000))))
+  (for ([far (in-list '(1.4e12 1e6))])
+    (define with-far (append Q (list (list far 0.0))))
+    (check-radius-referee (format "far row at ~a" far)
+                          (radius-searched X with-far 0.01 'distance)
+                          X
+                          with-far
+                          0.01
+                          'distance)))

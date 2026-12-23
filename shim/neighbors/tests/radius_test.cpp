@@ -3,6 +3,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cuml/neighbors/knn.hpp>
 #include <limits>
 #include <string>
 #include <vector>
@@ -107,14 +108,21 @@ void expect_same(const host_graph& got, const host_graph& want) {
 }
 
 TEST(Radius, PruningAllowance) {
-  EXPECT_EQ(neighbors::pruning_allowance(0.0, 2, 1.0F), 0x1p-20F);
+  EXPECT_EQ(neighbors::pruning_allowance(0.0, 2, 1.0F),
+            std::nextafter(0x1p-20F, 1.0F));
   const double gamma4 = (4 * 0x1p-24) / (1 - (4 * 0x1p-24));
-  const double want = ((4 * std::sqrt(gamma4)) + 0x1p-19) * 1000.0;
+  const double want = (((4 * std::sqrt(gamma4)) + 0x1p-19) * 1000.0) + 0x1p-70;
   const float got = neighbors::pruning_allowance(1000.0, 1, 0.0F);
   EXPECT_GE(static_cast<double>(got), want);
   EXPECT_LT(static_cast<double>(std::nextafter(got, 0.0F)), want);
   EXPECT_EQ(neighbors::searched_radius(1.0F, 0x1p-30F),
             std::nextafter(1.0F, 2.0F));
+}
+
+TEST(Radius, SubnormalAllowance) {
+  for (const float r : {0x1p-140F, 0x1p-149F, 0x1p-72F}) {
+    EXPECT_GE(neighbors::pruning_allowance(0.0, 3, r), 0x1p-70F) << r;
+  }
 }
 
 TEST(Radius, Sentinel) {
@@ -182,6 +190,28 @@ listed_graph graph_at(const raft::handle_t& h, std::uintptr_t index,
           read_back(g.data.data(), g.data.size())};
 }
 
+std::vector<int64_t> candidate_indptr(const raft::handle_t& h,
+                                      std::uintptr_t index,
+                                      const rmm::device_uvector<float>& x,
+                                      int64_t n, bool self) {
+  const int64_t m = self ? n : n - 1;
+  auto counted = on_device(std::vector<int64_t>(m + 1, 0));
+  ML::rbc_radius_neighbors_graph(h, index, self ? x.data() : x.data() + 2, m,
+                                 2, neighbors::searched_radius(0.2F, 0.01F),
+                                 counted.data());
+  h.sync_stream();
+  return read_back(counted.data(), counted.size());
+}
+
+bool has_wide_batch(const std::vector<int64_t>& bounds) {
+  for (std::size_t b = 0; b + 1 < bounds.size(); ++b) {
+    if (bounds[b + 1] - bounds[b] >= 2) {
+      return true;
+    }
+  }
+  return false;
+}
+
 TEST(Radius, BatchesAgree) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
@@ -193,11 +223,17 @@ TEST(Radius, BatchesAgree) {
   for (const bool self : {false, true}) {
     const listed_graph whole = graph_at(h, index.get(), x, n, self,
                                         neighbors::most_radius_candidates);
-    const listed_graph batched = graph_at(h, index.get(), x, n, self, 7);
-    EXPECT_EQ(batched.indptr, whole.indptr);
-    EXPECT_EQ(batched.indices, whole.indices);
-    EXPECT_EQ(batched.data, whole.data);
-    EXPECT_GT(whole.indices.size(), 7U);
+    for (const int64_t budget : {7, 64}) {
+      const listed_graph batched = graph_at(h, index.get(), x, n, self, budget);
+      EXPECT_EQ(batched.indptr, whole.indptr) << budget;
+      EXPECT_EQ(batched.indices, whole.indices) << budget;
+      EXPECT_EQ(batched.data, whole.data) << budget;
+    }
+    EXPECT_GT(whole.indices.size(), 64U);
+    const std::vector<int64_t> bounds = neighbors::candidate_batches(
+        candidate_indptr(h, index.get(), x, n, self), 64);
+    EXPECT_GT(bounds.size(), 3U);
+    EXPECT_TRUE(has_wide_batch(bounds));
   }
 }
 

@@ -3778,7 +3778,7 @@ The probes ran on a 3090 Ti against libcuml 26.8.0, cuVS 26.8.1, Python cuML 26.
 
 ### Native algorithm (`radius.cpp`, `radius_graph.cpp`)
 
-1. **Checks** S1–S7.
+1. **Checks** S1–S7. S7 tests r′ = fl32(r) ⊕↑ `pruning_allowance`(M_X, d, r), (4√γ_{d+3} + 2⁻¹⁹)·M_X + 2⁻²⁰·r + 2⁻⁷⁰, M_X the fitted rows' largest norm (N2-s).
 2. **Index:** the rbc model's own index under a shared `use_model` lock, else a temporary `built_rbc(x, EUCLIDEAN)`. `built_rbc` builds inside a `front_padded_window` (U-N28, N2-r).
 3. **Pass 1** of `rbc_radius_neighbors_graph` over all m rows at r′, giving candidate counts (int64).
 4. **Batching.** Split the rows into consecutive batches of at most `most_radius_candidates` candidates (a single row over the budget goes alone). For each batch:
@@ -3854,3 +3854,4 @@ The probes ran on a 3090 Ti against libcuml 26.8.0, cuVS 26.8.1, Python cuML 26.
 | N2-p | `test-gpu-part` | It is absent at 4a52314 (it lives in `svm-oracle.rkt` on PR #178). Split by file, as N1 did. | Hoist it to a shared module now, which conflicts with the SVM stack. |
 | N2-q | U-N16 (rbc kneighbors misses) | A follow-up issue: N2-a's allowance-and-filter approach could make rbc kneighbors exact too. | Do it in N2. |
 | N2-r | U-N28 (the build reads before `R_1nn_dists`) | The orchestrator's ruling: make the stray read land on zeroed memory we own. The index's arrays come from the current device resource (raft's `device_container_policy`), not the handle, so `built_rbc` installs a zero-front-padding resource over it for the build only, under a mutex; buffers free through the copy of the resource they hold. Covers N1b's rbc fits too. | Refuse inputs that empty landmark 0 (not checkable before the build), deduplicate the rows (P10: not enough), or patch cuVS. |
+| N2-s | Which norm sets δ | M_X, the fitted rows' largest norm, plus an absolute 2⁻⁷⁰. eps_nn's expanded-L2 values are the build's `R_radius` and `R_1nn_dists`, over fitted rows only; query–landmark distances use the unexpanded `EuclideanSqFunc`, whose relative error the 2⁻¹⁹·M_X + 2⁻²⁰·r slack covers wherever d(q, ℓ) ≤ r + 2·M_X. So one far query row neither densifies every row's candidates nor trips S7. 2⁻⁷⁰ covers squares on the subnormal grid, where the relative terms vanish. Fix round 1, after review; changes the spec's M = max(M_X, M_Q). | The spec's M = max(M_X, M_Q): a query row at 1.4e12 refuses a trivial graph by S7, and one at 1e6 makes every row's candidates dense. |

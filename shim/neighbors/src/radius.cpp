@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -79,13 +78,10 @@ struct searched_rows {
 };
 
 float checked_searched(const raft::handle_t& h, const matrix<float, int64_t>& x,
-                       const searched_rows& q, const radius_search& s) {
-  const rmm::cuda_stream_view stream = stream_of(h);
-  const double fitted = largest_squared_norm(x.data, x.n, x.d, stream);
-  const double queried =
-      q.self ? fitted : largest_squared_norm(q.rows, q.m, x.d, stream);
-  const float allowance =
-      pruning_allowance(std::sqrt(std::max(fitted, queried)), x.d, s.r32);
+                       const radius_search& s) {
+  const float allowance = pruning_allowance(
+      std::sqrt(largest_squared_norm(x.data, x.n, x.d, stream_of(h))), x.d,
+      s.r32);
   const float searched = searched_radius(s.r32, allowance);
   if (reaches_padding(searched)) {
     throw logic_error(std::format(
@@ -100,7 +96,7 @@ float checked_searched(const raft::handle_t& h, const matrix<float, int64_t>& x,
 void radius_rows(const raft::handle_t& h, const matrix<float, int64_t>& x,
                  const neighbors_model* model, const searched_rows& q,
                  rr_deposit* out, const radius_search& s) {
-  const float searched = checked_searched(h, x, q, s);
+  const float searched = checked_searched(h, x, s);
   const bool indexed =
       model != nullptr && model->shape.algorithm == CUML_NEIGHBORS_ALGORITHM_RBC;
   const rbc_index temporary =

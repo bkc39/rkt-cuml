@@ -28,6 +28,7 @@ namespace {
 constexpr double unit_roundoff = 0x1p-24;
 constexpr double norm_slack = 0x1p-19;
 constexpr double radius_slack = 0x1p-20;
+constexpr double subnormal_slack = 0x1p-70;
 constexpr int64_t gamma_terms = 3;
 constexpr int column_bits = 32;
 constexpr int64_t column_mask = (int64_t{1} << column_bits) - 1;
@@ -144,7 +145,8 @@ float pruning_allowance(double largest_norm, int64_t d, float radius) {
   constexpr double landmark_terms = 4.0;
   return rounded_up((((landmark_terms * std::sqrt(gamma)) + norm_slack) *
                      largest_norm) +
-                    (radius_slack * static_cast<double>(radius)));
+                    (radius_slack * static_cast<double>(radius)) +
+                    subnormal_slack);
 }
 
 float searched_radius(float radius, float allowance) {

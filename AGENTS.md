@@ -401,7 +401,10 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   `built_rbc` index held by `rbc_index`. cuVS's ball-cover search drops true
   neighbours (U-N24) and reads padding as neighbours once fl32(r)² ≥ 2⁶³
   (U-N25), so it runs at r′ = fl32(r) ⊕↑ δ, δ = `pruning_allowance`
-  ((4√γ_{d+3} + 2⁻¹⁹)·M + 2⁻²⁰·r, M the largest fitted or query row norm),
+  ((4√γ_{d+3} + 2⁻¹⁹)·M_X + 2⁻²⁰·r + 2⁻⁷⁰, M_X the largest fitted row
+  norm: only the build's `R_radius` and `R_1nn_dists` are expanded L2, over
+  fitted rows, and query–landmark distances are unexpanded, so a far query
+  row moves no other row's allowance; 2⁻⁷⁰ covers subnormal squares),
   and its candidates are kept by the exact float32 test
   fl32(Σ fl32((q−x)²)) ≤ fl32(fl32(r)²) (Python cuML's membership,
   bitwise), self dropped by index. Pass 1 counts candidates, which are
@@ -429,7 +432,11 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   static mutex keeps windows from overlapping, so each restores the resource
   it replaced. Left open: a `get_current_device_resource_ref()` taken on
   another thread before the swap and copied after it, rmm's own hazard for
-  any `set_current_device_resource`.
+  any `set_current_device_resource`. raft's mdarray policy also keeps a
+  non-owning `device_async_resource_ref` taken inside the window, which names
+  the restored slot afterwards: harmless while cuVS never reallocates or
+  copies an index member through that policy after the build, so re-check it
+  on a cuVS bump.
 - *nn-struct.* `struct-out nearest-neighbors-result` stays, and kneighbors
   re-scans the fitted rows: raft 0.3's `with-array-views` hands a native call
   a writable view of the result's X, so a result's rows can change after fit
