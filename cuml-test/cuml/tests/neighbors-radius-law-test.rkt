@@ -15,6 +15,7 @@
                   list*->device-matrix
                   shape)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in threading ~>)
          (only-in "private/common-data.rkt" float32-rows)
          (only-in "private/neighbors-data.rkt" kind-rows seeded uniform-rows)
          (only-in "private/neighbors-oracle.rkt" exact-terms u γ η)
@@ -23,8 +24,7 @@
                   graph-lists
                   radius-rows
                   radius-searched
-                  subset?)
-         (only-in threading ~>))
+                  subset?))
 
 (define (entries G)
   (match-define (list indptr indices data) (graph-lists G))
