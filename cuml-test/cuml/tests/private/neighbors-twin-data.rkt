@@ -26,10 +26,11 @@
                   ncase-seed
                   referee-cases)
          (only-in "neighbors-graph-data.rkt" graph-parts graph-rows)
-         (only-in "neighbors-oracle.rkt" check-rows exact-terms tie-equal? γ η)
+         (only-in "neighbors-oracle.rkt" check-rows exact-terms tie-equal? γ)
          (only-in "neighbors-radius-oracle.rkt"
+                  entries
                   exact-squared
-                  graph-lists
+                  radius-band
                   radius-rows
                   radius-searched
                   subset?)
@@ -260,29 +261,19 @@
     (match-define (radius-twin name X Q radius _) t)
     (test-case (format "sklearn radius ~a" name)
       (define d (length (car X)))
-      (define r² (expt (inexact->exact radius) 2))
-      (define slack (* (+ d 2) η))
-      (define (in-band? q j)
-        (define e (exact-squared q (list-ref X j)))
-        (<= (- (* r² (- 1 (γ (+ d 4)))) slack) e (+ (* r² (+ 1 (γ (+ d 4)))) slack)))
-      (match-define (list indptr indices data) (graph-lists (radius-searched X Q radius 'distance)))
-      (define cols (list->vector indices))
-      (define vals (list->vector data))
+      (define-values (low high) (radius-band radius d))
       (for ([q (in-list (or Q X))]
-            [a (in-list indptr)]
-            [b (in-list (cdr indptr))]
+            [mine (in-list (entries (radius-searched X Q radius 'distance)))]
             [Ds (in-list (hash-ref theirs 'distances))]
             [Is (in-list (hash-ref theirs 'indices))])
-        (define mine
-          (for/hash ([e (in-range a b)])
-            (values (vector-ref cols e) (vector-ref vals e))))
         (define their
           (for/hash ([j (in-list Is)]
                      [v (in-list Ds)])
             (values j v)))
         (for ([j (in-list (append (hash-keys mine) Is))]
               #:unless (and (hash-ref mine j #f) (hash-ref their j #f)))
-          (check-true (in-band? q j) (format "column ~a outside the band" j)))
+          (check-true (<= low (exact-squared q (list-ref X j)) high)
+                      (format "column ~a outside the band" j)))
         (for ([(j v) (in-hash mine)]
               #:when (hash-ref their j #f))
           (define w (inexact->exact (hash-ref their j)))

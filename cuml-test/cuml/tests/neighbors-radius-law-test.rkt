@@ -14,22 +14,15 @@
          (only-in "private/neighbors-data.rkt" kind-rows seeded uniform-rows)
          (only-in "private/neighbors-oracle.rkt" exact-terms u γ η)
          (only-in "private/neighbors-radius-oracle.rkt"
+                  entries
                   exact-squared
                   graph-lists
+                  radius-band
                   radius-rows
                   radius-searched
                   subset?))
 
-(define (entries G)
-  (match-define (list indptr indices data) (graph-lists G))
-  (define cols (list->vector indices))
-  (define vals (list->vector data))
-  (for/list ([a (in-list indptr)]
-             [b (in-list (cdr indptr))])
-    (for/hash ([e (in-range a b)])
-      (values (vector-ref cols e) (vector-ref vals e)))))
-
-(define (in-band? e v d)
+(define (distance-close? e v d)
   (define g (γ (+ d 2)))
   (define c (* (inexact->exact (sqrt (* (+ d 1) (exact->inexact η)))) (+ 1 (expt 2 -40))))
   (define vv (inexact->exact v))
@@ -39,8 +32,7 @@
   (for ([d (in-list '(1 2 3))])
     (define-values (X Q) (seeded (+ 40 d) (lambda () (split-at (uniform-rows 360 d) 300))))
     (define radius 0.2)
-    (define r² (expt (inexact->exact radius) 2))
-    (define slack (* (+ d 2) η))
+    (define-values (low high) (radius-band radius d))
     (define rows (entries (radius-searched X Q radius 'distance)))
     (test-case (format "d ~a" d)
       (for* ([(q held) (in-parallel (in-list Q) (in-list rows))]
@@ -49,9 +41,9 @@
         (define v (hash-ref held j #f))
         (cond
           [v
-           (check-true (<= e (+ (* r² (+ 1 (γ (+ d 4)))) slack)) (format "entry ~a" j))
-           (check-true (in-band? e v d) (format "distance ~a" j))]
-          [else (check-true (>= e (- (* r² (- 1 (γ (+ d 4)))) slack)) (format "non-entry ~a" j))])))))
+           (check-true (<= e high) (format "entry ~a" j))
+           (check-true (distance-close? e v d) (format "distance ~a" j))]
+          [else (check-true (>= e low) (format "non-entry ~a" j))])))))
 
 (test-gpu "self mode never holds a row itself but holds its duplicates"
   (define X (seeded 7 (lambda () (kind-rows 'duplicates 400 2))))
@@ -69,16 +61,6 @@
       '(0.25 0.75)))
   (check-equal? (~> (radius-searched same #f 1e-3 'distance) graph-lists car last) 2450))
 
-(define (fitted-graph X Q radius algorithm k)
-  (define r
-    (nearest-neighbors-fit (list*->device-matrix X #:dtype 'float32)
-                           #:algorithm algorithm
-                           #:n-neighbors k))
-  (nearest-neighbors-radius-neighbors-graph r
-                                            (and Q (list*->device-matrix Q #:dtype 'float32))
-                                            #:radius radius
-                                            #:mode 'distance))
-
 (define fit-algorithms '((brute 5) (rbc 5) (auto 5) (auto 100) (ivfflat 5)))
 
 (test-gpu "every fit algorithm gives the same graph"
@@ -88,8 +70,12 @@
       (define graphs
         (for/list ([fit (in-list fit-algorithms)])
           (match-define (list algorithm k) fit)
-          (graph-lists
-           (fitted-graph X q 0.1 (if (and (= d 1) (eq? algorithm 'rbc)) 'brute algorithm) k))))
+          (graph-lists (radius-searched X
+                                        q
+                                        0.1
+                                        'distance
+                                        #:algorithm (if (and (= d 1) (eq? algorithm 'rbc)) 'brute algorithm)
+                                        #:n-neighbors k))))
       (for ([g (in-list (cdr graphs))]
             [fit (in-list (cdr fit-algorithms))])
         (check-equal? g (car graphs) (format "d ~a ~a ~a" d fit (if q "query" "self")))))))

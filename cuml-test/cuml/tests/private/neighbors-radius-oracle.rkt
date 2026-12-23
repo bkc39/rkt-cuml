@@ -6,11 +6,14 @@
          (only-in racket/match match-define)
          (only-in rackunit check-equal? test-case)
          (only-in raft list*->device-matrix shape)
-         (only-in "neighbors-graph-data.rkt" graph-parts))
+         (only-in "neighbors-graph-data.rkt" graph-parts)
+         (only-in "neighbors-oracle.rkt" γ η))
 
 (provide check-radius-referee
+         entries
          exact-squared
          graph-lists
+         radius-band
          radius-referee
          radius-rows
          radius-searched
@@ -60,6 +63,21 @@
   (define-values (indptr indices data) (graph-parts G))
   (list indptr indices data))
 
+(define (entries G)
+  (match-define (list indptr indices data) (graph-lists G))
+  (define cols (list->vector indices))
+  (define vals (list->vector data))
+  (for/list ([a (in-list indptr)]
+             [b (in-list (cdr indptr))])
+    (for/hash ([e (in-range a b)])
+      (values (vector-ref cols e) (vector-ref vals e)))))
+
+(define (radius-band radius d)
+  (define r² (expt (inexact->exact radius) 2))
+  (define g (γ (+ d 4)))
+  (define slack (* (+ d 2) η))
+  (values (- (* r² (- 1 g)) slack) (+ (* r² (+ 1 g)) slack)))
+
 (define (radius-rows G)
   (match-define (list indptr indices _) (graph-lists G))
   (define at (list->vector indices))
@@ -78,8 +96,17 @@
                         (length X)))
     (check-equal? (graph-lists G) (list indptr indices data))))
 
-(define (radius-searched X Q radius mode #:algorithm [algorithm 'auto] #:dtype [dt 'float32])
-  (define r (nearest-neighbors-fit (list*->device-matrix X #:dtype dt) #:algorithm algorithm))
+(define (radius-searched X
+                         Q
+                         radius
+                         mode
+                         #:algorithm [algorithm 'auto]
+                         #:n-neighbors [k 5]
+                         #:dtype [dt 'float32])
+  (define r
+    (nearest-neighbors-fit (list*->device-matrix X #:dtype dt)
+                           #:algorithm algorithm
+                           #:n-neighbors k))
   (nearest-neighbors-radius-neighbors-graph r
                                             (and Q (list*->device-matrix Q #:dtype dt))
                                             #:radius radius
