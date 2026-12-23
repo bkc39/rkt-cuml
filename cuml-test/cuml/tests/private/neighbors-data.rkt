@@ -91,15 +91,17 @@
                   (for/list ([c (in-list (list-ref centres (modulo i 5)))])
                     (+ c (* 1e-3 (gaussian)))))))
 
+(define offset-clusters 8)
+
 (define (offset-clustered-rows n d offset seed)
   (seeded seed
           (lambda ()
             (define centres
-              (for/vector ([_ (in-range 8)])
+              (for/list ([_ (in-range offset-clusters)])
                 (for/list ([_ (in-range d)])
                   (gaussian))))
             (float32-rows (for/list ([_ (in-range n)])
-                            (for/list ([c (in-list (vector-ref centres (random 8)))])
+                            (for/list ([c (in-list (list-ref centres (random offset-clusters)))])
                               (+ offset c (* 1e-3 (gaussian)))))))))
 
 (define (grid-rows n d)
