@@ -5,7 +5,8 @@
                   nearest-neighbors-fit
                   nearest-neighbors-radius-neighbors-graph
                   nearest-neighbors-result
-                  nearest-neighbors-result-X)
+                  nearest-neighbors-result-X
+                  nearest-neighbors-result-index)
          (only-in racket/function curry)
          (only-in racket/match match-define match-lambda)
          (only-in rackunit test-case)
@@ -16,7 +17,6 @@
          (only-in "private/linear-data.rkt" dtypes)
          (only-in "private/neighbors-calls.rkt"
                   call-search
-                  index-of
                   message-of
                   on
                   refused
@@ -92,12 +92,12 @@
   (define rbc (nearest-neighbors-fit X #:algorithm 'rbc))
   (define ivfflat (nearest-neighbors-fit X #:algorithm 'ivfflat))
   (define released (nearest-neighbors-fit X #:algorithm 'rbc))
-  (native-model-release! (index-of released))
+  (native-model-release! (nearest-neighbors-result-index released))
   (with-native-models
-   ([rbc-index (index-of rbc)] [ivf-index (index-of ivfflat)]
-                               [other-index (index-of (nearest-neighbors-fit other #:algorithm 'rbc))]
+   ([rbc-index (nearest-neighbors-result-index rbc)] [ivf-index (nearest-neighbors-result-index ivfflat)]
+                               [other-index (nearest-neighbors-result-index (nearest-neighbors-fit other #:algorithm 'rbc))]
                                [haversine-index
-                                (index-of (nearest-neighbors-fit (on haversine-rows 'float32)
+                                (nearest-neighbors-result-index (nearest-neighbors-fit (on haversine-rows 'float32)
                                                                  #:algorithm 'rbc
                                                                  #:metric 'haversine))])
    (define haversine (nearest-neighbors-fit (on haversine-rows 'float32) #:algorithm 'rbc))
