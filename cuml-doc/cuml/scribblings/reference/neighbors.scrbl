@@ -153,23 +153,21 @@ under its own name.
 The fitted rows within @racket[radius] (default: the fit's) of each row of X, as an m×n
 @racket[device-csr-matrix], or n×n without X, leaving out each row itself (a duplicate of it is
 kept). A pair is in when its float32 squared distance, summed over the columns in order, is at most
-the float32 square of @racket[radius] rounded to float32: a row exactly at @racket[radius] is in,
-and a radius of @racket[(sqrt 2)] rounds below √2. Each row holds its columns in ascending order
-and may be empty. Under @racket['distance] the data are the square roots of those sums, and a
-distance of 0 is stored; else 1.0. Data are float32, indices and indptr int32. It takes a fit
-under @racket['euclidean] on at most 3 columns, whatever its algorithm: an @racket['rbc] fit
-searches its index, any other builds one for the call. Rows far from the origin compared with
-their spacing make the search slower; centre X. Refused: a radius whose float32 rounding is 0 or
-infinite, a radius at or above about 3·10⁹ once the index's rounding allowance is added, a graph of
-more than 2³¹ − 1 entries, and what @racket[nearest-neighbors-kneighbors] refuses of
-@racket[result] and X. scikit-learn computes in float64, takes every metric and sorts rows only on
-request.
+the float32 square of @racket[radius] rounded to float32. Each row holds its columns in ascending
+order. Under @racket['distance] the data are the square roots of those sums, a 0 included; else
+1.0. Data are float32, indices and indptr int32. It takes a @racket['euclidean] fit on at most 3
+columns, of any algorithm. Refused: a radius that rounds to 0 or infinity or, with the index's
+rounding allowance, reaches about 3·10⁹; more than 2³¹ − 1 entries; and what
+@racket[nearest-neighbors-kneighbors] refuses. scikit-learn computes in float64, takes every
+metric and sorts rows only on request.
 @examples[#:eval ev #:label #f
 (device-csr-matrix->list* (nearest-neighbors-radius-neighbors-graph nn Q #:radius 1.5))
-(device-csr-matrix->list* (nearest-neighbors-radius-neighbors-graph nn Q #:radius 1.5 #:mode 'distance))
+(device-csr-matrix->list*
+ (nearest-neighbors-radius-neighbors-graph nn Q #:radius 1.5 #:mode 'distance))
 (device-csr-matrix->list* (nearest-neighbors-radius-neighbors-graph nn #:radius 1.0))
 (eval:error (nearest-neighbors-radius-neighbors-graph nn Q #:radius 0))
-(eval:error (nearest-neighbors-radius-neighbors-graph (nearest-neighbors-fit X #:metric 'manhattan) Q))
+(eval:error
+ (nearest-neighbors-radius-neighbors-graph (nearest-neighbors-fit X #:metric 'manhattan) Q))
 ]}
 
 @defproc[(nearest-neighbors-params [base (or/c #f hash?) #f]
