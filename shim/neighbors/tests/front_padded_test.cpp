@@ -271,10 +271,10 @@ TEST(FrontPadded, ThrowingBuildRestoresTheResource) {
     EXPECT_EQ(cap.allocated(), probe_bytes);
     current.deallocate_sync(probe, probe_bytes, rmm::CUDA_ALLOCATION_ALIGNMENT);
   }
-  std::packaged_task<void()> second{[rows = lcg_rows(capped_n, capped_d,
-                                                     grid_seed)] {
-    built_over(rows, capped_d);
-  }};
+  std::packaged_task<void()> second{
+      [rows = lcg_rows(capped_n, capped_d, grid_seed)] {
+        built_over(rows, capped_d);
+      }};
   std::future<void> done = second.get_future();
   std::thread(std::move(second)).detach();
   ASSERT_EQ(done.wait_for(build_deadline), std::future_status::ready);

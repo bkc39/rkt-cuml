@@ -104,9 +104,7 @@
                          #:n-neighbors [k 5]
                          #:dtype [dt 'float32])
   (define r
-    (nearest-neighbors-fit (list*->device-matrix X #:dtype dt)
-                           #:algorithm algorithm
-                           #:n-neighbors k))
+    (nearest-neighbors-fit (list*->device-matrix X #:dtype dt) #:algorithm algorithm #:n-neighbors k))
   (nearest-neighbors-radius-neighbors-graph r
                                             (and Q (list*->device-matrix Q #:dtype dt))
                                             #:radius radius

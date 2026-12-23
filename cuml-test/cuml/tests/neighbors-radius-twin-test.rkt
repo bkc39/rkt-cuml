@@ -50,7 +50,8 @@
 
 (test-twin "upstream record U-N24: Python cuML misses pairs far from the origin"
   (define-values (X Q) (offset-case))
-  (define their-rows (~> (answer "cuml-radius-graph" (radius-twin "offset" X Q 1e-2 'rbc)) (hash-ref 'rows)))
+  (define their-rows
+    (~> (answer "cuml-radius-graph" (radius-twin "offset" X Q 1e-2 'rbc)) (hash-ref 'rows)))
   (define mine (radius-rows (radius-searched X Q 1e-2 'connectivity)))
   (define missed
     (for/sum ([a (in-list their-rows)] [b (in-list mine)])

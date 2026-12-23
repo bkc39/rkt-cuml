@@ -15,12 +15,7 @@
          (only-in "private/common-data.rkt" scaled-rows)
          (only-in "private/cuml-error.rkt" prefixed)
          (only-in "private/linear-data.rkt" dtypes)
-         (only-in "private/neighbors-calls.rkt"
-                  call-search
-                  message-of
-                  on
-                  refused
-                  search-prefix))
+         (only-in "private/neighbors-calls.rkt" call-search message-of on refused search-prefix))
 
 (define rows
   (for/list ([i (in-range 12)])
@@ -94,12 +89,12 @@
   (define released (nearest-neighbors-fit X #:algorithm 'rbc))
   (native-model-release! (nearest-neighbors-result-index released))
   (with-native-models
-   ([rbc-index (nearest-neighbors-result-index rbc)] [ivf-index (nearest-neighbors-result-index ivfflat)]
-                               [other-index (nearest-neighbors-result-index (nearest-neighbors-fit other #:algorithm 'rbc))]
-                               [haversine-index
-                                (nearest-neighbors-result-index (nearest-neighbors-fit (on haversine-rows 'float32)
-                                                                 #:algorithm 'rbc
-                                                                 #:metric 'haversine))])
+   ([rbc-index (nearest-neighbors-result-index rbc)]
+    [ivf-index (nearest-neighbors-result-index ivfflat)]
+    [other-index (nearest-neighbors-result-index (nearest-neighbors-fit other #:algorithm 'rbc))]
+    [haversine-index
+     (nearest-neighbors-result-index
+      (nearest-neighbors-fit (on haversine-rows 'float32) #:algorithm 'rbc #:metric 'haversine))])
    (define haversine (nearest-neighbors-fit (on haversine-rows 'float32) #:algorithm 'rbc))
    (for* ([row
            (in-list

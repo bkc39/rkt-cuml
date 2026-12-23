@@ -70,12 +70,8 @@
       (define graphs
         (for/list ([fit (in-list fit-algorithms)])
           (match-define (list algorithm k) fit)
-          (graph-lists (radius-searched X
-                                        q
-                                        0.1
-                                        'distance
-                                        #:algorithm (if (and (= d 1) (eq? algorithm 'rbc)) 'brute algorithm)
-                                        #:n-neighbors k))))
+          (define fitted-with (if (and (= d 1) (eq? algorithm 'rbc)) 'brute algorithm))
+          (graph-lists (radius-searched X q 0.1 'distance #:algorithm fitted-with #:n-neighbors k))))
       (for ([g (in-list (cdr graphs))]
             [fit (in-list (cdr fit-algorithms))])
         (check-equal? g (car graphs) (format "d ~a ~a ~a" d fit (if q "query" "self")))))))

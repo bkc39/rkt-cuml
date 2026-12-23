@@ -143,12 +143,19 @@
   (with-native-models
    ([ivf-index (nearest-neighbors-result-index ivfflat)]
     [rbc-index (nearest-neighbors-result-index rbc)]
-    [fewer (nearest-neighbors-result-index (nearest-neighbors-fit (on (take base-rows 39) 'float32) #:algorithm 'ivfflat))]
+    [fewer
+     (nearest-neighbors-result-index (nearest-neighbors-fit (on (take base-rows 39) 'float32)
+                                                            #:algorithm 'ivfflat))]
     [narrower
-     (nearest-neighbors-result-index (nearest-neighbors-fit (on (map cdr base-rows) 'float32) #:algorithm 'ivfflat))]
-    [squared (nearest-neighbors-result-index (nearest-neighbors-fit X #:algorithm 'ivfflat #:metric 'sqeuclidean))]
-    [same-shape (nearest-neighbors-result-index (nearest-neighbors-fit other-rows #:algorithm 'ivfflat))]
-    [rbc-same-shape (nearest-neighbors-result-index (nearest-neighbors-fit other-rows #:algorithm 'rbc))]
+     (nearest-neighbors-result-index (nearest-neighbors-fit (on (map cdr base-rows) 'float32)
+                                                            #:algorithm 'ivfflat))]
+    [squared
+     (nearest-neighbors-result-index
+      (nearest-neighbors-fit X #:algorithm 'ivfflat #:metric 'sqeuclidean))]
+    [same-shape
+     (nearest-neighbors-result-index (nearest-neighbors-fit other-rows #:algorithm 'ivfflat))]
+    [rbc-same-shape
+     (nearest-neighbors-result-index (nearest-neighbors-fit other-rows #:algorithm 'rbc))]
     [identical (nearest-neighbors-result-index (nearest-neighbors-fit X #:algorithm 'ivfflat))])
    (for ([row
           (in-list
