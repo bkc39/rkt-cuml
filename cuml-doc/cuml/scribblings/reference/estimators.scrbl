@@ -68,16 +68,21 @@ An estimator that scores samples: the method @racket[score], required.}
 An estimator that gives class scores: the methods @racket[predict-proba],
 @racket[predict-log-proba] and @racket[decision-function], each optional.}
 
+@defthing[gen:neighbors any/c]{
+
+Searches fitted rows: the method @racket[kneighbors], required.}
+
 @deftogether[(@defproc[(estimator? [v any/c]) boolean?]
               @defproc[(predictor? [v any/c]) boolean?]
               @defproc[(clusterer? [v any/c]) boolean?]
               @defproc[(transformer? [v any/c]) boolean?]
               @defproc[(scorer? [v any/c]) boolean?]
-              @defproc[(classifier? [v any/c]) boolean?])]{
+              @defproc[(classifier? [v any/c]) boolean?]
+              @defproc[(neighbors? [v any/c]) boolean?])]{
 
 Whether @racket[v] implements @racket[gen:estimator], @racket[gen:predictor],
-@racket[gen:clusterer], @racket[gen:transformer], @racket[gen:scorer] or
-@racket[gen:classifier].}
+@racket[gen:clusterer], @racket[gen:transformer], @racket[gen:scorer],
+@racket[gen:classifier] or @racket[gen:neighbors].}
 
 @defproc[(fit [estimator estimator?]
               [X any/c]
@@ -143,6 +148,14 @@ that can undo its mapping.}
               @defproc[(decision-function [classifier classifier?] [X any/c]) any/c])]{
 
 The class probabilities of @racket[X], their logarithms, and the scores they come from.}
+
+@defproc[(kneighbors [neighbors neighbors?]
+                     [X any/c #f]
+                     [#:n-neighbors n-neighbors (or/c #f exact-positive-integer?) #f])
+         (values any/c any/c)]{
+
+The distances and indices of the nearest fitted rows; without @racket[X], of each fitted row but
+itself.}
 
 @defproc[(score [scorer scorer?]
                 [X any/c]

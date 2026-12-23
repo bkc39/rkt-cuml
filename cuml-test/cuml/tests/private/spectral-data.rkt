@@ -4,14 +4,13 @@
                   spectral-clustering-fit
                   spectral-clustering-fit-graph
                   spectral-clustering-result-labels)
-         (only-in racket/flonum flsingle)
          (only-in racket/function const)
          (only-in racket/list append* append-map list-set make-list range take)
          (only-in racket/match match-define match-lambda)
          (only-in racket/math pi)
          (only-in raft device-vector->list list*->device-matrix list->device-vector)
          (only-in threading ~>)
-         (only-in "common-data.rkt" block-starts gaussian squared-distance)
+         (only-in "common-data.rkt" block-starts float32-rows gaussian squared-distance)
          (only-in "dbscan-data.rkt" same-partition? seeded))
 
 (provide (struct-out fit-case)
@@ -21,7 +20,6 @@
          clique-graph
          cliques
          edited-vectors
-         float32-rows
          graph->vectors
          graph-dense
          graph-edit
@@ -87,10 +85,6 @@
 
 (define (planted name data truth k #:options [options (hasheq)] #:compare [compare 'labels])
   (fit-case name data truth k options compare))
-
-(define (float32-rows rows)
-  (for/list ([r (in-list rows)])
-    (map (lambda (x) (flsingle (exact->inexact x))) r)))
 
 (define (planted? labels truth)
   (define all (range (length truth)))

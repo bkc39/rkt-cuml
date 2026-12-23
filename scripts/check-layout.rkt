@@ -39,6 +39,9 @@
                              mbsgd-regressor
                              mbsgd-regressor-model
                              mbsgd-regressor?
+                             nearest-neighbors
+                             nearest-neighbors-model
+                             nearest-neighbors?
                              pca
                              ridge
                              ridge-model

@@ -9,6 +9,7 @@
          cuml/linear-model
          cuml/manifold
          cuml/metrics
+         cuml/neighbors
          cuml/preprocessing
          cuml/svm
          cuml/table
@@ -21,6 +22,7 @@
          "private/logistic-regression-estimator.rkt"
          "private/mbsgd-classifier-estimator.rkt"
          "private/mbsgd-regressor-estimator.rkt"
+         "private/nearest-neighbors-estimator.rkt"
          "private/pca-estimator.rkt"
          "private/ridge-estimator.rkt"
          "private/spectral-embedding-estimator.rkt"
@@ -39,6 +41,7 @@
                        cuml/linear-model
                        cuml/manifold
                        cuml/metrics
+                       cuml/neighbors
                        cuml/preprocessing
                        cuml/svm
                        cuml/table
@@ -51,6 +54,7 @@
                        "private/logistic-regression-estimator.rkt"
                        "private/mbsgd-classifier-estimator.rkt"
                        "private/mbsgd-regressor-estimator.rkt"
+                       "private/nearest-neighbors-estimator.rkt"
                        "private/pca-estimator.rkt"
                        "private/ridge-estimator.rkt"
                        "private/spectral-embedding-estimator.rkt"

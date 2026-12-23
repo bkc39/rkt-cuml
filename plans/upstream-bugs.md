@@ -227,6 +227,16 @@ packet (§4) has the detail.
 | V3 #171 | a `class_weight` dict for k ≥ 3 is re-applied to each binary estimator's 0/1 labels: with integer labels weight[0] goes to each pair's first class and weight[1] to its second, silently (reproduced bitwise for OvO and OvR); other labels raise "The classes, [0, 1], are not in class_weight" | `SVC._fit_multiclass` | global class weights, a row's multiplier its class's for the whole fit (U20) |
 | V3 #171 | `'balanced'` for k ≥ 3 is recomputed per binary fit (OvO n_pair/(2·n_c); OvR n/(2·n_c) and n/(2·n_rest)), while `class_weight_` reports n/(k·n_c) | `SVC._fit_multiclass` | global n/(k·n_c) over all rows (U21) |
 | V3 #171 | `sample_weight` is ignored for k ≥ 3 (the decision is bitwise the unweighted fit), and with it the folded class weights; the only notice is a CUML logger line, not a Python warning | `SVC._fit_multiclass` | honoured: each binary fit takes its rows' weights (U22) |
+| N0 #118 | `kneighbors()`: self is swapped to column 0 only when some row has an exact 0 at column 1, and column 0 is then dropped unconditionally; self is kept in 7 of 2000 rows (cosine) and 4 of 2000 (correlation) on data offset to 1000 with 16 columns (U-N1) | `NearestNeighbors.kneighbors` | dropped by index (N0-g) |
+| N0 #118 | `kneighbors()` with n_neighbors = 0 searches 1 and launches `check_zero_kernel`, which reads `D[row·1 + 1]` past the end; returns (n, 0) (U-N2) | `NearestNeighbors.kneighbors` | k = 0 refused |
+| N0 #118 | `two_pass_precision` indexes the query by training indices, returns squared values for euclidean (0.399 where the exact value is 0.221) and reorders them; with 20 queries on 10 training rows it returns garbage silently (U-N3) | `NearestNeighbors` | not offered (N0-q) |
+| N0 #118 | k > n silently pads with index −1 and FLT_MAX (U-N4) | `brute_force_knn` | refused |
+| N0 #118 | a non-finite query, or ‖x‖² past FLT_MAX under L2, gives index 4294967295 and distance 1.8e19; NaN or inf in X silently drops the row (U-N5) | `brute_force_knn` | refused (steps 7–8), index range checked after the search (N0-h) |
+| N0 #118 | Lp with p = +inf returns 1.0 everywhere; p ≤ 0 or NaN gives inf, 0 or NaN silently; p = 1e-3 gives inf (U-N6) | `brute_force_knn` | p refused below 1; +inf.0 searched as chebyshev |
+| N0 #118 | cosine on zero or underflowing rows gives NaN and a repeated index 0; correlation on a constant row gives −inf, all NaN at d = 1; Jensen–Shannon with negative entries gives NaN; hellinger, kl, hamming and russellrao run on dense input with NaN or constant output (U-N7) | `brute_force_knn` | refused |
+| N0 #118 | empty X gives cudaErrorInvalidValue from `coalesced_reduction`, not a check (U-N8) | `brute_force_knn` | refused |
+| N0 #118 | `brute_force_knn` leaks its `new`-ed `id_ranges` when the search throws (read from `knn.cu`) (U-N9) | `brute_force_knn` | the checks keep it from throwing, a forged result included (kneighbors re-checks the result); out of memory still reaches it |
+| N0 #118 | Jensen–Shannon computes J slightly below 0 for near-identical rows and returns √J = NaN, ranked first: referee "offset 400x3/40 seed 1", query row 18 (0.60595363 0 0.39404637) against fitted row 116 (0.60593241 0 0.39406759); also "clustered 400x3/40 seed 1", query row 8 against row 139 (U-N10) | `brute_force_knn` | clamped to 0 |
 
 ## Tooling
 

@@ -216,6 +216,21 @@ if(TARGET cumlrkt_svm_tests)
   target_link_libraries(cumlrkt_svm_tests PRIVATE cuml_runtime)
 endif()
 
+cumlrkt_family(neighbors
+  SOURCES neighbors/src/neighbors.cpp neighbors/src/nearest_neighbors.cpp
+          neighbors/src/knn_checks.cu neighbors/src/knn_device.cu
+          common/src/rows.cu
+  TESTS neighbors/tests/narrow_test.cpp neighbors/tests/drop_self_test.cpp
+        neighbors/tests/knn_checks_test.cpp neighbors/tests/refusal_test.cpp
+        neighbors/tests/index_range_test.cpp
+        neighbors/tests/jensen_shannon_test.cpp neighbors/tests/query_test.cpp
+        neighbors/src/knn_checks.cu
+        neighbors/src/knn_device.cu common/src/rows.cu
+)
+if(TARGET cumlrkt_neighbors_tests)
+  target_link_libraries(cumlrkt_neighbors_tests PRIVATE cuml_runtime)
+endif()
+
 cumlrkt_family(probe TEST_ONLY
   SOURCES probe/src/probe.cpp
   TESTS probe/tests/model_test.cpp

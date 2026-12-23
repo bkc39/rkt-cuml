@@ -18,6 +18,7 @@ together.
 @include-section["reference/linear-model.scrbl"]
 @include-section["reference/mbsgd.scrbl"]
 @include-section["reference/svm.scrbl"]
+@include-section["reference/neighbors.scrbl"]
 @include-section["reference/metrics.scrbl"]
 @include-section["reference/models.scrbl"]
 @include-section["reference/errors.scrbl"]
