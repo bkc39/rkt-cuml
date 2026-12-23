@@ -58,7 +58,12 @@ class front_padded_resource {
     const std::size_t pad = pad_for(alignment);
     auto* base = static_cast<std::byte*>(
         upstream_.allocate_sync(bytes + pad, alignment));
-    const cudaError_t status = cudaMemset(base, 0, pad);
+    // cudaMemset is asynchronous on the default stream; a synchronous
+    // allocation may be used on any stream, so the zeroing completes first.
+    cudaError_t status = cudaMemset(base, 0, pad);
+    if (status == cudaSuccess) {
+      status = cudaDeviceSynchronize();
+    }
     if (status != cudaSuccess) {
       upstream_.deallocate_sync(base, bytes + pad, alignment);
       raftrkt::cuda_check(status, "cudaMemset");

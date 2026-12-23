@@ -3,12 +3,21 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <memory>
+#include <rmm/cuda_stream.hpp>
 #include <rmm/device_uvector.hpp>
+#include <rmm/mr/cuda_memory_resource.hpp>
+#include <rmm/mr/limiting_resource_adaptor.hpp>
+#include <rmm/mr/per_device_resource.hpp>
+#include <rmm/resource_ref.hpp>
 #include <set>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "../src/approximate.hpp"
@@ -31,6 +40,78 @@ constexpr int64_t clustered_n = 4000;
 constexpr float far_offset = 1000.0F;
 constexpr float near_offset = 100.0F;
 constexpr float centre_spread = 2.0F;
+constexpr int dirty_byte = 0xFF;
+constexpr std::size_t probe_bytes = 256;
+constexpr std::size_t build_cap_bytes = 1024;
+constexpr int64_t capped_n = 1000;
+constexpr int64_t capped_d = 2;
+constexpr auto build_deadline = std::chrono::seconds(120);
+
+class dirty_resource {
+ public:
+  explicit dirty_resource(rmm::device_async_resource_ref upstream)
+      : upstream_(upstream) {}
+
+  bool operator==(const dirty_resource& other) const noexcept {
+    return upstream_ == other.upstream_;
+  }
+
+  void* allocate(cuda::stream_ref stream, std::size_t bytes,
+                 std::size_t alignment) {
+    void* ptr = upstream_.allocate(stream, bytes, alignment);
+    EXPECT_EQ(cudaMemsetAsync(ptr, dirty_byte, bytes, stream.get()),
+              cudaSuccess);
+    return ptr;
+  }
+
+  void deallocate(cuda::stream_ref stream, void* ptr, std::size_t bytes,
+                  std::size_t alignment) noexcept {
+    upstream_.deallocate(stream, ptr, bytes, alignment);
+  }
+
+  void* allocate_sync(std::size_t bytes, std::size_t alignment) {
+    void* ptr = upstream_.allocate_sync(bytes, alignment);
+    EXPECT_EQ(cudaMemset(ptr, dirty_byte, bytes), cudaSuccess);
+    EXPECT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    return ptr;
+  }
+
+  void deallocate_sync(void* ptr, std::size_t bytes,
+                       std::size_t alignment) noexcept {
+    upstream_.deallocate_sync(ptr, bytes, alignment);
+  }
+
+  friend void get_property(const dirty_resource& /*resource*/,
+                           cuda::mr::device_accessible /*property*/) noexcept {}
+
+ private:
+  rmm::device_async_resource_ref upstream_;
+};
+
+class allocation_cap {
+ public:
+  explicit allocation_cap(std::size_t limit)
+      : previous_(rmm::mr::set_current_device_resource(
+            rmm::mr::cuda_memory_resource{})),
+        cap_(previous_, limit) {
+    rmm::mr::set_current_device_resource(cap_);
+  }
+  ~allocation_cap() {
+    rmm::mr::set_current_device_resource(std::move(previous_));
+  }
+  allocation_cap(const allocation_cap&) = delete;
+  allocation_cap& operator=(const allocation_cap&) = delete;
+  allocation_cap(allocation_cap&&) = delete;
+  allocation_cap& operator=(allocation_cap&&) = delete;
+
+  [[nodiscard]] std::size_t allocated() const {
+    return cap_.get_allocated_bytes();
+  }
+
+ private:
+  cuda::mr::any_resource<cuda::mr::device_accessible> previous_;
+  rmm::mr::limiting_resource_adaptor cap_;
+};
 
 std::vector<float> grid_rows(int64_t n, int64_t d, uint32_t seed) {
   std::vector<float> x = lcg_rows(n, d, seed);
@@ -144,6 +225,60 @@ TEST(FrontPadded, BuffersFreeThroughTheirResource) {
   }
   inside.reset();
   EXPECT_EQ(meter.current(), 0);
+}
+
+TEST(FrontPadded, SyncPadIsZeroedBeforeReturn) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr std::size_t bytes = 4096;
+  constexpr std::size_t pad = neighbors::front_pad_bytes;
+  const allocation_meter meter;
+  {
+    neighbors::front_padded_resource padded{
+        dirty_resource{rmm::mr::get_current_device_resource_ref()}};
+    auto* ptr = static_cast<std::byte*>(
+        padded.allocate_sync(bytes, rmm::CUDA_ALLOCATION_ALIGNMENT));
+    EXPECT_EQ(meter.current(), static_cast<int64_t>(bytes + pad));
+    const rmm::cuda_stream reader{rmm::cuda_stream::flags::non_blocking};
+    std::vector<std::byte> seen(pad + bytes);
+    EXPECT_EQ(cudaMemcpyAsync(seen.data(), ptr - pad, seen.size(),
+                              cudaMemcpyDeviceToHost, reader.value()),
+              cudaSuccess);
+    reader.synchronize();
+    EXPECT_TRUE(std::all_of(seen.begin(), seen.begin() + pad,
+                            [](std::byte b) { return b == std::byte{0}; }));
+    EXPECT_TRUE(std::all_of(seen.begin() + pad, seen.end(), [](std::byte b) {
+      return b == std::byte{dirty_byte};
+    }));
+    padded.deallocate_sync(ptr, bytes, rmm::CUDA_ALLOCATION_ALIGNMENT);
+  }
+  EXPECT_EQ(meter.current(), 0);
+}
+
+TEST(FrontPadded, ThrowingBuildRestoresTheResource) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const raft::handle_t& h = handle_of(res);
+  auto x = on_device(lcg_rows(capped_n, capped_d, grid_seed));
+  {
+    const allocation_cap cap{build_cap_bytes};
+    EXPECT_ANY_THROW(neighbors::built_rbc(h, {x.data(), capped_n, capped_d},
+                                          CUML_NEIGHBORS_METRIC_EUCLIDEAN));
+    EXPECT_EQ(cap.allocated(), 0U);
+    rmm::device_async_resource_ref current =
+        rmm::mr::get_current_device_resource_ref();
+    void* probe =
+        current.allocate_sync(probe_bytes, rmm::CUDA_ALLOCATION_ALIGNMENT);
+    EXPECT_EQ(cap.allocated(), probe_bytes);
+    current.deallocate_sync(probe, probe_bytes, rmm::CUDA_ALLOCATION_ALIGNMENT);
+  }
+  std::packaged_task<void()> second{[rows = lcg_rows(capped_n, capped_d,
+                                                     grid_seed)] {
+    built_over(rows, capped_d);
+  }};
+  std::future<void> done = second.get_future();
+  std::thread(std::move(second)).detach();
+  ASSERT_EQ(done.wait_for(build_deadline), std::future_status::ready);
+  done.get();
 }
 
 TEST(FrontPadded, GridLandmarks) {
