@@ -97,8 +97,8 @@ void radius_rows(const raft::handle_t& h, const matrix<float, int64_t>& x,
                  const neighbors_model* model, const searched_rows& q,
                  rr_deposit* out, const radius_search& s) {
   const float searched = checked_searched(h, x, s);
-  const bool indexed =
-      model != nullptr && model->shape.algorithm == CUML_NEIGHBORS_ALGORITHM_RBC;
+  const bool indexed = model != nullptr &&
+                       model->shape.algorithm == CUML_NEIGHBORS_ALGORITHM_RBC;
   const rbc_index temporary =
       indexed ? rbc_index() : built_rbc(h, x, CUML_NEIGHBORS_METRIC_EUCLIDEAN);
   const std::uintptr_t index = indexed ? model->rbc.get() : temporary.get();
@@ -125,8 +125,7 @@ void radius_rows(const raft::handle_t& h, const matrix<float, int64_t>& x,
 }
 
 template <typename T>
-void radius_query_into(const raft::handle_t& h,
-                       const matrix<float, int64_t>& x,
+void radius_query_into(const raft::handle_t& h, const matrix<float, int64_t>& x,
                        const neighbors_model* model, const rr_view* view,
                        rr_deposit* out, const radius_search& s) {
   const rmm::cuda_stream_view stream = stream_of(h);
@@ -189,13 +188,12 @@ int cuml_neighbors_radius_graph(void* handle, const rr_view* fitted,
   return cumlrkt::guarded(
       handle, {{"result", fitted}, {"model", model}, {"X", query}},
       [&](const raft::handle_t& h) {
-        cumlrkt::neighbors::radius_graph(
-            h, {.fitted = fitted, .model = model}, query,
-            raftrkt::require(out, "out"),
-            {.metric = metric,
-             .radius = radius,
-             .layout = layout,
-             .algorithm = algorithm});
+        cumlrkt::neighbors::radius_graph(h, {.fitted = fitted, .model = model},
+                                         query, raftrkt::require(out, "out"),
+                                         {.metric = metric,
+                                          .radius = radius,
+                                          .layout = layout,
+                                          .algorithm = algorithm});
       });
 }
 

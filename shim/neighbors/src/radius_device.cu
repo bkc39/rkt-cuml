@@ -143,10 +143,9 @@ float pruning_allowance(double largest_norm, int64_t d, float radius) {
   const double k = static_cast<double>(d + gamma_terms) * unit_roundoff;
   const double gamma = k / (1.0 - k);
   constexpr double landmark_terms = 4.0;
-  return rounded_up((((landmark_terms * std::sqrt(gamma)) + norm_slack) *
-                     largest_norm) +
-                    (radius_slack * static_cast<double>(radius)) +
-                    subnormal_slack);
+  return rounded_up(
+      (((landmark_terms * std::sqrt(gamma)) + norm_slack) * largest_norm) +
+      (radius_slack * static_cast<double>(radius)) + subnormal_slack);
 }
 
 float searched_radius(float radius, float allowance) {
@@ -173,8 +172,8 @@ std::vector<int64_t> candidate_batches(const std::vector<int64_t>& indptr,
   std::vector<int64_t> bounds{0};
   int64_t first = 0;
   while (first < m) {
-    const auto past = std::upper_bound(indptr.begin() + first + 1,
-                                       indptr.end(), indptr[first] + budget);
+    const auto past = std::upper_bound(indptr.begin() + first + 1, indptr.end(),
+                                       indptr[first] + budget);
     const int64_t last = std::max(first + 1, (past - indptr.begin()) - 1);
     bounds.push_back(last);
     first = last;
@@ -205,8 +204,7 @@ void kept_fill(const radius_pairs& p, const int64_t* candidate_indptr,
                    fill_kept{{p, candidate_indptr, candidates}, into});
 }
 
-int64_t kept_offsets(int64_t* counts, int64_t m,
-                     rmm::cuda_stream_view stream) {
+int64_t kept_offsets(int64_t* counts, int64_t m, rmm::cuda_stream_view stream) {
   thrust::exclusive_scan(rmm::exec_policy(stream), counts, counts + m + 1,
                          counts, int64_t{0});
   return read_one(counts, m, stream);

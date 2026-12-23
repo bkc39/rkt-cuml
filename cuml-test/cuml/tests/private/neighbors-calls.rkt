@@ -104,7 +104,8 @@
      (format "radius: expected a positive real representable as a nonzero flonum, got ~e" v)]
     [`(radius-overflows ,v) (format "radius: ~a overflows float32" v)]
     [`(radius-underflows ,v) (format "radius: ~a rounds to 0 in float32" v)]
-    [`(radius-metric ,metric) (format "metric: the radius graph searches 'euclidean only, got '~a" metric)]
+    [`(radius-metric ,metric)
+     (format "metric: the radius graph searches 'euclidean only, got '~a" metric)]
     [`(radius-columns ,d)
      (format "result: X: expected at most 3 columns for a radius search, got ~a" d)]
     [`(padding ,radius)

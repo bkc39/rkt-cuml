@@ -27,7 +27,12 @@
                   referee-cases)
          (only-in "neighbors-graph-data.rkt" graph-parts graph-rows)
          (only-in "neighbors-oracle.rkt" check-rows exact-terms tie-equal? γ η)
-         (only-in "neighbors-radius-oracle.rkt" exact-squared graph-lists radius-rows radius-searched subset?)
+         (only-in "neighbors-radius-oracle.rkt"
+                  exact-squared
+                  graph-lists
+                  radius-rows
+                  radius-searched
+                  subset?)
          (only-in "python-env.rkt"
                   bits->floats
                   floats->bits
@@ -271,7 +276,10 @@
         (define mine
           (for/hash ([e (in-range a b)])
             (values (vector-ref cols e) (vector-ref vals e))))
-        (define their (for/hash ([j (in-list Is)] [v (in-list Ds)]) (values j v)))
+        (define their
+          (for/hash ([j (in-list Is)]
+                     [v (in-list Ds)])
+            (values j v)))
         (for ([j (in-list (append (hash-keys mine) Is))]
               #:unless (and (hash-ref mine j #f) (hash-ref their j #f)))
           (check-true (in-band? q j) (format "column ~a outside the band" j)))

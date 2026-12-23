@@ -1,3 +1,5 @@
+#include "../src/front_padded.hpp"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -10,7 +12,6 @@
 #include <vector>
 
 #include "../src/approximate.hpp"
-#include "../src/front_padded.hpp"
 #include "cumlrkt/neighbors.h"
 #include "index_fixture.hpp"
 #include "neighbors_fixture.hpp"
@@ -50,8 +51,7 @@ std::vector<float> cycled_rows(const cycle& c) {
   std::vector<float> x;
   for (int64_t i = 0; i < c.n; ++i) {
     const int64_t r = i % c.values;
-    x.insert(x.end(), pool.begin() + (r * c.d),
-             pool.begin() + ((r + 1) * c.d));
+    x.insert(x.end(), pool.begin() + (r * c.d), pool.begin() + ((r + 1) * c.d));
   }
   return x;
 }
@@ -98,8 +98,8 @@ void built_over(const std::vector<float>& host, int64_t d) {
   const raft::handle_t& h = handle_of(res);
   const auto n = static_cast<int64_t>(host.size()) / d;
   auto x = on_device(host);
-  const neighbors::rbc_index index =
-      neighbors::built_rbc(h, {x.data(), n, d}, CUML_NEIGHBORS_METRIC_EUCLIDEAN);
+  const neighbors::rbc_index index = neighbors::built_rbc(
+      h, {x.data(), n, d}, CUML_NEIGHBORS_METRIC_EUCLIDEAN);
   EXPECT_NE(index.get(), 0U);
   EXPECT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 }
@@ -155,11 +155,10 @@ TEST(FrontPadded, DuplicatedLandmarks) {
   CUMLRKT_REQUIRE_GPU();
   for (const int64_t d : {1, 2, 3}) {
     for (const int64_t values : {4, 8}) {
-      built_over(cycled_rows({.n = cycled_n,
-                              .d = d,
-                              .values = values,
-                              .seed = cycled_seed}),
-                 d);
+      built_over(
+          cycled_rows(
+              {.n = cycled_n, .d = d, .values = values, .seed = cycled_seed}),
+          d);
     }
   }
 }
@@ -169,11 +168,10 @@ TEST(FrontPadded, OffsetLandmarks) {
   for (const int64_t d : {1, 2, 3}) {
     for (const uint32_t seed : {1U, 2U, 3U, 4U, 5U}) {
       for (const float offset : {far_offset, near_offset}) {
-        built_over(offset_clustered_rows({.n = clustered_n,
-                                          .d = d,
-                                          .offset = offset,
-                                          .seed = seed}),
-                   d);
+        built_over(
+            offset_clustered_rows(
+                {.n = clustered_n, .d = d, .offset = offset, .seed = seed}),
+            d);
       }
     }
   }

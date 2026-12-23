@@ -45,8 +45,8 @@ class candidate_source {
         cudaMemsetAsync(counted_.data(), 0, counted_.size() * sizeof(int64_t),
                         stream_of(handle).value()),
         "cudaMemsetAsync");
-    ML::rbc_radius_neighbors_graph(handle, index, q.query, q.m, q.d,
-                                   q.searched, counted_.data());
+    ML::rbc_radius_neighbors_graph(handle, index, q.query, q.m, q.d, q.searched,
+                                   counted_.data());
     indptr_ = host_copy(counted_, handle);
     bounds_ = candidate_batches(indptr_, q.budget);
   }
@@ -127,9 +127,8 @@ graph_parts radius_graph_of(const raft::handle_t& handle, std::uintptr_t index,
     kept_fill(pairs_of(q, first), found.indptr.data(), found.candidates.data(),
               last - first, into, stream);
   }
-  graph_parts g =
-      sorted_graph(offsets.data(), std::move(keys), std::move(data), q.m,
-                   stream);
+  graph_parts g = sorted_graph(offsets.data(), std::move(keys), std::move(data),
+                               q.m, stream);
   settle(handle);
   return g;
 }

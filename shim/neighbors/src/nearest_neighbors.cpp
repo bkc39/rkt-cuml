@@ -18,11 +18,11 @@
 #include "knn_checks.hpp"
 #include "knn_device.hpp"
 #include "metrics.hpp"
-#include "result_checks.hpp"
 #include "raftrkt/csr.hpp"
 #include "raftrkt/deposit.hpp"
 #include "raftrkt/job.hpp"
 #include "raftrkt/view.hpp"
+#include "result_checks.hpp"
 
 namespace cumlrkt::neighbors {
 

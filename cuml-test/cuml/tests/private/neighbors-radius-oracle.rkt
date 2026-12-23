@@ -20,9 +20,7 @@
   (for/sum ([a (in-list q)] [b (in-list x)]) (expt (- (inexact->exact a) (inexact->exact b)) 2)))
 
 (define (flat rows)
-  (for*/flvector ([row (in-list rows)]
-                  [v (in-list row)])
-    (flsingle (real->double-flonum v))))
+  (for*/flvector ([row (in-list rows)] [v (in-list row)]) (flsingle (real->double-flonum v))))
 
 (define (squared-sum qs i xs j d)
   (for/fold ([s 0.0]) ([c (in-range d)])
@@ -47,7 +45,9 @@
                   (flsingle (flsqrt s))
                   1.0)))))
   (define entries (append* rows))
-  (values (for/fold ([at '(0)] #:result (reverse at)) ([row (in-list rows)])
+  (values (for/fold ([at '(0)]
+                     #:result (reverse at))
+                    ([row (in-list rows)])
             (cons (+ (car at) (length row)) at))
           (map car entries)
           (map cdr entries)))
@@ -71,7 +71,11 @@
 (define (check-radius-referee name G X Q radius mode)
   (test-case name
     (define-values (indptr indices data) (radius-referee X Q radius mode))
-    (check-equal? (shape G) (list (if Q (length Q) (length X)) (length X)))
+    (check-equal? (shape G)
+                  (list (if Q
+                            (length Q)
+                            (length X))
+                        (length X)))
     (check-equal? (graph-lists G) (list indptr indices data))))
 
 (define (radius-searched X Q radius mode #:algorithm [algorithm 'auto] #:dtype [dt 'float32])

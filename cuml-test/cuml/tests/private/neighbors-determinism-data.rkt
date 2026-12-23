@@ -29,8 +29,7 @@
               [(grid) (values (grid-rows 2000 8) (grid-rows 40 8))]))))
 
 (define radius-configs
-  '((uniform 2 0.05 query connectivity) (grid 3 1.0 query distance)
-                                        (uniform 3 0.2 self distance)))
+  '((uniform 2 0.05 query connectivity) (grid 3 1.0 query distance) (uniform 3 0.2 self distance)))
 
 (define (radius-rows-of kind d)
   (seeded 12

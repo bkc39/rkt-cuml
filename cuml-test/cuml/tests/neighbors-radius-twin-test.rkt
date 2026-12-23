@@ -27,8 +27,7 @@
               [algorithm (in-list '(rbc brute))]
               [query? (in-list '(#t #f))])
     (match-define (list kind radius) config)
-    (define-values (X Q)
-      (seeded (+ 60 d) (lambda () (split-at (kind-rows kind 1100 d) 1000))))
+    (define-values (X Q) (seeded (+ 60 d) (lambda () (split-at (kind-rows kind 1100 d) 1000))))
     (radius-twin (format "~a d ~a r ~a ~a ~a" kind d radius algorithm (if query? "query" "self"))
                  X
                  (and query? Q)
@@ -46,12 +45,18 @@
   (define mine (radius-rows (radius-searched X Q 1e-2 'connectivity)))
   (define missed
     (for/sum ([a (in-list their-rows)] [b (in-list mine)])
-      (check-true (subset? a b))
-      (- (length b) (length a))))
+             (check-true (subset? a b))
+             (- (length b) (length a))))
   (check-true (positive? missed) "Python cuML misses pairs here (U-N24)")
-  (check-radius-referee "ours is the referee's" (radius-searched X Q 1e-2 'distance) X Q 1e-2 'distance)
+  (check-radius-referee "ours is the referee's"
+                        (radius-searched X Q 1e-2 'distance)
+                        X
+                        Q
+                        1e-2
+                        'distance)
   (define U (seeded 61 (lambda () (uniform-rows 400 2))))
-  (define raw (car (answers (list (radius-request "rbc-radius-raw" (radius-twin "huge" U U 3.0373e9 'rbc))))))
+  (define raw
+    (car (answers (list (radius-request "rbc-radius-raw" (radius-twin "huge" U U 3.0373e9 'rbc))))))
   (check-true (> (apply max (hash-ref raw 'degrees)) 400) "padding read as neighbours (U-N25)")
   (check-cuml-error 'logic
                     (prefixed "nearest-neighbors-radius-neighbors-graph: "

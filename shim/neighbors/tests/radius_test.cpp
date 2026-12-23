@@ -150,10 +150,9 @@ TEST(Radius, Sentinel) {
 
 TEST(Radius, FilterBitwise) {
   CUMLRKT_REQUIRE_GPU();
-  const std::vector<float> x{0.0F,    0.0F,    1.0F,    0.0F,    0.0F,
-                             1.0F,    1.0F,    1.0F,    1e-30F,  2e-30F,
-                             0.3F,    0.4F,    0.6F,    0.8F,    -0.6F,
-                             0.8F,    1e-20F,  0.0F,    0.75F,   0.25F};
+  const std::vector<float> x{0.0F,  0.0F,   1.0F,   0.0F, 0.0F,  1.0F, 1.0F,
+                             1.0F,  1e-30F, 2e-30F, 0.3F, 0.4F,  0.6F, 0.8F,
+                             -0.6F, 0.8F,   1e-20F, 0.0F, 0.75F, 0.25F};
   const std::vector<float> q{0.0F, 0.0F, 0.5F, 0.5F, 1e-30F, 0.0F, 0.3F, 0.4F};
   for (const float r : {1.0F, 0.5F, 1.4142135F, 1e-25F}) {
     for (const bool distance : {false, true}) {
@@ -186,8 +185,8 @@ struct listed_graph {
 };
 
 listed_graph graph_at(const raft::handle_t& h, std::uintptr_t index,
-                      const rmm::device_uvector<float>& x, int64_t n,
-                      bool self, int64_t budget) {
+                      const rmm::device_uvector<float>& x, int64_t n, bool self,
+                      int64_t budget) {
   const float r = search_radius;
   const neighbors::graph_parts g = neighbors::radius_graph_of(
       h, index,
@@ -212,11 +211,9 @@ std::vector<int64_t> candidate_indptr(const raft::handle_t& h,
                                       int64_t n, bool self) {
   const int64_t m = self ? n : n - 1;
   auto counted = on_device(std::vector<int64_t>(m + 1, 0));
-  ML::rbc_radius_neighbors_graph(h, index, self ? x.data() : x.data() + 2, m,
-                                 2,
-                                 neighbors::searched_radius(search_radius,
-                                                            search_slack),
-                                 counted.data());
+  ML::rbc_radius_neighbors_graph(
+      h, index, self ? x.data() : x.data() + 2, m, 2,
+      neighbors::searched_radius(search_radius, search_slack), counted.data());
   h.sync_stream();
   return read_back(counted.data(), counted.size());
 }
@@ -259,8 +256,8 @@ TEST(Radius, BatchesAgree) {
   const raft::handle_t& h = handle_of(res);
   constexpr int64_t n = 300;
   auto x = on_device(lcg_rows(n, 2, batch_seed));
-  const neighbors::rbc_index index =
-      neighbors::built_rbc(h, {x.data(), n, 2}, CUML_NEIGHBORS_METRIC_EUCLIDEAN);
+  const neighbors::rbc_index index = neighbors::built_rbc(
+      h, {x.data(), n, 2}, CUML_NEIGHBORS_METRIC_EUCLIDEAN);
   for (const bool self : {false, true}) {
     expect_batches_agree(h, index.get(), x, n, self);
     expect_wide_batches(h, index.get(), x, n, self);
@@ -273,8 +270,8 @@ TEST(Radius, RowsAscending) {
   const raft::handle_t& h = handle_of(res);
   constexpr int64_t n = 400;
   auto x = on_device(lcg_rows(n, 2, order_seed));
-  const neighbors::rbc_index index =
-      neighbors::built_rbc(h, {x.data(), n, 2}, CUML_NEIGHBORS_METRIC_EUCLIDEAN);
+  const neighbors::rbc_index index = neighbors::built_rbc(
+      h, {x.data(), n, 2}, CUML_NEIGHBORS_METRIC_EUCLIDEAN);
   const listed_graph g = graph_at(h, index.get(), x, n, false, narrow_budget);
   for (std::size_t i = 0; i + 1 < g.indptr.size(); ++i) {
     for (int32_t e = g.indptr[i] + 1; e < g.indptr[i + 1]; ++e) {
@@ -296,10 +293,9 @@ TEST(Radius, RefusalsBeforeTheSearch) {
   const filled<float> x(res, {0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 1.0F}, {3, 2});
   record out(res);
   const auto refused = [&](int32_t metric, double radius, int32_t layout) {
-    const int status =
-        cuml_neighbors_radius_graph(res.handle, x.view(), nullptr, nullptr,
-                                    &out.r, metric, radius, layout,
-                                    CUML_NEIGHBORS_ALGORITHM_BRUTE);
+    const int status = cuml_neighbors_radius_graph(
+        res.handle, x.view(), nullptr, nullptr, &out.r, metric, radius, layout,
+        CUML_NEIGHBORS_ALGORITHM_BRUTE);
     return status == 0 ? std::string("accepted")
                        : std::string(cuml_neighbors_last_error());
   };
@@ -315,10 +311,11 @@ TEST(Radius, RefusalsBeforeTheSearch) {
               0U)
         << r;
   }
-  EXPECT_EQ(refused(1, 3.1e9, 1).rfind(
-                "radius: 3.1e+09 plus the ball cover's rounding allowance ",
-                0),
-            0U);
+  EXPECT_EQ(
+      refused(1, 3.1e9, 1)
+          .rfind("radius: 3.1e+09 plus the ball cover's rounding allowance ",
+                 0),
+      0U);
   expect_untouched(out);
 }
 

@@ -5,7 +5,11 @@
          (only-in cuml/core/private/hyperparameters bound-params define-codes define-hyperparameters)
          (only-in cuml/core/private/logic-error logic-error)
          (only-in cuml/core/private/model deposit->native-model/who live-anchor/who)
-         (only-in cuml/core/private/scalars bounded-count/who flonum-of narrowed/who positive-value/who)
+         (only-in cuml/core/private/scalars
+                  bounded-count/who
+                  flonum-of
+                  narrowed/who
+                  positive-value/who)
          (only-in racket/function curry)
          (only-in racket/match match match* match-define struct*)
          (only-in racket/string string-join)
@@ -59,7 +63,14 @@
 (define-codes graph-layout [matrices 0] [connectivity 1] [distance 2])
 
 (struct nearest-neighbors-result
-        (X n-samples-fit n-features-in n-neighbors radius effective-metric effective-p fit-method index))
+        (X n-samples-fit
+           n-features-in
+           n-neighbors
+           radius
+           effective-metric
+           effective-p
+           fit-method
+           index))
 
 (define aliases
   '((l2 . euclidean) (l1 . manhattan)
@@ -398,13 +409,13 @@
 
 (define most-radius-columns 3)
 
-(define/who (nearest-neighbors-radius-neighbors-graph
-             who
-             result
-             [X #f]
-             #:radius [radius #f]
-             #:mode [mode 'connectivity]
-             #:resources [resources (current-device-resources)])
+(define/who (nearest-neighbors-radius-neighbors-graph who
+                                                      result
+                                                      [X #f]
+                                                      #:radius [radius #f]
+                                                      #:mode [mode 'connectivity]
+                                                      #:resources
+                                                      [resources (current-device-resources)])
   (search-arguments who result X)
   (check-mode who mode)
   (match-define (struct* nearest-neighbors-result

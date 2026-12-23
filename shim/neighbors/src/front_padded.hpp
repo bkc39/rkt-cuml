@@ -56,8 +56,8 @@ class front_padded_resource {
 
   void* allocate_sync(std::size_t bytes, std::size_t alignment) {
     const std::size_t pad = pad_for(alignment);
-    auto* base =
-        static_cast<std::byte*>(upstream_.allocate_sync(bytes + pad, alignment));
+    auto* base = static_cast<std::byte*>(
+        upstream_.allocate_sync(bytes + pad, alignment));
     const cudaError_t status = cudaMemset(base, 0, pad);
     if (status != cudaSuccess) {
       upstream_.deallocate_sync(base, bytes + pad, alignment);
@@ -74,8 +74,7 @@ class front_padded_resource {
   }
 
   friend void get_property(const front_padded_resource& /*resource*/,
-                           cuda::mr::device_accessible /*property*/) noexcept {
-  }
+                           cuda::mr::device_accessible /*property*/) noexcept {}
 
  private:
   static constexpr std::size_t pad_for(std::size_t alignment) {

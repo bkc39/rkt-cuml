@@ -7,13 +7,7 @@
          (only-in racket/list last make-list range shuffle split-at take)
          (only-in racket/match match-define)
          (only-in rackunit check-equal? check-not-false check-true test-case)
-         (only-in raft
-                  csr-indices
-                  csr-indptr
-                  device-matrix->list*
-                  dtype
-                  list*->device-matrix
-                  shape)
+         (only-in raft csr-indices csr-indptr device-matrix->list* dtype list*->device-matrix shape)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in threading ~>)
          (only-in "private/common-data.rkt" float32-rows)
@@ -39,13 +33,11 @@
   (define g (γ (+ d 2)))
   (define c (* (inexact->exact (sqrt (* (+ d 1) (exact->inexact η)))) (+ 1 (expt 2 -40))))
   (define vv (inexact->exact v))
-  (and (<= e (expt (/ (+ vv c) (- 1 g)) 2))
-       (or (<= vv c) (>= e (expt (/ (- vv c) (+ 1 g)) 2)))))
+  (and (<= e (expt (/ (+ vv c) (- 1 g)) 2)) (or (<= vv c) (>= e (expt (/ (- vv c) (+ 1 g)) 2)))))
 
 (test-gpu "entries lie inside the radius up to float32 rounding, non-entries outside, distances close"
   (for ([d (in-list '(1 2 3))])
-    (define-values (X Q)
-      (seeded (+ 40 d) (lambda () (split-at (uniform-rows 360 d) 300))))
+    (define-values (X Q) (seeded (+ 40 d) (lambda () (split-at (uniform-rows 360 d) 300))))
     (define radius 0.2)
     (define r² (expt (inexact->exact radius) 2))
     (define slack (* (+ d 2) η))
@@ -72,7 +64,9 @@
       (check-not-false (memv j row) (format "row ~a lacks its twin ~a" i j))))
   (check-equal? (graph-lists (radius-searched '((0.5 0.5)) #f 1.0 'connectivity)) '((0 0) () ()))
   (check-equal? (shape (radius-searched '((0.5 0.5)) #f 1.0 'connectivity)) '(1 1))
-  (define same (for/list ([_ (in-range 50)]) '(0.25 0.75)))
+  (define same
+    (for/list ([_ (in-range 50)])
+      '(0.25 0.75)))
   (check-equal? (~> (radius-searched same #f 1e-3 'distance) graph-lists car last) 2450))
 
 (define (fitted-graph X Q radius algorithm k)
@@ -94,7 +88,8 @@
       (define graphs
         (for/list ([fit (in-list fit-algorithms)])
           (match-define (list algorithm k) fit)
-          (graph-lists (fitted-graph X q 0.1 (if (and (= d 1) (eq? algorithm 'rbc)) 'brute algorithm) k))))
+          (graph-lists
+           (fitted-graph X q 0.1 (if (and (= d 1) (eq? algorithm 'rbc)) 'brute algorithm) k))))
       (for ([g (in-list (cdr graphs))]
             [fit (in-list (cdr fit-algorithms))])
         (check-equal? g (car graphs) (format "d ~a ~a ~a" d fit (if q "query" "self")))))))
@@ -168,22 +163,20 @@
   (define Qd (list*->device-matrix Q #:dtype 'float32))
   (define-values (D I) (nearest-neighbors-kneighbors r Qd #:n-neighbors k))
   (define terms (exact-terms 'euclidean X Q))
-  (define rows
-    (radius-rows (nearest-neighbors-radius-neighbors-graph r Qd #:radius radius)))
+  (define rows (radius-rows (nearest-neighbors-radius-neighbors-graph r Qd #:radius radius)))
   (define limit (- (* (expt (inexact->exact radius) 2) (- 1 (γ 6))) (* 4 η)))
   (define crossing
-    (for/sum ([Ds (in-list (device-matrix->list* D))]
-              [Is (in-list (device-matrix->list* I))]
-              [row (in-list rows)]
-              [i (in-naturals)])
-      (define sure
-        (for/list ([dist (in-list Ds)]
-                   [j (in-list Is)]
-                   #:when (let* ([t (vector-ref (vector-ref terms i) j)]
-                                 [D² (expt (inexact->exact dist) 2)]
-                                 [ε (+ (cdr t) (* 4 u (+ (car t) (cdr t))))])
-                            (< (+ D² ε) limit)))
-          j))
-      (check-true (subset? sure row))
-      (if (< 0 (length sure) k) 1 0)))
+    (for/sum ([Ds (in-list (device-matrix->list* D))] [Is (in-list (device-matrix->list* I))]
+                                                      [row (in-list rows)]
+                                                      [i (in-naturals)])
+             (define sure
+               (for/list ([dist (in-list Ds)]
+                          [j (in-list Is)]
+                          #:when (let* ([t (vector-ref (vector-ref terms i) j)]
+                                        [D² (expt (inexact->exact dist) 2)]
+                                        [ε (+ (cdr t) (* 4 u (+ (car t) (cdr t))))])
+                                   (< (+ D² ε) limit)))
+                 j))
+             (check-true (subset? sure row))
+             (if (< 0 (length sure) k) 1 0)))
   (check-true (positive? crossing) "the k-th distance crosses the radius in some rows"))

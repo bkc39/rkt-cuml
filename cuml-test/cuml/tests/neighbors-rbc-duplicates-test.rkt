@@ -10,7 +10,10 @@
 (define self-k (sub1 (integer-sqrt n)))
 
 (define (searched X Q k)
-  (fit-search X Q `((#:algorithm . rbc) (#:metric . euclidean) (#:n-neighbors . ,k)) #:dtype 'float32))
+  (fit-search X
+              Q
+              `((#:algorithm . rbc) (#:metric . euclidean) (#:n-neighbors . ,k))
+              #:dtype 'float32))
 
 (test-gpu "rbc fits on rows with more landmarks than distinct values satisfy the set law"
   (for* ([d (in-list '(1 2 3))]
