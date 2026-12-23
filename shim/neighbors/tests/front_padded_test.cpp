@@ -49,7 +49,7 @@ constexpr auto build_deadline = std::chrono::seconds(120);
 
 class dirty_resource {
  public:
-  explicit dirty_resource(rmm::device_async_resource_ref upstream)
+  explicit dirty_resource(const rmm::device_async_resource_ref& upstream)
       : upstream_(upstream) {}
 
   bool operator==(const dirty_resource& other) const noexcept {
@@ -254,31 +254,35 @@ TEST(FrontPadded, SyncPadIsZeroedBeforeReturn) {
   EXPECT_EQ(meter.current(), 0);
 }
 
-TEST(FrontPadded, ThrowingBuildRestoresTheResource) {
-  CUMLRKT_REQUIRE_GPU();
+void throws_under_cap(const std::vector<float>& host) {
   const resources res;
   const raft::handle_t& h = handle_of(res);
-  auto x = on_device(lcg_rows(capped_n, capped_d, grid_seed));
-  {
-    const allocation_cap cap{build_cap_bytes};
-    EXPECT_ANY_THROW(neighbors::built_rbc(h, {x.data(), capped_n, capped_d},
-                                          CUML_NEIGHBORS_METRIC_EUCLIDEAN));
-    EXPECT_EQ(cap.allocated(), 0U);
-    rmm::device_async_resource_ref current =
-        rmm::mr::get_current_device_resource_ref();
-    void* probe =
-        current.allocate_sync(probe_bytes, rmm::CUDA_ALLOCATION_ALIGNMENT);
-    EXPECT_EQ(cap.allocated(), probe_bytes);
-    current.deallocate_sync(probe, probe_bytes, rmm::CUDA_ALLOCATION_ALIGNMENT);
-  }
-  std::packaged_task<void()> second{
-      [rows = lcg_rows(capped_n, capped_d, grid_seed)] {
-        built_over(rows, capped_d);
-      }};
-  std::future<void> done = second.get_future();
-  std::thread(std::move(second)).detach();
+  auto x = on_device(host);
+  const allocation_cap cap{build_cap_bytes};
+  EXPECT_ANY_THROW(neighbors::built_rbc(h, {x.data(), capped_n, capped_d},
+                                        CUML_NEIGHBORS_METRIC_EUCLIDEAN));
+  EXPECT_EQ(cap.allocated(), 0U);
+  rmm::device_async_resource_ref current =
+      rmm::mr::get_current_device_resource_ref();
+  void* probe =
+      current.allocate_sync(probe_bytes, rmm::CUDA_ALLOCATION_ALIGNMENT);
+  EXPECT_EQ(cap.allocated(), probe_bytes);
+  current.deallocate_sync(probe, probe_bytes, rmm::CUDA_ALLOCATION_ALIGNMENT);
+}
+
+void builds_in_time(const std::vector<float>& host) {
+  std::packaged_task<void()> build{[host] { built_over(host, capped_d); }};
+  std::future<void> done = build.get_future();
+  std::thread(std::move(build)).detach();
   ASSERT_EQ(done.wait_for(build_deadline), std::future_status::ready);
   done.get();
+}
+
+TEST(FrontPadded, ThrowingBuildRestoresTheResource) {
+  CUMLRKT_REQUIRE_GPU();
+  const std::vector<float> rows = lcg_rows(capped_n, capped_d, grid_seed);
+  throws_under_cap(rows);
+  builds_in_time(rows);
 }
 
 TEST(FrontPadded, GridLandmarks) {
