@@ -4,15 +4,20 @@
          (only-in cuml/neighbors
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
+                  nearest-neighbors-kneighbors-graph
                   nearest-neighbors-result)
+         (only-in racket/dict in-dict)
+         (only-in racket/function negate)
+         (only-in racket/list append* splitf-at take)
          (only-in racket/match match match-define)
-         (only-in rackunit check-equal? check-pred check-regexp-match test-case)
-         (only-in raft device-matrix list*->device-matrix)
+         (only-in rackunit check-equal? check-pred test-case)
+         (only-in raft device-matrix device-matrix->list* list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" scaled-rows)
-         (only-in "private/cuml-error.rkt" check-cuml-error prefixed)
+         (only-in "private/cuml-error.rkt" check-cuml-error check-message prefixed)
          (only-in "private/linear-data.rkt" dtypes)
-         (only-in "private/neighbors-data.rkt" listed))
+         (only-in "private/neighbors-data.rkt" listed)
+         (only-in "private/neighbors-graph-data.rkt" graph-parts))
 
 (define rows
   (for/list ([i (in-range 12)])
@@ -37,6 +42,11 @@
 
 (define (refused message thunk)
   (check-cuml-error 'logic message thunk))
+
+(define searches (list nearest-neighbors-kneighbors nearest-neighbors-kneighbors-graph))
+
+(define (search-prefix search-with)
+  (string-append (symbol->string (object-name search-with)) ": "))
 
 (define metric-list
   "'euclidean, 'sqeuclidean, 'manhattan, 'chebyshev, 'minkowski, 'canberra, 'cosine, 'correlation, 'inner-product, 'haversine or 'jensenshannon")
@@ -72,10 +82,16 @@
     ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" (#:n-neighbors . 0)
                                                                           (#:metric . l2))))
 
-(define (fit-with dt kws [X-rows rows])
+(define (keyword-call proc kws . args)
   (define sorted (sort kws keyword<? #:key car))
-  (lambda ()
-    (keyword-apply nearest-neighbors-fit (map car sorted) (map cdr sorted) (list (on X-rows dt)))))
+  (keyword-apply proc (map car sorted) (map cdr sorted) args))
+
+(define (fit-with dt kws [X-rows rows])
+  (lambda () (keyword-call nearest-neighbors-fit kws (on X-rows dt))))
+
+(define (call-search search-with fitted . more)
+  (define-values (args kws) (splitf-at more (negate pair?)))
+  (apply keyword-call search-with (append* kws) fitted args))
 
 (test-gpu "the hyperparameters are refused in table order, in both dtypes"
   (for* ([dt (in-list dtypes)]
@@ -137,8 +153,9 @@
     (test-case (format "~a ~a" dt pattern)
       (refused (prefixed "nearest-neighbors-fit: " pattern) (fit-with dt kws bad))
       (define good ((fit-with dt kws)))
-      (refused (prefixed "nearest-neighbors-kneighbors: " pattern)
-               (lambda () (nearest-neighbors-kneighbors good (on bad dt)))))))
+      (for ([search-with (in-list searches)])
+        (refused (prefixed (search-prefix search-with) pattern)
+                 (lambda () (search-with good (on bad dt))))))))
 
 (test-gpu "minkowski at p 60 on X·10, the pinned upstream row, is refused at fit"
   (for ([dt (in-list dtypes)])
@@ -146,77 +163,113 @@
                        #rx"^X: the sum of \\|x − y\\|\\^p can overflow float32 \\(bound ")
              (fit-with dt '((#:metric . minkowski) (#:p . 60)) (scaled-rows rows 10)))))
 
-(test-gpu "kneighbors refuses its result, X and k in order"
-  (for ([dt (in-list dtypes)])
-    (define r (nearest-neighbors-fit (on rows dt)))
-    (refused "nearest-neighbors-kneighbors: result: expected a nearest-neighbors-result, got 'r"
-             (lambda () (nearest-neighbors-kneighbors 'r)))
-    (refused
-     "nearest-neighbors-kneighbors: X: expected #f or a device-matrix of float32 or float64, got 'X"
-     (lambda () (nearest-neighbors-kneighbors r 'X)))
-    (refused "nearest-neighbors-kneighbors: X: expected 3 columns, got 2"
-             (lambda () (nearest-neighbors-kneighbors r (on '((1.0 2.0)) dt))))
-    (refused "nearest-neighbors-kneighbors: X: expected 3 columns, got 2"
-             (lambda () (nearest-neighbors-kneighbors r (device-matrix 0 2 #:dtype dt))))
-    (refused "nearest-neighbors-kneighbors: X: expected at least 1 row, got 0"
-             (lambda () (nearest-neighbors-kneighbors r (device-matrix 0 3 #:dtype dt))))
-    (refused
-     "nearest-neighbors-kneighbors: n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
-     (lambda () (nearest-neighbors-kneighbors r (on rows dt) #:n-neighbors 0)))
-    (refused
-     "nearest-neighbors-kneighbors: n-neighbors: expected an exact integer from 1 to 2147483647, got 0"
-     (lambda () (nearest-neighbors-kneighbors r #:n-neighbors 0)))
-    (refused
-     "nearest-neighbors-kneighbors: n-neighbors: expected at most 12 (the fitted rows), got 13"
-     (lambda () (nearest-neighbors-kneighbors r (on rows dt) #:n-neighbors 13)))
-    (refused (string-append "nearest-neighbors-kneighbors: n-neighbors: expected at most 11 (the "
-                            "fitted rows less one, without X), got 12")
-             (lambda () (nearest-neighbors-kneighbors r #:n-neighbors 12)))
-    (refused (string-append "nearest-neighbors-kneighbors: n-neighbors: expected at most 11 (the "
-                            "fitted rows less one, without X), got 12")
-             (lambda ()
-               (nearest-neighbors-kneighbors (nearest-neighbors-fit (on rows dt)
-                                                                    #:n-neighbors 12))))))
+(define (search-rows dt)
+  (define r (nearest-neighbors-fit (on rows dt)))
+  (define r12 (nearest-neighbors-fit (on rows dt) #:n-neighbors 12))
+  (define one-row (nearest-neighbors-fit (on '((1.0 2.0 3.0)) dt)))
+  (define X (on rows dt))
+  `(("result: expected a nearest-neighbors-result, got 'r" r)
+    ("X: expected #f or a device-matrix of float32 or float64, got 'X" ,r X)
+    ("X: expected 3 columns, got 2" ,r ,(on '((1.0 2.0)) dt))
+    ("X: expected 3 columns, got 2" ,r ,(device-matrix 0 2 #:dtype dt))
+    ("X: expected at least 1 row, got 0" ,r ,(device-matrix 0 3 #:dtype dt))
+    ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" ,r ,X ((#:n-neighbors . 0)))
+    ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" ,r ((#:n-neighbors . 0)))
+    ("n-neighbors: expected at most 12 (the fitted rows), got 13" ,r ,X ((#:n-neighbors . 13)))
+    ("n-neighbors: expected at most 11 (the fitted rows less one, without X), got 12"
+     ,r
+     ((#:n-neighbors . 12)))
+    ("n-neighbors: expected at most 11 (the fitted rows less one, without X), got 12" ,r12)
+    ("n-neighbors: expected at most 0 (the fitted rows less one, without X), got 5" ,one-row)))
 
-(test-gpu "a one-row fit has no self-mode neighbours"
-  (define r (nearest-neighbors-fit (on '((1.0 2.0 3.0)) 'float32)))
-  (refused (string-append "nearest-neighbors-kneighbors: n-neighbors: expected at most 0 (the "
-                          "fitted rows less one, without X), got 5")
-           (lambda () (nearest-neighbors-kneighbors r))))
+(test-gpu "kneighbors and the graph refuse their result, X and k in order"
+  (for* ([dt (in-list dtypes)]
+         [row (in-list (search-rows dt))]
+         [search-with (in-list searches)])
+    (match-define (cons message call) row)
+    (test-case (format "~a ~a~a" dt (search-prefix search-with) message)
+      (refused (string-append (search-prefix search-with) message)
+               (lambda () (apply call-search search-with call))))))
+
+(define (mode-rows r dt)
+  (define narrow (on '((1.0 2.0)) dt))
+  `(("X: expected #f or a device-matrix of float32 or float64, got 'X" ,r X ((#:mode . weights)))
+    ("mode: expected 'connectivity or 'distance, got 'weights" ,r ((#:mode . weights)))
+    ("mode: expected 'connectivity or 'distance, got 'weights" ,r ,narrow ((#:mode . weights)))
+    ("mode: expected 'connectivity or 'distance, got \"distance\"" ,r ((#:mode . "distance")))))
+
+(test-gpu "the graph refuses its mode after X's type"
+  (define r (nearest-neighbors-fit (on rows 'float32)))
+  (for ([row (in-list (mode-rows r 'float32))])
+    (match-define (cons message call) row)
+    (refused (string-append "nearest-neighbors-kneighbors-graph: " message)
+             (lambda () (apply call-search nearest-neighbors-kneighbors-graph call)))))
+
+(define (queries query)
+  `((query ,(on query 'float32)) (self)))
+
+(define (searching search-with forged query)
+  (lambda () (apply search-with forged query)))
+
+(define (shape-forgeries r)
+  (define X20 (on (append rows (take rows 8)) 'float32))
+  (define X64 (on rows 'float64))
+  (define X-int32 (device-matrix 12 3 #:dtype 'int32))
+  `(("result: X: expected shape (11 3) (n-samples-fit by n-features-in), got (12 3)"
+     ,(struct-copy nearest-neighbors-result r [n-samples-fit 11]))
+    ("result: X: expected shape (40 3) (n-samples-fit by n-features-in), got (12 3)"
+     ,(struct-copy nearest-neighbors-result r [n-samples-fit 40]))
+    ("result: X: expected shape (12 2) (n-samples-fit by n-features-in), got (12 3)"
+     ,(struct-copy nearest-neighbors-result r [n-features-in 2]))
+    ("result: X: expected shape (12 3) (n-samples-fit by n-features-in), got (20 3)"
+     ,(struct-copy nearest-neighbors-result r [X X20]))
+    ("result: X: expected a float32 device-matrix, got 'X"
+     ,(struct-copy nearest-neighbors-result r [X 'X]))
+    (,(format "result: X: expected a float32 device-matrix, got ~e" X64)
+     ,(struct-copy nearest-neighbors-result r [X X64]))
+    (,(format "result: X: expected a float32 device-matrix, got ~e" X-int32)
+     ,(struct-copy nearest-neighbors-result r [X X-int32]))))
+
+(test-gpu "a forged result whose X disagrees with its shape is refused before the search"
+  (define r (nearest-neighbors-fit (on rows 'float32)))
+  (for* ([row (in-list (shape-forgeries r))]
+         [(label query) (in-dict (queries rows))]
+         [search-with (in-list searches)])
+    (match-define (list message forged) row)
+    (test-case (format "~a~a (~a)" (search-prefix search-with) message label)
+      (refused (string-append (search-prefix search-with) message)
+               (searching search-with forged query)))))
 
 (test-gpu "a forged result whose metric code is unknown is refused by the shim"
   (define r (nearest-neighbors-fit (on rows 'float32)))
   (define forged (struct-copy nearest-neighbors-result r [effective-metric 'braycurtis]))
-  (refused (prefixed "nearest-neighbors-kneighbors: " #rx"metric")
-           (lambda () (nearest-neighbors-kneighbors forged (on rows 'float32)))))
-
-(define (queries query)
-  (list (list (on query 'float32)) '()))
-
-(define (searching forged query)
-  (lambda () (apply nearest-neighbors-kneighbors forged query)))
+  (for ([search-with (in-list searches)])
+    (refused (prefixed (search-prefix search-with) #rx"metric")
+             (lambda () (search-with forged (on rows 'float32))))))
 
 (test-gpu "a forged result is re-validated before the search"
   (define r (nearest-neighbors-fit (on rows 'float32)))
   (for* ([p (in-list '(0.0 +nan.0 3.4028235e38))]
-         [query (in-list (queries rows))])
-    (refused (string-append "nearest-neighbors-kneighbors: " (p-refused p))
+         [(_label query) (in-dict (queries rows))]
+         [search-with (in-list searches)])
+    (refused (string-append (search-prefix search-with) (p-refused p))
              (searching
+              search-with
               (struct-copy nearest-neighbors-result r [effective-metric 'minkowski] [effective-p p])
               query)))
-  (refused (string-append "nearest-neighbors-kneighbors: metric 'haversine: result: expected 2 "
-                          "columns (latitude and longitude in radians), got 3")
-           (lambda ()
-             (nearest-neighbors-kneighbors
-              (struct-copy nearest-neighbors-result r [effective-metric 'haversine])
-              (on rows 'float32))))
   (define zero-row (nearest-neighbors-fit (on (with-row 3 '(0.0 0.0 0.0)) 'float32)))
-  (refused
-   (prefixed "nearest-neighbors-kneighbors: "
-             #rx"^result: row 3: expected a squared norm of at least [^ ]+ under cosine, got 0$")
-   (lambda ()
-     (nearest-neighbors-kneighbors
-      (struct-copy nearest-neighbors-result zero-row [effective-metric 'cosine])))))
+  (for ([search-with (in-list searches)])
+    (refused (string-append (search-prefix search-with)
+                            "metric 'haversine: result: expected 2 columns (latitude and longitude "
+                            "in radians), got 3")
+             (lambda ()
+               (search-with (struct-copy nearest-neighbors-result r [effective-metric 'haversine])
+                            (on rows 'float32))))
+    (refused
+     (prefixed (search-prefix search-with)
+               #rx"^result: row 3: expected a squared norm of at least [^ ]+ under cosine, got 0$")
+     (lambda ()
+       (search-with (struct-copy nearest-neighbors-result zero-row [effective-metric 'cosine]))))))
 
 (define non-finite #rx"^result: row 0, column 0: expected a finite value, got nan$")
 
@@ -230,21 +283,24 @@
 (test-gpu "a forged result's rows are scanned as fit scans X, before the query"
   (define r (nearest-neighbors-fit (on rows 'float32)))
   (for* ([row (in-list forged-rows)]
-         [query (in-list (queries (with-cell -inf.0)))])
+         [(_label query) (in-dict (queries (with-cell -inf.0)))]
+         [search-with (in-list searches)])
     (match-define (list pattern metric bad) row)
-    (refused (prefixed "nearest-neighbors-kneighbors: " pattern)
+    (refused (prefixed (search-prefix search-with) pattern)
              (searching
+              search-with
               (struct-copy nearest-neighbors-result r [X (on bad 'float32)] [effective-metric metric])
               query))))
 
 (test-gpu "a forged exact p is searched as its flonum twin"
   (define r (nearest-neighbors-fit (on rows 'float32)))
   (for* ([twins (in-list '((minkowski 3 3.0) (euclidean 2 #f)))]
-         [query (in-list (queries rows))])
+         [(_label query) (in-dict (queries rows))])
     (match-define (list metric exact twin) twins)
     (define (searched p)
       (call-with-values
-       (searching (struct-copy nearest-neighbors-result r [effective-metric metric] [effective-p p])
+       (searching nearest-neighbors-kneighbors
+                  (struct-copy nearest-neighbors-result r [effective-metric metric] [effective-p p])
                   query)
        listed))
     (check-equal? (searched exact) (searched twin))))
@@ -280,8 +336,18 @@
   (with-handlers ([exn:fail:cuml? exn-message])
     (thunk)))
 
-(define (searched-or-refused thunk)
-  (or-refused (lambda () (call-with-values thunk listed))))
+(define (kneighbors-distances r Q)
+  (define-values (D _I) (nearest-neighbors-kneighbors r Q))
+  (append* (device-matrix->list* D)))
+
+(define (graph-distances r Q)
+  (define-values (_indptr _indices data)
+    (graph-parts (nearest-neighbors-kneighbors-graph r Q #:mode 'distance)))
+  data)
+
+(define narrowed-searches
+  `((,nearest-neighbors-kneighbors ,kneighbors-distances)
+    (,nearest-neighbors-kneighbors-graph ,graph-distances)))
 
 (test-gpu "a float64 X at a threshold is refused by fit once narrowed"
   (for ([edge (in-list narrowed-edges)])
@@ -295,13 +361,14 @@
                            #:metric 'minkowski
                            #:p 488415936
                            #:n-neighbors 1))
-  (match (searched-or-refused
-          (lambda () (nearest-neighbors-kneighbors r (on '((0.5000000894079671)) 'float64))))
-    [(? string? message)
-     (check-regexp-match
-      #rx"^nearest-neighbors-kneighbors: X: the sum of \\|x − y\\|\\^p can overflow"
-      message)]
-    [(list D _)
-     (for* ([row (in-list D)]
-            [d (in-list row)])
-       (check-pred rational? d (format "~a" D)))]))
+  (define Q (on '((0.5000000894079671)) 'float64))
+  (for ([row (in-list narrowed-searches)])
+    (match-define (list search-with distances) row)
+    (match (or-refused (lambda () (distances r Q)))
+      [(? string? message)
+       (check-message (prefixed (search-prefix search-with)
+                                #rx"^X: the sum of \\|x − y\\|\\^p can overflow")
+                      message)]
+      [ds
+       (for ([d (in-list ds)])
+         (check-pred rational? d (format "~a ~a" (search-prefix search-with) ds)))])))

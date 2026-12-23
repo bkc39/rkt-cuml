@@ -30,7 +30,8 @@
          predict-proba
          gen:neighbors
          neighbors?
-         kneighbors)
+         kneighbors
+         kneighbors-graph)
 
 (define-generics estimator
                  (fit estimator X [y] #:sample-weight [sample-weight])
@@ -71,6 +72,7 @@
 
 (define-generics neighbors
                  (kneighbors neighbors [X] #:n-neighbors [n-neighbors])
+                 (kneighbors-graph neighbors [X] #:n-neighbors [n-neighbors] #:mode [mode])
                  #:requires (kneighbors))
 
 (define (keyword->symbol kw)

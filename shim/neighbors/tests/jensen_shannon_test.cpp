@@ -40,10 +40,11 @@ found near_identical_pairs(const resources& res) {
       << cuml_neighbors_last_error();
   const filled<float> fq(res, q, {2, 3});
   record out(res);
-  EXPECT_EQ(cuml_neighbors_kneighbors(res.handle, &fit.r.regions[0], fq.view(),
-                                      &out.r, 2,
-                                      CUML_NEIGHBORS_METRIC_JENSENSHANNON, 2.0),
-            RR_OK)
+  EXPECT_EQ(
+      cuml_neighbors_kneighbors(res.handle, &fit.r.regions[0], fq.view(),
+                                &out.r, 2, CUML_NEIGHBORS_METRIC_JENSENSHANNON,
+                                2.0, CUML_NEIGHBORS_LAYOUT_MATRICES),
+      RR_OK)
       << cuml_neighbors_last_error();
   return {out.read<float>(0), out.read<int64_t>(1)};
 }

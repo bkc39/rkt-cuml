@@ -5,7 +5,7 @@
 (define collection 'multi)
 (define version "0.1")
 (define deps
-  '("base" ("raft" #:version "0.2")
+  '("base" ("raft" #:version "0.3")
            "cuml-core-lib"
            "cuml-cluster-lib"
            "cuml-decomposition-lib"

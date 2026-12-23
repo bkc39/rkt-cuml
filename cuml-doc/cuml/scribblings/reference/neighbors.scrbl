@@ -73,13 +73,32 @@ and an m×k int64 matrix of their row indices. Without X it searches the fitted 
 each row itself (a duplicate of it is still a neighbour), so k is at most n − 1. Rows at equal
 distance come in no fixed order, and which of them take the last places can differ between runs;
 the distances repeat exactly. A distance is never NaN. A result changed after fit is refused as
-fit would refuse it.
+fit would refuse it, and so is one whose @racket[X] is not a float32 matrix of
+@racket[n-samples-fit] by @racket[n-features-in].
 @examples[#:eval ev #:label #f
 (define-values (D I) (nearest-neighbors-kneighbors nn Q))
 (device-matrix->list* I)
 (define-values (D₀ I₀) (nearest-neighbors-kneighbors nn #:n-neighbors 1))
 (device-matrix->list* I₀)
 (eval:error (nearest-neighbors-kneighbors nn #:n-neighbors 6))
+]}
+
+@defproc[(nearest-neighbors-kneighbors-graph
+          [result nearest-neighbors-result?]
+          [X (or/c #f device-matrix?) #f]
+          [#:n-neighbors n-neighbors (or/c #f #,int32-count) #f]
+          [#:mode mode (or/c 'connectivity 'distance) 'connectivity]
+          [#:resources resources device-resources? (current-device-resources)])
+         device-csr-matrix?]{
+The k-nearest-neighbour graph as a @racket[device-csr-matrix], m×n, or n×n without X. Row i holds
+k entries, nearest first (indices unsorted), and self is excluded without X. Under
+@racket['distance] the data are kneighbors' distances, else 1.0; a distance of 0 is stored. Data are
+float32, indices and indptr int32. It refuses what @racket[nearest-neighbors-kneighbors] refuses,
+under its own name.
+@examples[#:eval ev #:label #f
+(device-csr-matrix->list* (nearest-neighbors-kneighbors-graph nn Q))
+(device-csr-matrix->list* (nearest-neighbors-kneighbors-graph nn Q #:mode 'distance))
+(eval:error (nearest-neighbors-kneighbors-graph nn Q #:mode 'weights))
 ]}
 
 @defproc[(nearest-neighbors-params [base (or/c #f hash?) #f]
@@ -102,7 +121,8 @@ The hyperparameters of @racket[nearest-neighbors-fit] and @racket[nearest-neighb
                             [#:p p #,p-range 2]
                             [#:resources resources (or/c #f device-resources?) #f])
          nearest-neighbors?]{
-The estimator: @racket[fit] (y ignored, no sample weight) and @racket[kneighbors].
+The estimator: @racket[fit] (y ignored, no sample weight), @racket[kneighbors] and
+@racket[kneighbors-graph].
 @examples[#:eval ev #:label #f
 (define-values (D* I*) (kneighbors (fit (nearest-neighbors #:n-neighbors 2) X) Q))
 (device-matrix->list* I*)

@@ -7,6 +7,7 @@
 
 (provide (struct-out prefixed)
          check-cuml-error
+         check-message
          raised)
 
 (struct prefixed (prefix pattern))
