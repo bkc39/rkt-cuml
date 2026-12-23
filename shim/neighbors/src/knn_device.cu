@@ -1,6 +1,12 @@
+#include <thrust/count.h>
 #include <thrust/find.h>
 #include <thrust/for_each.h>
+#include <thrust/functional.h>
 #include <thrust/iterator/counting_iterator.h>
+#include <thrust/iterator/zip_iterator.h>
+#include <thrust/sort.h>
+#include <thrust/transform.h>
+#include <thrust/tuple.h>
 
 #include <cstdint>
 #include <format>
@@ -86,6 +92,30 @@ struct outside {
   }
 };
 
+struct non_finite {
+  const float* distances;
+
+  __device__ bool operator()(int64_t e) const {
+    return !isfinite(distances[e]);
+  }
+};
+
+struct finite {
+  const float* distances;
+
+  __device__ bool operator()(int64_t e) const {
+    return isfinite(distances[e]);
+  }
+};
+
+struct row_of {
+  int64_t width;
+
+  __device__ int64_t operator()(int64_t e) const {
+    return e / width;
+  }
+};
+
 struct graph_row_starts {
   int64_t k;
   int32_t* indptr;
@@ -152,6 +182,45 @@ void require_in_range(const int64_t* indices, int64_t count, int64_t n,
         std::format("the search returned index {} outside 0 to {}",
                     read_one(indices, e, stream), n - 1));
   }
+}
+
+padded_row first_padded_row(const float* distances, int64_t m, int64_t width,
+                            rmm::cuda_stream_view stream) {
+  const int64_t count = m * width;
+  const thrust::counting_iterator<int64_t> cells(0);
+  const int64_t e = *thrust::find_if(rmm::exec_policy(stream), cells,
+                                     cells + count, non_finite{distances});
+  if (e == count) {
+    return {-1, 0};
+  }
+  const int64_t row = e / width;
+  const int64_t held =
+      thrust::count_if(rmm::exec_policy(stream), cells + (row * width),
+                       cells + ((row + 1) * width), finite{distances});
+  return {row, held};
+}
+
+void sort_rows(float* distances, int64_t* indices, int64_t m, int64_t width,
+               bool descending, rmm::cuda_stream_view stream) {
+  const int64_t count = m * width;
+  rmm::device_uvector<int64_t> rows(static_cast<std::size_t>(count), stream);
+  const thrust::counting_iterator<int64_t> cells(0);
+  thrust::transform(rmm::exec_policy(stream), cells, cells + count,
+                    rows.begin(), row_of{width});
+  const auto carried =
+      thrust::make_zip_iterator(thrust::make_tuple(indices, rows.begin()));
+  if (descending) {
+    thrust::stable_sort_by_key(rmm::exec_policy(stream), distances,
+                               distances + count, carried,
+                               thrust::greater<float>());
+  } else {
+    thrust::stable_sort_by_key(rmm::exec_policy(stream), distances,
+                               distances + count, carried,
+                               thrust::less<float>());
+  }
+  thrust::stable_sort_by_key(
+      rmm::exec_policy(stream), rows.begin(), rows.end(),
+      thrust::make_zip_iterator(thrust::make_tuple(distances, indices)));
 }
 
 graph_parts graph_of(const float* distances, const int64_t* indices, int64_t m,

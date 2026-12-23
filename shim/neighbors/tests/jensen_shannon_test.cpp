@@ -34,17 +34,16 @@ found near_identical_pairs(const resources& res) {
                                        0x3f3c22d9, 0x3e87ba4d, 0});
   const filled<float> fx(res, x, {2, 3});
   record fit(res);
-  EXPECT_EQ(cuml_neighbors_fit(res.handle, fx.view(), &fit.r,
-                               CUML_NEIGHBORS_METRIC_JENSENSHANNON, 2.0),
+  EXPECT_EQ(brute_fit(res.handle, fx.view(), &fit.r,
+                      CUML_NEIGHBORS_METRIC_JENSENSHANNON, 2.0),
             RR_OK)
       << cuml_neighbors_last_error();
   const filled<float> fq(res, q, {2, 3});
   record out(res);
-  EXPECT_EQ(
-      cuml_neighbors_kneighbors(res.handle, &fit.r.regions[0], fq.view(),
-                                &out.r, 2, CUML_NEIGHBORS_METRIC_JENSENSHANNON,
-                                2.0, CUML_NEIGHBORS_LAYOUT_MATRICES),
-      RR_OK)
+  EXPECT_EQ(brute_kneighbors(res.handle, &fit.r.regions[0], fq.view(), &out.r,
+                             2, CUML_NEIGHBORS_METRIC_JENSENSHANNON, 2.0,
+                             CUML_NEIGHBORS_LAYOUT_MATRICES),
+            RR_OK)
       << cuml_neighbors_last_error();
   return {out.read<float>(0), out.read<int64_t>(1)};
 }

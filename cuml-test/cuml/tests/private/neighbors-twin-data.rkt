@@ -36,12 +36,14 @@
                   twin-results))
 
 (provide (struct-out twin)
+         answers
          check-cuml-graph-twins
          check-cuml-twins
          graph-search
          graph-twins
          check-sklearn-twins
          neighbors-twin-params
+         request
          sklearn-metrics
          twin-configs)
 
@@ -86,9 +88,12 @@
                 #:expected-cuml libcuml-version
                 #:expected-sklearn python-sklearn-version))
 
-(define (fitted t)
+(define (fitted t #:algorithm [algorithm 'brute])
   (match-define (twin _ X Q metric p _ dt) t)
-  (values (nearest-neighbors-fit (list*->device-matrix X #:dtype dt) #:metric metric #:p p)
+  (values (nearest-neighbors-fit (list*->device-matrix X #:dtype dt)
+                                 #:algorithm algorithm
+                                 #:metric metric
+                                 #:p p)
           (and Q (list*->device-matrix Q #:dtype dt))))
 
 (define (searched-lists r Q k)
@@ -114,12 +119,12 @@
           (if (nan? v) 0.0 v)))
       rows))
 
-(define (check-cuml-twins twins)
+(define (check-cuml-twins twins #:op [op "cuml-kneighbors"] #:algorithm [algorithm 'brute])
   (for ([t (in-list twins)]
-        [theirs (in-list (answers (map (curry request "cuml-kneighbors") twins)))])
+        [theirs (in-list (answers (map (curry request op) twins)))])
     (test-case (twin-name t)
       (define k (twin-k t))
-      (define-values (r Q) (fitted t))
+      (define-values (r Q) (fitted t #:algorithm algorithm))
       (define-values (D I) (searched-lists r Q k))
       (define D*
         (clamped (twin-metric t)

@@ -1,8 +1,11 @@
-"""Twin of cuml/tests/neighbors-twin-*.rkt: cuML-Python's brute-force
-NearestNeighbors on the rows as sent, and sklearn's on their float64 copy."""
+"""Twin of cuml/tests/neighbors-twin-*.rkt: cuML-Python's NearestNeighbors on
+the rows as sent, and sklearn's on their float64 copy; ivf-raw records
+upstream IVF behaviour (padding, k > 256, correlation, a failed launch),
+not parity."""
 
 import math
 
+import cupy as cp
 import numpy as np
 from cuml.neighbors import NearestNeighbors as CuNN
 from sklearn.neighbors import NearestNeighbors as SkNN
@@ -21,7 +24,7 @@ def settings(case):
     p = math.inf if case["p"] == "inf" else case["p"]
     return {
         "n_neighbors": case["k"],
-        "algorithm": "brute",
+        "algorithm": case.get("algorithm", "brute"),
         "metric": case["metric"],
         "p": p,
     }
@@ -40,6 +43,37 @@ def cuml_kneighbors(case):
         "indices": np.asarray(host(I), dtype=np.int64).tolist(),
         "effective_metric": m.effective_metric_,
         "effective_p": effective_p(m),
+    }
+    put(out, "distances", np.asarray(host(D), dtype=np.float32))
+    return out
+
+
+def cuml_rbc(case):
+    return cuml_kneighbors(dict(case, algorithm="rbc"))
+
+
+def fit_method(case):
+    m = CuNN(**dict(settings(case), algorithm="auto")).fit(rows(case, "X"))
+    return {"fit_method": m._fit_method}
+
+
+def ivf_raw(case):
+    X = cp.asarray(rows(case, "X"))
+    Q = cp.asarray(rows(case, "Q"))
+    X0, Q0 = X.copy(), Q.copy()
+    try:
+        m = CuNN(
+            **dict(settings(case), algorithm=case["algorithm"]),
+            algo_params=case["params"],
+            output_type="numpy",
+        ).fit(X)
+        D, I = m.kneighbors(Q)
+    except RuntimeError as e:
+        return {"error": str(e)}
+    out = {
+        "indices": np.asarray(host(I), dtype=np.int64).tolist(),
+        "x_changed": int(cp.count_nonzero(X != X0)),
+        "q_changed": int(cp.count_nonzero(Q != Q0)),
     }
     put(out, "distances", np.asarray(host(D), dtype=np.float32))
     return out
@@ -92,5 +126,8 @@ if __name__ == "__main__":
             "cuml-graph": cuml_graph,
             "sklearn-graph": sklearn_graph,
             "params": params_of(CuNN),
+            "cuml-rbc": cuml_rbc,
+            "fit-method": fit_method,
+            "ivf-raw": ivf_raw,
         }
     )

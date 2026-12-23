@@ -1,7 +1,7 @@
 #lang racket/base
 
 (require (only-in cuml/neighbors nearest-neighbors-fit nearest-neighbors-kneighbors)
-         (only-in racket/list take)
+         (only-in racket/list split-at take)
          (only-in racket/match match-define)
          (only-in racket/math exact-floor pi)
          (only-in raft device-matrix->list* list*->device-matrix)
@@ -15,6 +15,8 @@
          grid-rows
          haversine-rows
          integer-rows
+         ivfpq-launch-steps
+         kind-rows
          kinds
          listed
          normal-rows
@@ -29,6 +31,9 @@
          usable)
 
 (struct ncase (name n m d kind seed) #:transparent)
+
+(define ivfpq-launch-steps
+  '((euclidean 1 3 1) (euclidean 2 3 1) (euclidean 2 3 2) (euclidean 3 2 3) (sqeuclidean 1 3 1)))
 
 (define all-metrics
   '(sqeuclidean euclidean
@@ -118,12 +123,20 @@
                       (cons 1.0 (cdr raw))
                       (map (lambda (v) (/ v total)) raw)))))
 
+(define (duplicated-rows n d)
+  (for*/list ([row (in-list (uniform-rows (quotient n 4) d))]
+              [_ (in-range 4)])
+    row))
+
 (define (kind-rows kind n d)
   (case kind
     [(uniform) (uniform-rows n d)]
     [(offset) (offset-rows n d)]
     [(clustered) (clustered-rows n d)]
-    [(grid) (grid-rows n d)]))
+    [(grid) (grid-rows n d)]
+    [(normal) (normal-rows n d)]
+    [(duplicates) (duplicated-rows n d)]
+    [(haversine) (haversine-rows n)]))
 
 (define (case-rows c metric)
   (match-define (ncase _ n m d kind seed) c)
@@ -135,7 +148,7 @@
                 [(jensenshannon) (simplex-rows (+ n m) d)]
                 [(cosine correlation) (take (usable metric (kind-rows kind (* 2 (+ n m)) d)) (+ n m))]
                 [else (kind-rows kind (+ n m) d)]))
-            (values (take all n) (list-tail all n)))))
+            (split-at all n))))
 
 (define (usable metric rows)
   (if (memq metric '(cosine correlation))
@@ -152,7 +165,11 @@
       (and (positive? centred) (>= centred (* 8 (+ (length row) 2) (expt 2 -24) squared)))))
 
 (define (search X metric k #:p [p 2] #:query [Q #f] #:dtype [dt 'float32])
-  (define r (nearest-neighbors-fit (list*->device-matrix X #:dtype dt) #:metric metric #:p p))
+  (define r
+    (nearest-neighbors-fit (list*->device-matrix X #:dtype dt)
+                           #:algorithm 'brute
+                           #:metric metric
+                           #:p p))
   (nearest-neighbors-kneighbors r (and Q (list*->device-matrix Q #:dtype dt)) #:n-neighbors k))
 
 (define (listed D I)

@@ -18,7 +18,10 @@
 (define k 10)
 
 (define (fitted rows metric)
-  (nearest-neighbors-fit (on-matrix rows 'float32) #:metric metric #:p (metric-p metric)))
+  (nearest-neighbors-fit (on-matrix rows 'float32)
+                         #:algorithm 'brute
+                         #:metric metric
+                         #:p (metric-p metric)))
 
 (define (check-graph-law r Q mode exact?)
   (define-values (D I) (nearest-neighbors-kneighbors r Q #:n-neighbors k))

@@ -2,7 +2,7 @@
 
 (require (only-in racket/list append* check-duplicates last)
          (only-in racket/match match match-define)
-         (only-in racket/math pi)
+         (only-in racket/math pi sqr)
          (only-in racket/set list->set set=?)
          (only-in rackunit check-equal?)
          (only-in raft device-matrix->list* dtype shape)
@@ -13,9 +13,13 @@
 (provide check-referee
          check-rows
          descending?
+         distance-violations
+         exact-row
          exact-terms
+         expanded-l2-bound
          metric-p
          ratio-of
+         sorted-columns
          tie-equal?
          u)
 
@@ -278,3 +282,29 @@
            j))
        (and (set=? (list->set (below I D)) (list->set (below I* D*))) (= (length I) (length I*)))]
       [else #f])))
+
+(define (exact-row row)
+  (for/vector ([v (in-list row)])
+    (inexact->exact v)))
+
+(define (expanded-l2-bound q x)
+  (* 4 (γ (+ (vector-length q) 3)) (+ (squared q) (squared x))))
+
+(define distance-forms
+  (hasheq 'direct (lambda (got exact q _x)
+                    (define root (sqrt exact))
+                    (<= (abs (- got root)) (* (γ (+ (vector-length q) 3)) root)))
+          'expanded (lambda (got exact q x) (<= (abs (- (sqr got) exact)) (expanded-l2-bound q x)))))
+
+(define (distance-violations X Q D I #:form form)
+  (define within? (hash-ref distance-forms form))
+  (define rows
+    (for/vector ([row (in-list X)])
+      (exact-row row)))
+  (for*/list ([(D-row I-row q-row) (in-parallel D I Q)]
+              #:do [(define q (exact-row q-row))]
+              [(dist j) (in-parallel D-row I-row)]
+              #:do [(define x (vector-ref rows j))]
+              #:unless
+              (within? (inexact->exact dist) (+ (squared q) (squared x) (* -2 (dot q x))) q x))
+    (list j dist)))

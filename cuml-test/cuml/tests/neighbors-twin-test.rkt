@@ -13,7 +13,10 @@
 
 (test-twin "the hyperparameters are Python cuML's"
   (define theirs (neighbors-twin-params #:unbound '(radius algo-params metric-params n-jobs)))
-  (check-equal? theirs (nearest-neighbors-params)))
+  (check-equal? theirs
+                (for/hasheq ([(key value) (in-hash (nearest-neighbors-params))]
+                             #:unless (memq key '(nlist nprobe M n-bits)))
+                  (values key value))))
 
 (test-twin "query searches are Python cuML's: distances bitwise, indices up to ties"
   (check-cuml-twins (for*/list ([c (in-list (referee-cases))]

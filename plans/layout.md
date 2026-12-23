@@ -3922,3 +3922,84 @@ sync on the Racket thread. raft 0.3 has no unchecked CSR adopter for a trusted n
 - **G5.** A graph call and a refused graph in the memory rounds (`neighbors-memory-test`);
   the graph adopts three buffers (indptr, indices, data), so `buffers-per-round` grows by 3.
 - **G6.** `(kneighbors-graph e X)` equals the procedure (`nearest-neighbors-estimator-test`).
+
+### 4. Decisions (N1b)
+
+N1-a, N1-c..N1-k and N1-o as recommended in the N1 spec; N1-b came out **keep**:
+`struct-out nearest-neighbors-result` stays, and so do N0's rescans of the fitted rows.
+
+- **Index.** `index` is a `native-model` of kind `'ivfflat`, `'ivfpq` or `'rbc` (`#f` under
+  `'brute`). The algorithm codes double as model kinds: brute 0, ivfflat 1, ivfpq 2, rbc 3.
+  The fit job refuses, builds the index on the float32 copy, deposits the copy, then publishes
+  the model; a throw before `publish_model` frees the index (gtest
+  `AThrowBetweenBuildAndPublish`).
+- **Model against result** (an addition to the spec's messages). Before any search,
+  kneighbors and the graph check the result's index:
+  - Racket: `index` is `#f` exactly under `'brute` ("~a: result: index: expected #f under
+    'brute, got ~e"); otherwise `live-anchor/who`.
+  - Native: "model: expected none under brute force, got a model anchor"; the kind
+    ("model: expected a ivfflat model, got a rbc model"); then the model's n, d, metric
+    and p against the result's: "result: expected the index's N rows of D columns, got
+    N' by D'", "result: expected the index's metric code C, got C'", "result: expected the
+    index's p P, got P'". No index metric is minkowski, so no fit reaches the p check
+    today; it guards a future Lp index, and a gtest builds an Lp-shaped model to cover it.
+    Last, the model records the device pointer of the copy it was built on and refuses a
+    result whose X is any other matrix: "result: expected the rows the index was built on,
+    got other rows of N by D" (review round 1, L1). The index keeps that copy alive (its
+    release procedure holds X and drops it once the release job returns), so no later
+    fit's copy can take its address while the index can be searched (review rounds 2 and
+    3, L1).
+- **rbc width.** rbc returns garbage rows past width 1024 (U-N20), so the fallback is at
+  the lesser of ⌊√n⌋ and 1024, natively (`most_rbc_width`). The self-mode boundary at
+  n ≥ 1025² is not tested end to end: a self search there deposits n × 1025 distances and
+  indices, about 13 GB; gtest `RbcWidth` covers the query boundary at n = 1025² and the width rule.
+- **ivfpq codes.** cuVS throws unless M times n-bits is a multiple of 8 (U-N21); Racket and
+  the shim refuse it before the build, reading M #f as cuVS 26.8.1's `calculate_pq_dim`
+  (`cuvs-pq-dim`, `cuvs_pq_dim`).
+- **ivfflat cosine.** cuVS's ivfflat build refuses cosine on 1 column (U-N22); Racket and
+  the shim refuse it first. The other `RAFT_EXPECTS` on the three build paths in cuVS 26.8.1
+  are copied (empty X, nlist ≤ n, pq_bits 4 to 8, whole codes, rbc's metrics) or
+  unreachable (internal invariants, a fresh index, kmeans' trainset ≥ nlist); n·d past
+  2³¹−1 is refused by `require_index`.
+- **ivfpq launch (U-N23).** An ivfpq search can throw `cudaErrorInvalidValue` from cuVS's
+  JIT launcher depending on earlier calls in the process, so no refusal can see it. It
+  reaches Racket as an `exn:fail:cuml` of kind `'cuda` named for the caller, the index
+  stays releasable and the pool returns to its level. `neighbors-ivfpq-launch-test.rkt`
+  and the raw IVF twin pin the five-step reproducer, each in a fresh process.
+- **U-N15.** `rbc_build_index` `new`s its index before `build`, so a throw in `build` loses
+  it. Every input `build` refuses (d > 3, metric, n) is refused first; the integer handle
+  is owned by an `rbc_index` (which calls `rbc_free_index`) the moment the call returns. An allocation failure inside the
+  build still leaks.
+- **Refit.** The estimator's refit leaves the previous fit's index live (hdbscan's rule); the
+  index goes with its result.
+
+### 5. A5 recall bars
+
+Each build's mean recall@10 against exact float64 distances (a hit within 1e-6 relative of
+the k-th), 3 builds per setting; settings flat-default `{nlist 8, nprobe 2}` (ivfflat),
+flat-16-4 `{nlist 16, nprobe 4}` (ivfflat), pq-default `{nlist 8, nprobe 3}` (ivfpq),
+pq-16-8 `{nlist 16, nprobe 8}` (ivfpq).
+Digits fits 1797×64 with every ninth row as a query; synthetic data fits 4000 rows and
+queries 200 from the same draw.
+
+| data | metric | flat-default | flat-16-4 | pq-default | pq-16-8 |
+|---|---|---|---|---|---|
+| digits | euclidean | .95 | .96 | .95 | .96 |
+| digits | cosine | .94 | .96 | .91 | .91 |
+| digits | inner-product | .83 | .90 | .92 | .96 |
+| uniform 16 | euclidean | .68 | .75 | .76 | .89 |
+| clustered 32 | euclidean | .99 | .99 | .88 | .89 |
+| normal 8 | euclidean | .79 | .89 | .88 | .93 |
+
+Re-measured on the Racket fixtures, 20 builds per setting: the minimum recall@10 (bar in
+brackets). Every minimum clears its bar + 0.02 except clustered d and f, which are at
+recall 1.0, the ceiling, against a bar of .99.
+
+| data | metric | flat-default | flat-16-4 | pq-default | pq-16-8 |
+|---|---|---|---|---|---|
+| digits | euclidean | .983 (.95) | .995 (.96) | .988 (.95) | .996 (.96) |
+| digits | cosine | .975 (.94) | .990 (.96) | .964 (.91) | .965 (.91) |
+| digits | inner-product | .869 (.83) | .931 (.90) | .953 (.92) | .991 (.96) |
+| uniform 16 | euclidean | .713 (.68) | .786 (.75) | .815 (.76) | .923 (.89) |
+| clustered 32 | euclidean | 1.000 (.99) | 1.000 (.99) | .950 (.88) | .950 (.89) |
+| normal 8 | euclidean | .830 (.79) | .928 (.89) | .903 (.88) | .959 (.93) |

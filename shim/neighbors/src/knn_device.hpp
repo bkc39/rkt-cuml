@@ -29,6 +29,17 @@ int64_t first_out_of_range(const int64_t* indices, int64_t count, int64_t lo,
 void require_in_range(const int64_t* indices, int64_t count, int64_t n,
                       rmm::cuda_stream_view stream);
 
+struct padded_row {
+  int64_t row;
+  int64_t held;
+};
+
+padded_row first_padded_row(const float* distances, int64_t m, int64_t width,
+                            rmm::cuda_stream_view stream);
+
+void sort_rows(float* distances, int64_t* indices, int64_t m, int64_t width,
+               bool descending, rmm::cuda_stream_view stream);
+
 struct graph_parts {
   rmm::device_uvector<int32_t> indptr;
   rmm::device_uvector<int32_t> indices;

@@ -7,15 +7,21 @@
                   nearest-neighbors-kneighbors-graph
                   nearest-neighbors-result)
          (only-in racket/dict in-dict)
-         (only-in racket/function negate)
-         (only-in racket/list append* splitf-at take)
+         (only-in racket/list append* take)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-pred test-case)
-         (only-in raft device-matrix device-matrix->list* list*->device-matrix)
+         (only-in raft device-matrix device-matrix->list*)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/common-data.rkt" scaled-rows)
-         (only-in "private/cuml-error.rkt" check-cuml-error check-message prefixed)
+         (only-in "private/cuml-error.rkt" check-message prefixed)
          (only-in "private/linear-data.rkt" dtypes)
+         (only-in "private/neighbors-calls.rkt"
+                  call-search
+                  keyword-call
+                  on
+                  refused
+                  search-prefix
+                  searches)
          (only-in "private/neighbors-data.rkt" listed)
          (only-in "private/neighbors-graph-data.rkt" graph-parts))
 
@@ -23,9 +29,6 @@
   (for/list ([i (in-range 12)])
     (for/list ([j (in-range 3)])
       (+ 0.25 (* 0.5 (modulo (+ (* 7 i) (* 3 j)) 11))))))
-
-(define (on xs dt)
-  (list*->device-matrix xs #:dtype dt))
 
 (define (with-row i row)
   (for/list ([r (in-list rows)]
@@ -40,14 +43,6 @@
     (for/list ([j (in-range k)])
       (list-ref row (modulo j 3)))))
 
-(define (refused message thunk)
-  (check-cuml-error 'logic message thunk))
-
-(define searches (list nearest-neighbors-kneighbors nearest-neighbors-kneighbors-graph))
-
-(define (search-prefix search-with)
-  (string-append (symbol->string (object-name search-with)) ": "))
-
 (define metric-list
   "'euclidean, 'sqeuclidean, 'manhattan, 'chebyshev, 'minkowski, 'canberra, 'cosine, 'correlation, 'inner-product, 'haversine or 'jensenshannon")
 
@@ -57,10 +52,8 @@
 (define fit-rows
   `(("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" (#:n-neighbors . 0))
     ("n-neighbors: expected an exact integer from 1 to 2147483647, got 2.0" (#:n-neighbors . 2.0))
-    ("algorithm: 'ivfflat is not supported yet; use 'auto or 'brute" (#:algorithm . ivfflat))
-    ("algorithm: 'ivfpq is not supported yet; use 'auto or 'brute" (#:algorithm . ivfpq))
-    ("algorithm: 'rbc is not supported yet; use 'auto or 'brute" (#:algorithm . rbc))
-    ("algorithm: expected 'auto or 'brute, got 'kd-tree" (#:algorithm . kd-tree))
+    ("algorithm: expected 'auto, 'brute, 'ivfflat, 'ivfpq or 'rbc, got 'kd-tree"
+     (#:algorithm . kd-tree))
     ("metric: 'l2 is spelled 'euclidean here" (#:metric . l2))
     ("metric: 'l1 is spelled 'manhattan here" (#:metric . l1))
     ("metric: 'cityblock is spelled 'manhattan here" (#:metric . cityblock))
@@ -82,16 +75,8 @@
     ("n-neighbors: expected an exact integer from 1 to 2147483647, got 0" (#:n-neighbors . 0)
                                                                           (#:metric . l2))))
 
-(define (keyword-call proc kws . args)
-  (define sorted (sort kws keyword<? #:key car))
-  (keyword-apply proc (map car sorted) (map cdr sorted) args))
-
 (define (fit-with dt kws [X-rows rows])
   (lambda () (keyword-call nearest-neighbors-fit kws (on X-rows dt))))
-
-(define (call-search search-with fitted . more)
-  (define-values (args kws) (splitf-at more (negate pair?)))
-  (apply keyword-call search-with (append* kws) fitted args))
 
 (test-gpu "the hyperparameters are refused in table order, in both dtypes"
   (for* ([dt (in-list dtypes)]

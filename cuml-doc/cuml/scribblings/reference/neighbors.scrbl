@@ -11,6 +11,8 @@
    @racket[(or/c 'euclidean 'sqeuclidean 'manhattan 'chebyshev 'minkowski 'canberra
                  'cosine 'correlation 'inner-product 'haversine 'jensenshannon)])
 @(define p-range @racket[(or/c +inf.0 (and/c rational? (>=/c 1) (<=/c 3.4028234663852886e+38)))])
+@(define algorithms @racket[(or/c 'auto 'brute 'ivfflat 'ivfpq 'rbc)])
+@(define optional-count @racket[(or/c #f (integer-in 1 2147483647))])
 
 @title[#:tag "neighbors"]{Nearest neighbours}
 
@@ -29,17 +31,22 @@
                                       [n-neighbors exact-positive-integer?]
                                       [effective-metric symbol?]
                                       [effective-p (or/c #f flonum?)]
-                                      [fit-method symbol?]
-                                      [index #f])]{
-A fitted exact search: a float32 copy of the rows, the default neighbour count, and the metric it
-searches by. @racket['minkowski] at p 1, 2 or @racket[+inf.0] searches as @racket['manhattan],
+                                      [fit-method (or/c 'brute 'ivfflat 'ivfpq 'rbc)]
+                                      [index (or/c #f native-model?)])]{
+A fitted search: a float32 copy of the rows, the default neighbour count, the metric it searches
+by, the algorithm @racket['auto] resolved to, and that algorithm's index, @racket[#f] under
+@racket['brute]. @racket['minkowski] at p 1, 2 or @racket[+inf.0] searches as @racket['manhattan],
 @racket['euclidean] or @racket['chebyshev], and @racket[effective-p] is then @racket[#f].}
 
 @defproc[(nearest-neighbors-fit [X device-matrix?]
                                 [#:n-neighbors n-neighbors #,int32-count 5]
-                                [#:algorithm algorithm (or/c 'auto 'brute) 'auto]
+                                [#:algorithm algorithm #,algorithms 'auto]
                                 [#:metric metric #,metrics 'euclidean]
                                 [#:p p #,p-range 2]
+                                [#:nlist nlist #,int32-count 8]
+                                [#:nprobe nprobe #,optional-count #f]
+                                [#:M M #,optional-count #f]
+                                [#:n-bits n-bits (integer-in 4 8) 8]
                                 [#:params params (or/c #f hash?) #f]
                                 [#:resources resources device-resources? (current-device-resources)])
          nearest-neighbors-result?]{
@@ -57,8 +64,34 @@ is checked again once rounded to float32, and a float64 query's Minkowski bound 
 values.
 scikit-learn's default metric is @racket['minkowski] (the same distances at p 2), it accepts p
 above 0, and it computes in float64.
+
+@itemlist[
+ @item{@racket['brute] searches every fitted row and takes every metric.}
+ @item{@racket['ivfflat] and @racket['ivfpq] cluster the rows into @racket[nlist] lists (at most n)
+   and search the @racket[nprobe] lists nearest each query (@racket[#f]: 2 under
+   @racket['ivfflat], 3 under @racket['ivfpq]; above @racket[nlist] it probes them all). They take
+   @racket['euclidean], @racket['sqeuclidean], @racket['cosine] (on at least 2 columns under
+   @racket['ivfflat]) and @racket['inner-product], are approximate, and no fit is reproducible:
+   there is no seed. @racket['ivfflat] with @racket[nprobe] at least @racket[nlist] returns exact
+   distances. A search row the probed lists cannot fill is refused.}
+ @item{@racket['ivfpq] also compresses each row to @racket[M] codes of @racket[n-bits] bits:
+   @racket[M] is at most d, @racket[#f] lets cuVS choose, and @racket[M], or cuVS's choice when
+   @racket[#f], times @racket[n-bits] must be a multiple of 8. Its distances are approximate.}
+ @item{@racket['rbc] (random ball cover) takes @racket['euclidean] or @racket['haversine] on at
+   most 3 columns, exact to the rounding of the expanded form above; when k (k + 1 without X)
+   exceeds the lesser of ⌊√n⌋ and 1024 it searches brute force.}
+ @item{@racket['auto] is @racket['rbc] when X has 2 or 3 columns, the metric is
+   @racket['euclidean] or @racket['haversine] and n-neighbors² ≤ n, else @racket['brute].}]
+The four index keys are checked whenever given and used only by the algorithms that take them.
+The index is a native model: @racket[native-model-release!] or @racket[with-native-models] frees
+it, else the collector does.
 @examples[#:eval ev #:label #f
 (define nn (nearest-neighbors-fit X #:n-neighbors 2))
+(nearest-neighbors-result-fit-method nn)
+(define ivf (nearest-neighbors-fit X #:algorithm 'ivfflat #:nlist 2 #:nprobe 2 #:n-neighbors 2))
+(with-native-models ([index (nearest-neighbors-result-index ivf)])
+  (define-values (D I) (nearest-neighbors-kneighbors ivf Q))
+  (device-matrix->list* I))
 (nearest-neighbors-result-effective-metric (nearest-neighbors-fit X #:metric 'minkowski #:p 1))
 (eval:error (nearest-neighbors-fit X #:metric 'l2))
 ]}
@@ -74,7 +107,10 @@ each row itself (a duplicate of it is still a neighbour), so k is at most n − 
 distance come in no fixed order, and which of them take the last places can differ between runs;
 the distances repeat exactly. A distance is never NaN. A result changed after fit is refused as
 fit would refuse it, and so is one whose @racket[X] is not a float32 matrix of
-@racket[n-samples-fit] by @racket[n-features-in].
+@racket[n-samples-fit] by @racket[n-features-in], or whose @racket[index] is not a live index of
+its @racket[fit-method] built on that @racket[X] (the matrix fit returned, not a copy) under
+its metric (@racket[#f] under
+@racket['brute]). Rows come nearest first under every algorithm.
 @examples[#:eval ev #:label #f
 (define-values (D I) (nearest-neighbors-kneighbors nn Q))
 (device-matrix->list* I)
@@ -103,9 +139,13 @@ under its own name.
 
 @defproc[(nearest-neighbors-params [base (or/c #f hash?) #f]
                                    [#:n-neighbors n-neighbors #,int32-count 5]
-                                   [#:algorithm algorithm (or/c 'auto 'brute) 'auto]
+                                   [#:algorithm algorithm #,algorithms 'auto]
                                    [#:metric metric #,metrics 'euclidean]
-                                   [#:p p #,p-range 2])
+                                   [#:p p #,p-range 2]
+                                   [#:nlist nlist #,int32-count 8]
+                                   [#:nprobe nprobe #,optional-count #f]
+                                   [#:M M #,optional-count #f]
+                                   [#:n-bits n-bits (integer-in 4 8) 8])
          (and/c hash? hash-eq? immutable?)]{
 The hyperparameters of @racket[nearest-neighbors-fit] and @racket[nearest-neighbors], as
 @racket[kmeans-params].}
@@ -116,13 +156,17 @@ The hyperparameters of @racket[nearest-neighbors-fit] and @racket[nearest-neighb
 
 @defproc[(nearest-neighbors [params (or/c #f hash?) #f]
                             [#:n-neighbors n-neighbors #,int32-count 5]
-                            [#:algorithm algorithm (or/c 'auto 'brute) 'auto]
+                            [#:algorithm algorithm #,algorithms 'auto]
                             [#:metric metric #,metrics 'euclidean]
                             [#:p p #,p-range 2]
+                            [#:nlist nlist #,int32-count 8]
+                            [#:nprobe nprobe #,optional-count #f]
+                            [#:M M #,optional-count #f]
+                            [#:n-bits n-bits (integer-in 4 8) 8]
                             [#:resources resources (or/c #f device-resources?) #f])
          nearest-neighbors?]{
 The estimator: @racket[fit] (y ignored, no sample weight), @racket[kneighbors] and
-@racket[kneighbors-graph].
+@racket[kneighbors-graph]. A refit leaves the previous fit's index live.
 @examples[#:eval ev #:label #f
 (define-values (D* I*) (kneighbors (fit (nearest-neighbors #:n-neighbors 2) X) Q))
 (device-matrix->list* I*)

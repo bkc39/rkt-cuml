@@ -10,7 +10,9 @@
 #include <utility>
 #include <vector>
 
+#include "approximate.hpp"
 #include "cumlrkt/common.hpp"
+#include "cumlrkt/model.hpp"
 #include "cumlrkt/neighbors.h"
 #include "cumlrkt/support.hpp"
 #include "knn_checks.hpp"
@@ -102,29 +104,32 @@ std::unique_ptr<buffer<float>> narrowed_checked(const matrix<T, int64_t>& x,
   }
 }
 
+struct fit_outputs {
+  rr_deposit* out;
+  rr_deposit* model_out;
+  int64_t* opaque_bytes;
+};
+
 template <typename T>
 void fit_into(const raft::handle_t& handle, const rr_view* view,
-              rr_deposit* out, const measure& m) {
+              const fit_outputs& into, const index_options& o) {
   const rmm::cuda_stream_view stream = stream_of(handle);
   const staged<T> x = staged_rows<T>(view, "X", stream);
-  require_shaped("X", m.metric, x.rows.d);
-  std::unique_ptr<buffer<float>> copy = narrowed_checked(x.rows, m, stream);
-  const rr_view region = raftrkt::region(copy->data(), x.rows.n, x.rows.d,
-                                         raftrkt::layout::row_major);
-  settle(handle);
-  raftrkt::deposit(out, "out", handle, std::move(copy), {region});
+  require_shaped("X", o.metric, x.rows.d);
+  require_index_fits(o, x.rows.n, x.rows.d);
+  std::unique_ptr<buffer<float>> copy =
+      narrowed_checked(x.rows, {o.metric, o.p}, stream);
+  *into.opaque_bytes =
+      publish_fit(handle, std::move(copy), x.rows.n, x.rows.d, o,
+                  {.out = into.out, .model_out = into.model_out});
 }
-
-struct search_parts {
-  buffer<float> distances;
-  buffer<int64_t> indices;
-};
 
 struct search {
   int32_t k;
   int32_t metric;
   double p;
   int32_t layout;
+  neighbors_model* model;
 };
 
 void require_layout(int32_t layout) {
@@ -139,12 +144,10 @@ void require_layout(int32_t layout) {
   }
 }
 
-search_parts searched(const raft::handle_t& handle,
-                      const matrix<float, int64_t>& x, float* query, int64_t m,
-                      const search& s, bool self) {
+search_parts brute_searched(const raft::handle_t& handle,
+                            const matrix<float, int64_t>& x, float* query,
+                            int64_t m, int64_t width, const search& s) {
   const rmm::cuda_stream_view stream = stream_of(handle);
-  const int64_t width = s.k + (self ? 1 : 0);
-  require_index("result", m, width);
   search_parts found{scratch<float>(m * width, stream),
                      scratch<int64_t>(m * width, stream)};
   std::vector<float*> input{x.data};
@@ -160,6 +163,34 @@ search_parts searched(const raft::handle_t& handle,
     zero_nan(found.distances.data(), m * width, stream);
   }
   settle(handle);
+  return found;
+}
+
+search_parts indexed_searched(const raft::handle_t& handle,
+                              const matrix<float, int64_t>& x, float* query,
+                              int64_t m, int64_t width, const search& s,
+                              const char* name) {
+  neighbors_model* const model = s.model;
+  if (model == nullptr) {
+    return brute_searched(handle, x, query, m, width, s);
+  }
+  if (model->shape.algorithm != CUML_NEIGHBORS_ALGORITHM_RBC) {
+    return ivf_searched(handle, *model, query, m, width, name);
+  }
+  if (!rbc_serves(x.n, width)) {
+    return brute_searched(handle, x, query, m, width, s);
+  }
+  return rbc_searched(handle, *model, query, m, width);
+}
+
+search_parts searched(const raft::handle_t& handle,
+                      const matrix<float, int64_t>& x, float* query, int64_t m,
+                      const search& s, bool self) {
+  const rmm::cuda_stream_view stream = stream_of(handle);
+  const int64_t width = s.k + (self ? 1 : 0);
+  require_index("result", m, width);
+  search_parts found =
+      indexed_searched(handle, x, query, m, width, s, self ? "result" : "X");
   if (!self) {
     return found;
   }
@@ -232,6 +263,54 @@ void self_kneighbors_into(const raft::handle_t& handle,
   deposit_found(handle, std::move(found), x.n, x.n, s, out);
 }
 
+void search_rows(const raft::handle_t& h, const matrix<float, int64_t>& x,
+                 const rr_view* query, rr_deposit* into, const search& s) {
+  require_rows("result", x, s.metric, s.p, stream_of(h));
+  if (query == nullptr) {
+    self_kneighbors_into(h, x, into, s);
+    return;
+  }
+  on_floats(query, "X", [&](auto tag) {
+    kneighbors_into<decltype(tag)>(h, x, query, into, s);
+  });
+}
+
+struct indexed_result {
+  const rr_view* fitted;
+  const rr_view* model;
+};
+
+void kneighbors(const raft::handle_t& h, const indexed_result& result,
+                const rr_view* query, rr_deposit* into, search s,
+                int32_t algorithm) {
+  const rr_view* const fitted = result.fitted;
+  const rr_view* const model = result.model;
+  require_layout(s.layout);
+  require_metric(s.metric);
+  require_minkowski_p(s.metric, s.p);
+  require_some("n-neighbors", "neighbour", s.k);
+  require_algorithm_metric(algorithm, s.metric);
+  const matrix<float, int64_t> x = rows_of<float, int64_t>(
+      fitted, "result", raftrkt::any_extent, raftrkt::any_extent);
+  require_index("result", x.n, x.d);
+  require_some("result", "row", x.n);
+  require_some("result", "column", x.d);
+  require_shaped("result", s.metric, x.d);
+  if (algorithm == CUML_NEIGHBORS_ALGORITHM_BRUTE) {
+    if (model != nullptr) {
+      throw logic_error(
+          "model: expected none under brute force, got a model anchor");
+    }
+    search_rows(h, x, query, into, s);
+    return;
+  }
+  const auto use = use_model<neighbors_model>(model, "model",
+                                              kind_of(algorithm), stream_of(h));
+  require_model_matches(*use, x, s.metric, s.p);
+  s.model = &*use;
+  search_rows(h, x, query, into, s);
+}
+
 }  // namespace
 
 }  // namespace cumlrkt::neighbors
@@ -239,13 +318,26 @@ void self_kneighbors_into(const raft::handle_t& handle,
 extern "C" {
 
 int cuml_neighbors_fit(void* handle, const rr_view* x, rr_deposit* out,
-                       int32_t metric, double p) {
+                       rr_deposit* model_out, int32_t metric, double p,
+                       int32_t algorithm, int32_t nlist, int32_t nprobe,
+                       int32_t m, int32_t n_bits, int64_t* opaque_bytes) {
   return cumlrkt::guarded(handle, {{"X", x}}, [&](const raft::handle_t& h) {
-    rr_deposit* const into = raftrkt::require(out, "out");
+    const cumlrkt::neighbors::fit_outputs into{
+        .out = raftrkt::require(out, "out"),
+        .model_out = raftrkt::require(model_out, "model-out"),
+        .opaque_bytes = raftrkt::require(opaque_bytes, "opaque-bytes")};
     cumlrkt::neighbors::require_metric(metric);
     cumlrkt::neighbors::require_minkowski_p(metric, p);
+    const cumlrkt::neighbors::index_options o{.algorithm = algorithm,
+                                              .metric = metric,
+                                              .p = p,
+                                              .nlist = nlist,
+                                              .nprobe = nprobe,
+                                              .pq_dim = m,
+                                              .n_bits = n_bits};
+    cumlrkt::neighbors::require_index_options(o);
     cumlrkt::on_floats(x, "X", [&](auto tag) {
-      cumlrkt::neighbors::fit_into<decltype(tag)>(h, x, into, {metric, p});
+      cumlrkt::neighbors::fit_into<decltype(tag)>(h, x, into, o);
     });
   });
 }
@@ -253,34 +345,17 @@ int cuml_neighbors_fit(void* handle, const rr_view* x, rr_deposit* out,
 CUMLRKT_JOB(cuml_neighbors_fit)
 
 int cuml_neighbors_kneighbors(void* handle, const rr_view* fitted,
-                              const rr_view* query, rr_deposit* out, int32_t k,
-                              int32_t metric, double p, int32_t layout) {
-  return cumlrkt::guarded(
-      handle, {{"result", fitted}, {"X", query}}, [&](const raft::handle_t& h) {
-        rr_deposit* const into = raftrkt::require(out, "out");
-        cumlrkt::neighbors::require_layout(layout);
-        cumlrkt::neighbors::require_metric(metric);
-        cumlrkt::neighbors::require_minkowski_p(metric, p);
-        cumlrkt::require_some("n-neighbors", "neighbour", k);
-        const cumlrkt::matrix<float, int64_t> x =
-            cumlrkt::rows_of<float, int64_t>(
-                fitted, "result", raftrkt::any_extent, raftrkt::any_extent);
-        cumlrkt::require_index("result", x.n, x.d);
-        cumlrkt::require_some("result", "row", x.n);
-        cumlrkt::require_some("result", "column", x.d);
-        cumlrkt::neighbors::require_shaped("result", metric, x.d);
-        cumlrkt::neighbors::require_rows("result", x, metric, p,
-                                         cumlrkt::stream_of(h));
-        const cumlrkt::neighbors::search s{k, metric, p, layout};
-        if (query == nullptr) {
-          cumlrkt::neighbors::self_kneighbors_into(h, x, into, s);
-          return;
-        }
-        cumlrkt::on_floats(query, "X", [&](auto tag) {
-          cumlrkt::neighbors::kneighbors_into<decltype(tag)>(h, x, query, into,
-                                                             s);
-        });
-      });
+                              const rr_view* model, const rr_view* query,
+                              rr_deposit* out, int32_t k, int32_t metric,
+                              double p, int32_t layout, int32_t algorithm) {
+  return cumlrkt::guarded(handle,
+                          {{"result", fitted}, {"model", model}, {"X", query}},
+                          [&](const raft::handle_t& h) {
+                            cumlrkt::neighbors::kneighbors(
+                                h, {.fitted = fitted, .model = model}, query,
+                                raftrkt::require(out, "out"),
+                                {k, metric, p, layout, nullptr}, algorithm);
+                          });
 }
 
 CUMLRKT_JOB(cuml_neighbors_kneighbors)
