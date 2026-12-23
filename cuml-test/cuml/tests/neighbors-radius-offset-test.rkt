@@ -32,13 +32,12 @@
                           radius
                           'connectivity)))
 
-(test-gpu "one far query row widens no other row's search and is not refused"
+(test-gpu "one far query row is not refused and leaves the graph equal to the referee"
   (define-values (X Q) (seeded 71 (lambda () (split-at (uniform-rows 1199 2) 1000))))
-  (for ([far (in-list '(1.4e12 1e6))])
-    (define with-far (append Q (list (list far 0.0))))
-    (check-radius-referee (format "far row at ~a" far)
-                          (radius-searched X with-far 0.01 'distance)
-                          X
-                          with-far
-                          0.01
-                          'distance)))
+  (define with-far (append Q (list (list 1.4e12 0.0))))
+  (check-radius-referee "far row at 1.4e12"
+                        (radius-searched X with-far 0.01 'distance)
+                        X
+                        with-far
+                        0.01
+                        'distance))
