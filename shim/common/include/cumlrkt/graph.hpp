@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/stream>
 #include <string>
 
 #include "raftrkt/array.h"
@@ -27,15 +27,15 @@ struct graph_scan {
   double total;
 };
 
-graph_scan scan_graph(const coo& c, int64_t n, rmm::cuda_stream_view stream);
+graph_scan scan_graph(const coo& c, int64_t n, cuda::stream_ref stream);
 
 coo checked_graph(const graph_views& g);
 
 void require_samples(int64_t n, int64_t nnz, int64_t least);
 
 std::string fault_message(const coo& c, int64_t i, int64_t n,
-                          rmm::cuda_stream_view stream);
+                          cuda::stream_ref stream);
 
-void require_sound_graph(const coo& c, int64_t n, rmm::cuda_stream_view stream);
+void require_sound_graph(const coo& c, int64_t n, cuda::stream_ref stream);
 
 }  // namespace cumlrkt

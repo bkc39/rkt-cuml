@@ -4,8 +4,8 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/exec_policy.hpp>
 #include <string>
 
@@ -58,7 +58,7 @@ void require_entries(const char* name, int64_t got, int64_t nnz) {
 
 }  // namespace
 
-graph_scan scan_graph(const coo& c, int64_t n, rmm::cuda_stream_view stream) {
+graph_scan scan_graph(const coo& c, int64_t n, cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> entries(0);
   const scan found = thrust::transform_reduce(
       rmm::exec_policy(stream), entries, entries + c.nnz,
@@ -90,7 +90,7 @@ void require_samples(int64_t n, int64_t nnz, int64_t least) {
 }
 
 std::string fault_message(const coo& c, int64_t i, int64_t n,
-                          rmm::cuda_stream_view stream) {
+                          cuda::stream_ref stream) {
   const int64_t r = read_one(c.rows, i, stream);
   const int64_t col = read_one(c.cols, i, stream);
   const double w = read_one(c.vals, i, stream);
@@ -113,8 +113,7 @@ std::string fault_message(const coo& c, int64_t i, int64_t n,
       printed(w));
 }
 
-void require_sound_graph(const coo& c, int64_t n,
-                         rmm::cuda_stream_view stream) {
+void require_sound_graph(const coo& c, int64_t n, cuda::stream_ref stream) {
   const graph_scan s = scan_graph(c, n, stream);
   if (s.first_fault >= 0) {
     throw logic_error(fault_message(c, s.first_fault, n, stream));

@@ -1,4 +1,3 @@
-#include <thrust/functional.h>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/iterator/discard_iterator.h>
 #include <thrust/iterator/transform_iterator.h>
@@ -7,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/std/functional>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
 #include <rmm/device_uvector.hpp>
@@ -82,7 +82,7 @@ void make_largest_positive(const raft::handle_t& handle, T* x, int64_t n,
       thrust::make_transform_iterator(entries + (n * k), column_of{n}),
       thrust::make_transform_iterator(entries, column_entry<T>{x, n, k}),
       thrust::make_discard_iterator(), largest.data(),
-      thrust::equal_to<int64_t>{}, first_largest<T>{});
+      cuda::std::equal_to<int64_t>{}, first_largest<T>{});
   each(handle, n * k, sign_ruled<T>{x, largest.data(), k});
 }
 

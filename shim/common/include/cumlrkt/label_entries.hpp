@@ -1,10 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
 #include <memory>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -17,7 +17,7 @@
 namespace cumlrkt {
 
 template <typename L>
-void require_integral(const L* y, int64_t n, rmm::cuda_stream_view stream) {
+void require_integral(const L* y, int64_t n, cuda::stream_ref stream) {
   if constexpr (!std::is_integral_v<L>) {
     const int64_t i = first_non_integral(y, n, stream);
     if (i >= 0) {
@@ -40,7 +40,7 @@ void deposit_vector(const raft::handle_t& handle, rr_deposit* out,
 template <typename L>
 void encode_into(const raft::handle_t& handle, const rr_view* yv,
                  const rr_view* classesv, rr_deposit* out) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const L* y = raftrkt::vector_data<L, int32_t>(yv, "y", raftrkt::any_extent);
   const int64_t n = raftrkt::require(yv, "y")->shape[0];
   const L* classes = raftrkt::vector_data<L, int32_t>(classesv, "classes",
@@ -54,7 +54,7 @@ void encode_into(const raft::handle_t& handle, const rr_view* yv,
 template <typename L>
 void classes_into(const raft::handle_t& handle, const rr_view* yv,
                   rr_deposit* out) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const L* y = raftrkt::vector_data<L, int32_t>(yv, "y", raftrkt::any_extent);
   const int64_t n = raftrkt::require(yv, "y")->shape[0];
   require_integral(y, n, stream);

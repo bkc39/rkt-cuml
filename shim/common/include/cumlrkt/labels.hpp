@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/stream>
 #include <rmm/device_uvector.hpp>
 
 namespace cumlrkt {
@@ -15,14 +15,13 @@ struct dense_labels {
 
 template <typename T>
 dense_labels<T> dense_codes(const T* labels, int64_t n,
-                            rmm::cuda_stream_view stream);
+                            cuda::stream_ref stream);
 
 template <typename T>
 void encode_against(const T* labels, int64_t n, const T* classes, int64_t k,
-                    int32_t* codes, rmm::cuda_stream_view stream);
+                    int32_t* codes, cuda::stream_ref stream);
 
 template <typename T>
-int64_t first_non_integral(const T* labels, int64_t n,
-                           rmm::cuda_stream_view stream);
+int64_t first_non_integral(const T* labels, int64_t n, cuda::stream_ref stream);
 
 }  // namespace cumlrkt

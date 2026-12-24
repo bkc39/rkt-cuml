@@ -7,11 +7,11 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
 #include <initializer_list>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/device_uvector.hpp>
 #include <string>
 #include <string_view>
@@ -148,29 +148,29 @@ inline void require_lanczos_rows(int64_t n, int64_t nev, const char* subject,
   }
 }
 
-inline rmm::cuda_stream_view stream_of(const raft::handle_t& handle) {
+inline cuda::stream_ref stream_of(const raft::handle_t& handle) {
   return raft::resource::get_cuda_stream(handle);
 }
 
 inline void settle(const raft::handle_t& handle) {
-  raftrkt::cuda_check(cudaStreamSynchronize(stream_of(handle).value()),
+  raftrkt::cuda_check(cudaStreamSynchronize(stream_of(handle).get()),
                       "cudaStreamSynchronize");
 }
 
 template <typename T>
-T read_one(const T* data, int64_t i, rmm::cuda_stream_view stream) {
+T read_one(const T* data, int64_t i, cuda::stream_ref stream) {
   T value{};
   raftrkt::cuda_check(cudaMemcpyAsync(&value, data + i, sizeof(T),
-                                      cudaMemcpyDeviceToHost, stream.value()),
+                                      cudaMemcpyDeviceToHost, stream.get()),
                       "cudaMemcpyAsync");
-  raftrkt::cuda_check(cudaStreamSynchronize(stream.value()),
+  raftrkt::cuda_check(cudaStreamSynchronize(stream.get()),
                       "cudaStreamSynchronize");
   return value;
 }
 
 template <typename T>
 void require_bounded_rows(const char* name, const matrix<T, int64_t>& x,
-                          rmm::cuda_stream_view stream) {
+                          cuda::stream_ref stream) {
   const double most = squared_norm_bound<T>;
   const auto [row, squared] = first_large_row(x.data, x.n, x.d, most, stream);
   if (row >= 0) {
@@ -182,7 +182,7 @@ void require_bounded_rows(const char* name, const matrix<T, int64_t>& x,
 
 template <typename T, typename Index>
 void require_finite(const char* name, const matrix<T, Index>& x,
-                    rmm::cuda_stream_view stream) {
+                    cuda::stream_ref stream) {
   const int64_t i =
       first_non_finite(x.data, static_cast<int64_t>(x.n) * x.d, stream);
   if (i >= 0) {
@@ -195,7 +195,7 @@ void require_finite(const char* name, const matrix<T, Index>& x,
 
 template <typename T>
 double require_magnitudes(const char* name, const matrix<T, int64_t>& x,
-                          double most, rmm::cuda_stream_view stream) {
+                          double most, cuda::stream_ref stream) {
   const double largest = largest_magnitude(x.data, x.n * x.d, stream);
   if (!(largest <= most)) {
     const int64_t i = first_large_element(x.data, x.n * x.d, most, stream);
@@ -209,7 +209,7 @@ double require_magnitudes(const char* name, const matrix<T, int64_t>& x,
 
 template <typename T>
 void require_unlike_first(const char* name, const T* x, int64_t n, int64_t d,
-                          const char* why, rmm::cuda_stream_view stream) {
+                          const char* why, cuda::stream_ref stream) {
   if (first_row_unlike_first(x, n, d, stream) < 0) {
     throw logic_error(std::format("{}: every row equals row 0; {}", name, why));
   }
@@ -219,7 +219,7 @@ template <typename T>
 using buffer = rmm::device_uvector<T>;
 
 template <typename T>
-buffer<T> scratch(int64_t count, rmm::cuda_stream_view stream) {
+buffer<T> scratch(int64_t count, cuda::stream_ref stream) {
   return buffer<T>(static_cast<std::size_t>(count), stream);
 }
 
