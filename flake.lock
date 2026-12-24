@@ -170,17 +170,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1795126717,
-        "narHash": "sha256-6lxFQbN2mnnZk+72geij/VUC7AQU5NfGza/iPk9eQNg=",
+        "lastModified": 1798214654,
+        "narHash": "sha256-irkTp/OI1vd92jTnD5MpTbH3z7q3i5mvZNUitJJvHRs=",
         "owner": "bkc39",
         "repo": "rkt-raft",
-        "rev": "c2bc450d2134270b84022c5ec4576af0d953b283",
+        "rev": "d9b2ef1e1792a255a224aaf0b95f3fa55cb7d2a6",
         "type": "github"
       },
       "original": {
         "owner": "bkc39",
         "repo": "rkt-raft",
-        "rev": "c2bc450d2134270b84022c5ec4576af0d953b283",
+        "rev": "d9b2ef1e1792a255a224aaf0b95f3fa55cb7d2a6",
         "type": "github"
       }
     },
