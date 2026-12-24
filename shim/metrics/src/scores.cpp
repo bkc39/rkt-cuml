@@ -1,8 +1,8 @@
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -53,12 +53,11 @@ sample_weights weight_data(const rr_view* view, int64_t n) {
 }
 
 template <typename W>
-int checked_exponent(const W* w, int64_t n, rmm::cuda_stream_view stream) {
+int checked_exponent(const W* w, int64_t n, cuda::stream_ref stream) {
   return std::ilogb(require_sample_weights(w, n, stream));
 }
 
-sample_weights checked(sample_weights w, int64_t n,
-                       rmm::cuda_stream_view stream) {
+sample_weights checked(sample_weights w, int64_t n, cuda::stream_ref stream) {
   if (w.single != nullptr) {
     w.exponent = checked_exponent(w.single, n, stream);
   } else if (w.wide != nullptr) {
@@ -95,7 +94,7 @@ void on_vector_pair(Dispatch dispatch, const score_views& views, Use&& use) {
 }
 
 template <typename Use>
-void on_finite_values(const score_views& views, rmm::cuda_stream_view stream,
+void on_finite_values(const score_views& views, cuda::stream_ref stream,
                       Use&& use) {
   on_vector_pair(floats, views, [&](const auto* y, const auto* p, int64_t n) {
     require_some("y-true", "element", n);
@@ -107,7 +106,7 @@ void on_finite_values(const score_views& views, rmm::cuda_stream_view stream,
 }
 
 template <typename Use>
-void on_finite_rows(const score_views& views, rmm::cuda_stream_view stream,
+void on_finite_rows(const score_views& views, cuda::stream_ref stream,
                     Use&& use) {
   on_floats(views.truth, "y-true", [&](auto t) {
     using T = decltype(t);
@@ -134,7 +133,7 @@ void on_finite_rows(const score_views& views, rmm::cuda_stream_view stream,
 }
 
 double r2(const raft::handle_t& handle, const score_views& views) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   double score = 0;
   on_finite_values(
       views, stream,
@@ -145,7 +144,7 @@ double r2(const raft::handle_t& handle, const score_views& views) {
 }
 
 double squared_error(const raft::handle_t& handle, const score_views& views) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   double error = 0;
   const auto score = [&](const auto* y, const auto* p, int64_t n, int64_t d,
                          sample_weights w) {
@@ -165,7 +164,7 @@ double squared_error(const raft::handle_t& handle, const score_views& views) {
 }
 
 matched accuracy(const raft::handle_t& handle, const score_views& views) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   matched found{0, 0};
   on_vector_pair(labels, views, [&](const auto* a, const auto* b, int64_t n) {
     require_some("y-true", "element", n);

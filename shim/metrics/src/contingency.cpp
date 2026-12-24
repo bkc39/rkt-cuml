@@ -31,7 +31,7 @@ using cumlrkt::metrics::most_distinct_labels;
 
 template <typename T>
 dense_labels<T> distinct(const T* labels, int64_t n, const char* name,
-                         rmm::cuda_stream_view stream) {
+                         cuda::stream_ref stream) {
   dense_labels<T> found = dense_codes(labels, n, stream);
   if (found.k > most_distinct_labels) {
     throw logic_error(
@@ -70,7 +70,7 @@ struct table {
 template <typename T, typename P>
 void tabulate(const raft::handle_t& handle, const T* a, const P* b, int64_t n,
               rr_deposit* out) {
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   dense_labels<T> rows = distinct(a, n, "labels-true", stream);
   dense_labels<P> columns = distinct(b, n, "labels-pred", stream);
   const int64_t k1 = rows.k;
@@ -94,7 +94,7 @@ void tabulate(const raft::handle_t& handle, const T* a, const P* b, int64_t n,
 template <typename T, typename P>
 double rand_index(const raft::handle_t& handle, const T* a, const P* b,
                   int64_t n) {
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   const dense_labels<T> rows = distinct(a, n, "labels-true", stream);
   const dense_labels<P> columns = distinct(b, n, "labels-pred", stream);
   if (n < 2) {

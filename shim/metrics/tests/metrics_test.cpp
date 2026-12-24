@@ -25,7 +25,7 @@ constexpr int64_t held_slack = int64_t{1} << 20;
 constexpr int64_t square_labels = 2048;
 
 TEST(Metrics, Version) {
-  EXPECT_EQ(std::string(cuml_metrics_libcuml_version()), "26.08.00");
+  EXPECT_EQ(std::string(cuml_metrics_libcuml_version()), "26.12.00");
 }
 
 TEST(Metrics, ContingencyCountsSortedLabels) {

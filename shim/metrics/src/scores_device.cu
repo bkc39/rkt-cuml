@@ -1,5 +1,4 @@
 #include <thrust/find.h>
-#include <thrust/functional.h>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/logical.h>
 #include <thrust/transform_reduce.h>
@@ -7,7 +6,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/functional>
+#include <cuda/std/functional>
+#include <cuda/stream>
 #include <rmm/exec_policy.hpp>
 
 #include "scores_device.hpp"
@@ -189,24 +190,24 @@ weight_at weight_of(sample_weights w) {
 }
 
 template <typename F>
-double total(F f, int64_t count, rmm::cuda_stream_view stream) {
+double total(F f, int64_t count, cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> indices(0);
   return thrust::transform_reduce(rmm::exec_policy(stream), indices,
                                   indices + count, f, 0.0,
-                                  thrust::plus<double>{});
+                                  cuda::std::plus<double>{});
 }
 
 template <typename F>
-int largest_exponent(F f, int64_t count, rmm::cuda_stream_view stream) {
+int largest_exponent(F f, int64_t count, cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> indices(0);
-  const double largest = thrust::transform_reduce(
-      rmm::exec_policy(stream), indices, indices + count, f, 0.0,
-      thrust::maximum<double>{});
+  const double largest = thrust::transform_reduce(rmm::exec_policy(stream),
+                                                  indices, indices + count, f,
+                                                  0.0, cuda::maximum<double>{});
   return largest > 0 ? std::ilogb(largest) : 0;
 }
 
 template <typename Predicate>
-int64_t first_where(Predicate p, int64_t n, rmm::cuda_stream_view stream) {
+int64_t first_where(Predicate p, int64_t n, cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> indices(0);
   const int64_t i =
       *thrust::find_if(rmm::exec_policy(stream), indices, indices + n, p);
@@ -223,7 +224,7 @@ double scaled_ratio(double numerator, double denominator, int shift) {
 }
 
 template <typename Predicate>
-bool any_where(Predicate p, int64_t n, rmm::cuda_stream_view stream) {
+bool any_where(Predicate p, int64_t n, cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> indices(0);
   return thrust::any_of(rmm::exec_policy(stream), indices, indices + n, p);
 }
@@ -232,7 +233,7 @@ bool any_where(Predicate p, int64_t n, rmm::cuda_stream_view stream) {
 
 template <typename T, typename P>
 double r2_of(const T* y, const P* p, int64_t n, sample_weights w,
-             rmm::cuda_stream_view stream) {
+             cuda::stream_ref stream) {
   const weight_at weight = weight_of(w);
   const int64_t first = first_where(positive_weight{weight}, n, stream);
   if (!any_where(unlike_first<T>{weight, y, first}, n, stream)) {
@@ -260,7 +261,7 @@ double r2_of(const T* y, const P* p, int64_t n, sample_weights w,
 
 template <typename T, typename P>
 double squared_error_of(const T* y, const P* p, int64_t n, int64_t d,
-                        sample_weights w, rmm::cuda_stream_view stream) {
+                        sample_weights w, cuda::stream_ref stream) {
   const weight_at weight = weight_of(w);
   const int value = std::max(
       0,
@@ -280,46 +281,46 @@ double squared_error_of(const T* y, const P* p, int64_t n, int64_t d,
 
 template <typename A, typename B>
 matched matches_of(const A* a, const B* b, int64_t n, sample_weights w,
-                   rmm::cuda_stream_view stream) {
+                   cuda::stream_ref stream) {
   const weight_at weight = weight_of(w);
   return {total(matched_weight<A, B>{weight, a, b}, n, stream),
           total(weight, n, stream)};
 }
 
 template double r2_of<float, float>(const float*, const float*, int64_t,
-                                    sample_weights, rmm::cuda_stream_view);
+                                    sample_weights, cuda::stream_ref);
 template double r2_of<float, double>(const float*, const double*, int64_t,
-                                     sample_weights, rmm::cuda_stream_view);
+                                     sample_weights, cuda::stream_ref);
 template double r2_of<double, float>(const double*, const float*, int64_t,
-                                     sample_weights, rmm::cuda_stream_view);
+                                     sample_weights, cuda::stream_ref);
 template double r2_of<double, double>(const double*, const double*, int64_t,
-                                      sample_weights, rmm::cuda_stream_view);
+                                      sample_weights, cuda::stream_ref);
 template double squared_error_of<float, float>(const float*, const float*,
                                                int64_t, int64_t, sample_weights,
-                                               rmm::cuda_stream_view);
+                                               cuda::stream_ref);
 template double squared_error_of<float, double>(const float*, const double*,
                                                 int64_t, int64_t,
                                                 sample_weights,
-                                                rmm::cuda_stream_view);
+                                                cuda::stream_ref);
 template double squared_error_of<double, float>(const double*, const float*,
                                                 int64_t, int64_t,
                                                 sample_weights,
-                                                rmm::cuda_stream_view);
+                                                cuda::stream_ref);
 template double squared_error_of<double, double>(const double*, const double*,
                                                  int64_t, int64_t,
                                                  sample_weights,
-                                                 rmm::cuda_stream_view);
+                                                 cuda::stream_ref);
 template matched matches_of<int32_t, int32_t>(const int32_t*, const int32_t*,
                                               int64_t, sample_weights,
-                                              rmm::cuda_stream_view);
+                                              cuda::stream_ref);
 template matched matches_of<int32_t, int64_t>(const int32_t*, const int64_t*,
                                               int64_t, sample_weights,
-                                              rmm::cuda_stream_view);
+                                              cuda::stream_ref);
 template matched matches_of<int64_t, int32_t>(const int64_t*, const int32_t*,
                                               int64_t, sample_weights,
-                                              rmm::cuda_stream_view);
+                                              cuda::stream_ref);
 template matched matches_of<int64_t, int64_t>(const int64_t*, const int64_t*,
                                               int64_t, sample_weights,
-                                              rmm::cuda_stream_view);
+                                              cuda::stream_ref);
 
 }  // namespace cumlrkt::metrics

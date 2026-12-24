@@ -109,7 +109,7 @@ void require_label_count(int64_t k, int64_t n) {
 
 template <typename T>
 void require_rows(const matrix<T, int64_t>& x, DistanceType distance,
-                  rmm::cuda_stream_view stream) {
+                  cuda::stream_ref stream) {
   require_bounded_rows("X", x, stream);
   if (distance == DistanceType::CosineExpanded) {
     const T least = static_cast<T>(x.d) * std::numeric_limits<T>::min();
@@ -132,7 +132,7 @@ struct inputs {
 template <typename T>
 checked<T> check(const raft::handle_t& handle, inputs in, const request& r) {
   const rr_view* const labels = in.labels;
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   checked<T> c{
       rows_of<T, int64_t>(in.x, "X", raftrkt::any_extent, raftrkt::any_extent),
       rmm::device_uvector<int32_t>(0, stream), 0, 0};
@@ -174,7 +174,7 @@ template <typename T>
 void samples_into(const raft::handle_t& handle, inputs in, rr_deposit* out,
                   const request& r, double* score) {
   checked<T> c = check<T>(handle, in, r);
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   auto scores = std::make_unique<rmm::device_uvector<T>>(
       static_cast<std::size_t>(c.x.n), stream);
   *score = score_of(handle, c, scores->data(), r.distance);
