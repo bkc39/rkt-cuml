@@ -1,7 +1,7 @@
-#include <thrust/functional.h>
 #include <thrust/transform_reduce.h>
 
 #include <cstdint>
+#include <cuda/functional>
 #include <raft/core/handle.hpp>
 
 #include "pca_device.hpp"
@@ -85,8 +85,8 @@ struct bounds_one {
 struct bounds_both {
   __host__ __device__ variance_bounds
   operator()(const variance_bounds& a, const variance_bounds& b) const {
-    return {thrust::minimum<double>{}(a.smallest_divisor, b.smallest_divisor),
-            thrust::maximum<double>{}(a.largest_root, b.largest_root)};
+    return {cuda::minimum<double>{}(a.smallest_divisor, b.smallest_divisor),
+            cuda::maximum<double>{}(a.largest_root, b.largest_root)};
   }
 };
 

@@ -15,14 +15,14 @@ TEST(Abi, TheDecompositionShimAcceptsTheRaftItWasBuiltWith) {
   rr_abi_tag forged = *rr_abi();
   forged.raft_minor += 2;
   EXPECT_EQ(outcome(cuml_decomposition_check_abi(&forged)),
-            "RAFT: built against 26.08.00, but libraftrkt has 26.10.00; "
+            "RAFT: built against 26.12.00, but libraftrkt has 26.14.00; "
             "build both against the same rapids package set");
   EXPECT_EQ(cuml_decomposition_last_error_kind(), RR_ERROR_LOGIC);
 }
 
 TEST(Version, TheDecompositionShimReportsTheRapidsReleaseOfItsRaft) {
   EXPECT_STREQ(cuml_decomposition_libcuml_version(), rr_version());
-  EXPECT_EQ(std::string(cuml_decomposition_libcuml_version()), "26.08.00");
+  EXPECT_EQ(std::string(cuml_decomposition_libcuml_version()), "26.12.00");
 }
 
 }  // namespace

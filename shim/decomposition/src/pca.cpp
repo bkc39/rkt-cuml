@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/decomposition/params.hpp>
 #include <cuml/decomposition/pca.hpp>
 #include <format>
@@ -9,7 +10,6 @@
 #include <memory>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/device_uvector.hpp>
 #include <string>
 #include <type_traits>
@@ -84,7 +84,7 @@ void require_parameters(const fit_request& r, int64_t m) {
 
 template <typename T>
 void require_distinct_rows(const matrix<T, int64_t>& x,
-                           rmm::cuda_stream_view stream) {
+                           cuda::stream_ref stream) {
   if (cumlrkt::first_row_unlike_first(x.data, x.n, x.d, stream) < 0) {
     throw logic_error("X: expected at least 2 distinct rows, got 1");
   }
@@ -92,7 +92,7 @@ void require_distinct_rows(const matrix<T, int64_t>& x,
 
 template <typename T>
 struct fit_outputs {
-  fit_outputs(int64_t k, int64_t d, rmm::cuda_stream_view stream)
+  fit_outputs(int64_t k, int64_t d, cuda::stream_ref stream)
       : components(scratch<T>(k * d, stream)),
         variance(scratch<T>(k, stream)),
         ratio(scratch<T>(k, stream)),
@@ -135,7 +135,7 @@ void fit_into(const raft::handle_t& handle, const rr_view* view,
   }
   const int64_t m = std::min(x.n, x.d);
   require_parameters(r, m);
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   require_finite("X", x, stream);
   const double largest = require_magnitudes(
       "X", x,
@@ -237,7 +237,7 @@ void apply_into(const raft::handle_t& handle, const operands<T>& in,
   }
   const T* mean = raftrkt::vector_data<T>(v.mean, "mean", d);
   const T* variance = explained_variance<T>(v, k);
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   require_finite("X", x, stream);
   require_magnitudes(
       "X", x,
