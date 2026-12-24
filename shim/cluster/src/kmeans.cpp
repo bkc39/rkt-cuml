@@ -130,7 +130,7 @@ void fit(const raft::handle_t& handle, const fit_arrays& arrays,
   require_at_least("max-samples-per-batch", options.batch_samples, 0);
   require_positive("tol", options.tol);
   require_non_negative("oversampling-factor", options.oversampling_factor);
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   const auto count =
       static_cast<std::size_t>(k) * static_cast<std::size_t>(x.d);
   auto outputs = std::make_unique<fit_outputs<T>>(fit_outputs<T>{
@@ -147,10 +147,9 @@ void fit(const raft::handle_t& handle, const fit_arrays& arrays,
   p.oversampling_factor = options.oversampling_factor;
   p.rng_state.seed = options.seed;
   if (init != nullptr) {
-    raftrkt::cuda_check(
-        cudaMemcpyAsync(centroids, init, sizeof(T) * count,
-                        cudaMemcpyDeviceToDevice, stream.value()),
-        "cudaMemcpyAsync");
+    raftrkt::cuda_check(cudaMemcpyAsync(centroids, init, sizeof(T) * count,
+                                        cudaMemcpyDeviceToDevice, stream.get()),
+                        "cudaMemcpyAsync");
   }
   T fit_inertia = 0;
   int n_iter = 0;

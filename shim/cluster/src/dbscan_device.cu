@@ -3,7 +3,7 @@
 #include <thrust/iterator/counting_iterator.h>
 
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/stream>
 #include <rmm/exec_policy.hpp>
 
 #include "dbscan_device.hpp"
@@ -38,23 +38,20 @@ struct unit_row {
 }  // namespace
 
 template <typename T>
-void unit_rows(T* x, int64_t n, int64_t d, rmm::cuda_stream_view stream) {
+void unit_rows(T* x, int64_t n, int64_t d, cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> rows(0);
   thrust::for_each(rmm::exec_policy(stream), rows, rows + n, unit_row<T>{x, d});
 }
 
 template <typename Index>
-int64_t core_count(const Index* core, int64_t n, rmm::cuda_stream_view stream) {
+int64_t core_count(const Index* core, int64_t n, cuda::stream_ref stream) {
   return thrust::find(rmm::exec_policy(stream), core, core + n, Index{-1}) -
          core;
 }
 
-template void unit_rows<float>(float*, int64_t, int64_t, rmm::cuda_stream_view);
-template void unit_rows<double>(double*, int64_t, int64_t,
-                                rmm::cuda_stream_view);
-template int64_t core_count<int32_t>(const int32_t*, int64_t,
-                                     rmm::cuda_stream_view);
-template int64_t core_count<int64_t>(const int64_t*, int64_t,
-                                     rmm::cuda_stream_view);
+template void unit_rows<float>(float*, int64_t, int64_t, cuda::stream_ref);
+template void unit_rows<double>(double*, int64_t, int64_t, cuda::stream_ref);
+template int64_t core_count<int32_t>(const int32_t*, int64_t, cuda::stream_ref);
+template int64_t core_count<int64_t>(const int64_t*, int64_t, cuda::stream_ref);
 
 }  // namespace cumlrkt::cluster

@@ -179,10 +179,10 @@ T eps_of(double eps) {
 
 template <typename T>
 rmm::device_uvector<T> cosine_copy(const T* x, int64_t n, int64_t d,
-                                   rmm::cuda_stream_view stream) {
+                                   cuda::stream_ref stream) {
   rmm::device_uvector<T> copy(static_cast<std::size_t>(n * d), stream);
   raftrkt::cuda_check(cudaMemcpyAsync(copy.data(), x, sizeof(T) * copy.size(),
-                                      cudaMemcpyDeviceToDevice, stream.value()),
+                                      cudaMemcpyDeviceToDevice, stream.get()),
                       "cudaMemcpyAsync");
   const int64_t row = first_zero_row(copy.data(), n, d, stream);
   if (row >= 0) {
@@ -212,7 +212,7 @@ void fit(const raft::handle_t& handle, const fit_arrays& arrays,
   const auto n = static_cast<std::size_t>(x.n);
   require_batch<T, Index>(options.max_mbytes_per_batch, n,
                           static_cast<std::size_t>(x.d));
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   std::optional<rmm::device_uvector<T>> copy;
   if (cosine) {
     copy = cosine_copy(x.data, x.n, x.d, stream);

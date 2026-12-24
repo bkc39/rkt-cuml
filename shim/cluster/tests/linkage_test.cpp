@@ -44,8 +44,8 @@ const std::vector<values> permuted_labels{{0, 0, 0, 0, 0},
                                           {2, 0, 0, 1, 0},
                                           {3, 2, 0, 1, 0},
                                           {4, 3, 2, 1, 0}};
-const values tie_children{0, 1, 2, 8, 3, 9, 4, 5, 6, 11, 7, 12, 10, 13};
-const values tie_labels{1, 1, 1, 1, 0, 0, 0, 2};
+const values tie_children{0, 1, 2, 8, 3, 9, 4, 10, 5, 11, 6, 12, 7, 13};
+const values tie_labels{0, 0, 0, 0, 0, 0, 2, 1};
 
 struct fitted {
   values labels;

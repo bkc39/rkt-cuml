@@ -107,7 +107,7 @@ void approximate_predict(const raft::handle_t& handle,
                          rr_deposit* out) {
   const model_use m = used(fitted.model, handle);
   const query q = checked_query(*m, fitted, view);
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   require_bounded_rows("points", q.points, stream);
   const auto rows = static_cast<std::size_t>(q.points.n);
   auto outputs = std::make_unique<prediction_outputs>(
