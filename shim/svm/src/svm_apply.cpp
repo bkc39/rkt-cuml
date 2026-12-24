@@ -3,11 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/matrix/kernel_params.hpp>
 #include <cuml/svm/svc.hpp>
 #include <format>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 
 #include "cumlrkt/common.hpp"
@@ -60,8 +60,7 @@ matrix<T, int64_t> checked_x(const apply_views& views,
 }
 
 template <typename T>
-T checked_intercept(const T* intercept, double bound,
-                    rmm::cuda_stream_view stream) {
+T checked_intercept(const T* intercept, double bound, cuda::stream_ref stream) {
   const T b = read_one(intercept, 0, stream);
   require_intercept<T>(b, bound);
   return b;
@@ -71,7 +70,7 @@ template <typename T>
 buffer<T> decision_of(const raft::handle_t& handle, const apply_views& views,
                       const apply_settings& s) {
   const matrix<T, int64_t> x = checked_x<T>(views, s);
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const matrix<T, int64_t> sv = rows_of<T, int64_t>(
       views.support_vectors, "support-vectors", raftrkt::any_extent, x.d);
   T* dual = raftrkt::matrix_data<T, int32_t>(
@@ -123,7 +122,7 @@ buffer<T> precomputed_decision_of(const raft::handle_t& handle,
                                   const apply_views& views,
                                   const apply_settings& s) {
   const matrix<T, int64_t> x = checked_x<T>(views, s);
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const matrix<T, int64_t> dual =
       rows_of<T, int64_t>(views.dual, "dual-coef", 1, raftrkt::any_extent);
   const int64_t ns = dual.d;
@@ -173,7 +172,7 @@ void apply_into(const raft::handle_t& handle, const apply_views& views,
                            ? precomputed_decision_of<T>(handle, views, s)
                            : decision_of<T>(handle, views, s);
   const auto n = static_cast<int64_t>(decision.size());
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   if (s.mode == CUML_SVM_APPLY_DECISION) {
     deposit_vector(handle, out, std::move(decision));
   } else if (views.classes == nullptr) {

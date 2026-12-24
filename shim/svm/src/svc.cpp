@@ -2,10 +2,10 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/svm/svc.hpp>
 #include <format>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 
 #include "cumlrkt/common.hpp"
@@ -56,7 +56,7 @@ void require_problem(const problem& p) {
 }
 
 void require_class_codes(const int32_t* codes, int64_t n, int32_t n_classes,
-                         rmm::cuda_stream_view stream) {
+                         cuda::stream_ref stream) {
   const int64_t bad = first_bad_code(codes, n, n_classes, stream);
   if (bad >= 0) {
     throw logic_error(
@@ -68,7 +68,7 @@ void require_class_codes(const int32_t* codes, int64_t n, int32_t n_classes,
 }
 
 const double* class_weights(const rr_view* view, int32_t n_classes,
-                            rmm::cuda_stream_view stream) {
+                            cuda::stream_ref stream) {
   if (view == nullptr) {
     return nullptr;
   }
@@ -87,7 +87,7 @@ const double* class_weights(const rr_view* view, int32_t n_classes,
 
 template <typename T>
 void require_folded(const T* w, int64_t n, const row_names& names,
-                    rmm::cuda_stream_view stream) {
+                    cuda::stream_ref stream) {
   const int64_t i = first_non_finite(w, n, stream);
   if (i >= 0) {
     throw logic_error(
@@ -107,7 +107,7 @@ template <typename T>
 problem_weights<T> weights_of(const T* given, const double* cw,
                               const int32_t* codes, const int32_t* rows,
                               int64_t n, bool subset, const row_names& names,
-                              rmm::cuda_stream_view stream) {
+                              cuda::stream_ref stream) {
   const bool own = cw != nullptr || (subset && given != nullptr);
   buffer<T> owned = scratch<T>(own ? n : 0, stream);
   if (!own) {
@@ -131,7 +131,7 @@ problem_weights<T> weights_of(const T* given, const double* cw,
 template <typename T>
 int32_t empty_class(const int32_t* codes, const int32_t* rows, const T* w,
                     int64_t n, double C, const problem& p,
-                    rmm::cuda_stream_view stream) {
+                    cuda::stream_ref stream) {
   if (w == nullptr) {
     return -1;
   }
@@ -154,7 +154,7 @@ template <typename T>
 fit_report fit_into(const raft::handle_t& handle, const fit_views& views,
                     const problem& p, const fit_settings& s, rr_deposit* out) {
   require_settings<T>(s);
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const matrix<T, int64_t> x = fit_rows<T>(views.x, s);
   const int32_t* codes =
       raftrkt::vector_data<int32_t, int32_t>(views.codes, "y", x.n);

@@ -54,12 +54,11 @@ struct svm_parts {
 };
 
 template <typename T>
-void copy_device(const T* from, int64_t count, T* to,
-                 rmm::cuda_stream_view stream) {
+void copy_device(const T* from, int64_t count, T* to, cuda::stream_ref stream) {
   if (count > 0) {
     raftrkt::cuda_check(
         cudaMemcpyAsync(to, from, static_cast<std::size_t>(count) * sizeof(T),
-                        cudaMemcpyDeviceToDevice, stream.value()),
+                        cudaMemcpyDeviceToDevice, stream.get()),
         "cudaMemcpyAsync");
   }
 }
@@ -67,7 +66,7 @@ void copy_device(const T* from, int64_t count, T* to,
 template <typename T>
 svm_parts<T> copy_out(const raft::handle_t& handle,
                       const ML::SVM::SvmModel<T>& model) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const int64_t ns = model.n_support;
   const int64_t d = model.n_cols;
   const bool stored = model.support_matrix.data != nullptr;
@@ -86,7 +85,7 @@ svm_parts<T> copy_out(const raft::handle_t& handle,
   copy_device(model.dual_coefs, ns, parts.dual.data(), stream);
   raftrkt::cuda_check(
       cudaMemcpyAsync(parts.intercept.data(), &model.b, sizeof(T),
-                      cudaMemcpyHostToDevice, stream.value()),
+                      cudaMemcpyHostToDevice, stream.get()),
       "cudaMemcpyAsync");
   const auto [negative, positive] = sign_counts(parts.dual.data(), ns, stream);
   parts.n_negative = negative;

@@ -4,12 +4,12 @@
 #include <cuml/svm/svm_parameter.h>
 
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/common/logger.hpp>
 #include <cuml/matrix/kernel_params.hpp>
 #include <format>
 #include <memory>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 
 #include "cumlrkt/common.hpp"
@@ -81,7 +81,7 @@ matrix<T, int64_t> fit_rows(const rr_view* view, const fit_settings& s) {
 // A sub-fit's row i is x's row rows[i]; messages name x's rows.
 struct row_names {
   const int32_t* rows = nullptr;
-  rmm::cuda_stream_view stream;
+  cuda::stream_ref stream{cudaStream_t{}};
 
   [[nodiscard]] int64_t operator()(int64_t i) const {
     return rows == nullptr ? i
@@ -91,7 +91,7 @@ struct row_names {
 
 template <typename T>
 void require_weight_values(const T* w, int64_t n, const row_names& names,
-                           rmm::cuda_stream_view stream) {
+                           cuda::stream_ref stream) {
   const int64_t non_finite = first_non_finite(w, n, stream);
   if (non_finite >= 0) {
     throw logic_error(std::format(
@@ -110,7 +110,7 @@ void require_weight_values(const T* w, int64_t n, const row_names& names,
 
 template <typename T>
 const T* checked_weights(const rr_view* view, int64_t n,
-                         rmm::cuda_stream_view stream) {
+                         cuda::stream_ref stream) {
   if (view == nullptr) {
     return nullptr;
   }
@@ -121,7 +121,7 @@ const T* checked_weights(const rr_view* view, int64_t n,
 
 template <typename T>
 void require_finite_penalties(const T* w, int64_t n, double C,
-                              rmm::cuda_stream_view stream,
+                              cuda::stream_ref stream,
                               const char* name = "sample-weight",
                               const row_names& names = {}) {
   const int64_t infinite =
@@ -135,7 +135,7 @@ void require_finite_penalties(const T* w, int64_t n, double C,
 
 template <typename T>
 void require_finite_rows(const matrix<T, int64_t>& x, const row_names& names,
-                         rmm::cuda_stream_view stream) {
+                         cuda::stream_ref stream) {
   if (names.rows == nullptr) {
     require_finite("X", x, stream);
     return;
@@ -151,7 +151,7 @@ void require_finite_rows(const matrix<T, int64_t>& x, const row_names& names,
 
 template <typename T>
 double resolved_gamma(const fit_settings& s, const matrix<T, int64_t>& x,
-                      rmm::cuda_stream_view stream) {
+                      cuda::stream_ref stream) {
   switch (s.gamma_mode) {
     case CUML_SVM_GAMMA_SCALE:
       return scale_gamma(x.data, x.n, x.d, stream);
@@ -164,7 +164,7 @@ double resolved_gamma(const fit_settings& s, const matrix<T, int64_t>& x,
 
 template <typename T>
 double penalty_weight(const fit_settings& s, int64_t n, const T* w,
-                      rmm::cuda_stream_view stream) {
+                      cuda::stream_ref stream) {
   return w == nullptr
              ? static_cast<double>(n) * static_cast<double>(static_cast<T>(s.C))
              : penalty_total(w, n, s.C, stream);
@@ -172,7 +172,7 @@ double penalty_weight(const fit_settings& s, int64_t n, const T* w,
 
 template <typename T, typename Between>
 double require_fit_bounds(const fit_settings& s, const matrix<T, int64_t>& x,
-                          const T* w, rmm::cuda_stream_view stream,
+                          const T* w, cuda::stream_ref stream,
                           Between&& between, const row_names& names = {}) {
   require_finite_rows(x, names, stream);
   const double largest = largest_squared_norm(x.data, x.n, x.d, stream);
@@ -187,8 +187,7 @@ double require_fit_bounds(const fit_settings& s, const matrix<T, int64_t>& x,
 }
 
 template <typename T>
-void require_symmetric(const matrix<T, int64_t>& x,
-                       rmm::cuda_stream_view stream,
+void require_symmetric(const matrix<T, int64_t>& x, cuda::stream_ref stream,
                        const row_names& names = {}) {
   const int64_t k = first_asymmetric(x.data, x.n, stream);
   if (k >= 0) {
@@ -204,7 +203,7 @@ void require_symmetric(const matrix<T, int64_t>& x,
 
 template <typename T>
 void require_finite_gram(const matrix<T, int64_t>& x, const row_names& names,
-                         rmm::cuda_stream_view stream) {
+                         cuda::stream_ref stream) {
   if (names.rows == nullptr) {
     require_finite("X", x, stream);
     return;
@@ -221,7 +220,7 @@ void require_finite_gram(const matrix<T, int64_t>& x, const row_names& names,
 // Kernel 4: no γ is resolved, so the result's gamma_used is 0.
 template <typename T, typename Between>
 double require_gram_bounds(const fit_settings& s, const matrix<T, int64_t>& x,
-                           const T* w, rmm::cuda_stream_view stream,
+                           const T* w, cuda::stream_ref stream,
                            Between&& between, const row_names& names = {}) {
   require_finite_gram(x, names, stream);
   require_symmetric(x, stream, names);
@@ -234,8 +233,8 @@ double require_gram_bounds(const fit_settings& s, const matrix<T, int64_t>& x,
 
 template <typename T, typename Between>
 double require_bounds(const fit_settings& s, const matrix<T, int64_t>& x,
-                      const T* w, rmm::cuda_stream_view stream,
-                      Between&& between, const row_names& names = {}) {
+                      const T* w, cuda::stream_ref stream, Between&& between,
+                      const row_names& names = {}) {
   return precomputed(s)
              ? require_gram_bounds(s, x, w, stream,
                                    std::forward<Between>(between), names)
@@ -265,7 +264,7 @@ std::pair<svm_parts<T>, int> fitted_parts(const raft::handle_t& handle,
                                           T* targets, const fit_settings& s,
                                           ML::SVM::SvmType type, double gamma,
                                           Fit&& fit, T* gathered = nullptr) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const bool copied = !precomputed(s) && gathered == nullptr;
   // A symmetric kernel matrix is its own column-major reading.
   buffer<T> columns = scratch<T>(copied ? x.n * x.d : 0, stream);
