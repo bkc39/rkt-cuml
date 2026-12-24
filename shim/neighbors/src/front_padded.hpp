@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cuda/memory_resource>
-#include <cuda/stream_ref>
+#include <cuda/stream>
 #include <memory>
 #include <rmm/mr/per_device_resource.hpp>
 #include <utility>

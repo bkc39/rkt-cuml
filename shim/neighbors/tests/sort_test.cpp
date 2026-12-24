@@ -35,7 +35,7 @@ sorted_rows sorted(const std::vector<float>& distances,
   auto d = on_device(distances);
   auto i = on_device(indices);
   neighbors::sort_rows(d.data(), i.data(), m, width, descending,
-                       rmm::cuda_stream_default);
+                       default_stream);
   return {read_back(d.data(), d.size()), read_back(i.data(), i.size())};
 }
 

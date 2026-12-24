@@ -1,5 +1,4 @@
 #include <thrust/for_each.h>
-#include <thrust/functional.h>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/scan.h>
 #include <thrust/sort.h>
@@ -9,9 +8,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cuda/functional>
+#include <cuda/stream>
 #include <format>
 #include <limits>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/exec_policy.hpp>
 #include <utility>
 #include <vector>
@@ -159,11 +159,11 @@ bool reaches_padding(float searched) {
 }
 
 double largest_squared_norm(const float* x, int64_t n, int64_t d,
-                            rmm::cuda_stream_view stream) {
+                            cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> rows(0);
   return thrust::transform_reduce(rmm::exec_policy(stream), rows, rows + n,
                                   squared_norm{x, d}, 0.0,
-                                  thrust::maximum<double>());
+                                  cuda::maximum<double>());
 }
 
 std::vector<int64_t> candidate_batches(const std::vector<int64_t>& indptr,
@@ -182,7 +182,7 @@ std::vector<int64_t> candidate_batches(const std::vector<int64_t>& indptr,
 }
 
 void rebased(const int64_t* indptr, int64_t count, int64_t* out,
-             rmm::cuda_stream_view stream) {
+             cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> cells(0);
   thrust::for_each(rmm::exec_policy(stream), cells, cells + count,
                    rebase{indptr, out});
@@ -190,7 +190,7 @@ void rebased(const int64_t* indptr, int64_t count, int64_t* out,
 
 void kept_counts(const radius_pairs& p, const int64_t* candidate_indptr,
                  const int64_t* candidates, int64_t rows, int64_t* counts,
-                 rmm::cuda_stream_view stream) {
+                 cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> cells(0);
   thrust::for_each(rmm::exec_policy(stream), cells, cells + rows,
                    count_kept{{p, candidate_indptr, candidates}, counts});
@@ -198,13 +198,13 @@ void kept_counts(const radius_pairs& p, const int64_t* candidate_indptr,
 
 void kept_fill(const radius_pairs& p, const int64_t* candidate_indptr,
                const int64_t* candidates, int64_t rows, const radius_fill& into,
-               rmm::cuda_stream_view stream) {
+               cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> cells(0);
   thrust::for_each(rmm::exec_policy(stream), cells, cells + rows,
                    fill_kept{{p, candidate_indptr, candidates}, into});
 }
 
-int64_t kept_offsets(int64_t* counts, int64_t m, rmm::cuda_stream_view stream) {
+int64_t kept_offsets(int64_t* counts, int64_t m, cuda::stream_ref stream) {
   thrust::exclusive_scan(rmm::exec_policy(stream), counts, counts + m + 1,
                          counts, int64_t{0});
   return read_one(counts, m, stream);
@@ -220,7 +220,7 @@ void require_graph_entries(int64_t nnz) {
 
 graph_parts sorted_graph(const int64_t* offsets, buffer<int64_t>&& keys,
                          buffer<float>&& data, int64_t m,
-                         rmm::cuda_stream_view stream) {
+                         cuda::stream_ref stream) {
   const auto nnz = static_cast<int64_t>(keys.size());
   thrust::sort_by_key(rmm::exec_policy(stream), keys.begin(), keys.end(),
                       data.begin());

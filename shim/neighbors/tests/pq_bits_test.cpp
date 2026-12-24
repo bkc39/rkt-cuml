@@ -41,7 +41,7 @@ std::vector<pq_row> pq_rows() {
 TEST(IvfPqCodes, MTimesNBitsNotAWholeByteIsRefusedBeforeTheBuild) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  constexpr int64_t n = 64;
+  constexpr int64_t n = 512;
   constexpr int32_t nlist = 4;
   for (const pq_row& row : pq_rows()) {
     auto x = on_device(lcg_rows(n, row.d, seed));

@@ -1,10 +1,10 @@
 #include <cuda_runtime_api.h>
 
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/neighbors/knn.hpp>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 #include <vector>
 
@@ -21,7 +21,7 @@ std::vector<int64_t> host_copy(const buffer<int64_t>& v,
   std::vector<int64_t> out(v.size());
   raftrkt::cuda_check(
       cudaMemcpyAsync(out.data(), v.data(), v.size() * sizeof(int64_t),
-                      cudaMemcpyDeviceToHost, stream_of(handle).value()),
+                      cudaMemcpyDeviceToHost, stream_of(handle).get()),
       "cudaMemcpyAsync");
   settle(handle);
   return out;
@@ -43,7 +43,7 @@ class candidate_source {
     // The counting call adds into adj_indptr, so it must start zeroed.
     raftrkt::cuda_check(
         cudaMemsetAsync(counted_.data(), 0, counted_.size() * sizeof(int64_t),
-                        stream_of(handle).value()),
+                        stream_of(handle).get()),
         "cudaMemsetAsync");
     ML::rbc_radius_neighbors_graph(handle, index, q.query, q.m, q.d, q.searched,
                                    counted_.data());
@@ -60,7 +60,7 @@ class candidate_source {
   }
 
   [[nodiscard]] batch_candidates of(int64_t first, int64_t last) const {
-    const rmm::cuda_stream_view stream = stream_of(handle_);
+    const cuda::stream_ref stream = stream_of(handle_);
     const int64_t total = indptr_[last] - indptr_[first];
     batch_candidates b{scratch<int64_t>(last - first + 1, stream),
                        scratch<int64_t>(total, stream)};
@@ -95,7 +95,7 @@ radius_pairs pairs_of(const radius_query& q, int64_t first) {
 
 graph_parts radius_graph_of(const raft::handle_t& handle, std::uintptr_t index,
                             const radius_query& q) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const candidate_source source(handle, index, q);
   const std::vector<int64_t>& bounds = source.bounds();
   buffer<int64_t> offsets = scratch<int64_t>(q.m + 1, stream);

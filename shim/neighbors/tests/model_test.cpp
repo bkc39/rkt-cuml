@@ -12,7 +12,7 @@
 namespace cumlrkt::test {
 namespace {
 
-constexpr int64_t n = 400;
+constexpr int64_t n = 512;
 constexpr int64_t d = 2;
 constexpr int32_t nlist = 8;
 constexpr int32_t nprobe = 8;
@@ -128,10 +128,10 @@ TEST(NeighborsModel, TheCApiChecksTheModelAgainstTheResult) {
   const rr_view* fitted_x = &ivfflat.out.r.regions[0];
   const rr_view* anchor = &ivfflat.model.r.regions[0];
   const std::string fewer_rows =
-      "result: expected the index's 400 rows of 2 columns, got 399 by 2";
+      "result: expected the index's 512 rows of 2 columns, got 511 by 2";
   const std::string other_rows =
       "result: expected the rows the index was built on, got other rows of "
-      "400 by 2";
+      "512 by 2";
   const std::vector<std::string> outcomes{
       searched(res, fitted_x, anchor, CUML_NEIGHBORS_ALGORITHM_IVFFLAT),
       searched(res, fitted_x, anchor, CUML_NEIGHBORS_ALGORITHM_BRUTE),

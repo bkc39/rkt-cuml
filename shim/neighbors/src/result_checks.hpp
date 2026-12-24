@@ -1,10 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -28,7 +28,7 @@ struct staged {
 
 template <typename T>
 staged<T> staged_rows(const rr_view* view, const char* name,
-                      rmm::cuda_stream_view stream) {
+                      cuda::stream_ref stream) {
   const rr_view& v = *raftrkt::require(view, name);
   if (v.rank != 2) {
     throw logic_error(
@@ -51,8 +51,7 @@ staged<T> staged_rows(const rr_view* view, const char* name,
 }
 
 template <typename T>
-buffer<float> narrowed(const matrix<T, int64_t>& x,
-                       rmm::cuda_stream_view stream) {
+buffer<float> narrowed(const matrix<T, int64_t>& x, cuda::stream_ref stream) {
   buffer<float> out = scratch<float>(x.n * x.d, stream);
   narrowed_rows(x.data, x.n, x.d, x.d, 1, out.data(), stream);
   return out;
@@ -60,7 +59,7 @@ buffer<float> narrowed(const matrix<T, int64_t>& x,
 
 template <typename T>
 float* searchable(const staged<T>& q, std::optional<buffer<float>>& copy,
-                  rmm::cuda_stream_view stream) {
+                  cuda::stream_ref stream) {
   if constexpr (std::is_same_v<T, float>) {
     return q.rows.data;
   } else {

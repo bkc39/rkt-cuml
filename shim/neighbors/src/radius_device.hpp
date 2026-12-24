@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <cuda/stream>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <vector>
 
 #include "cumlrkt/support.hpp"
@@ -26,13 +26,13 @@ float searched_radius(float radius, float allowance);
 bool reaches_padding(float searched);
 
 double largest_squared_norm(const float* x, int64_t n, int64_t d,
-                            rmm::cuda_stream_view stream);
+                            cuda::stream_ref stream);
 
 std::vector<int64_t> candidate_batches(const std::vector<int64_t>& indptr,
                                        int64_t budget);
 
 void rebased(const int64_t* indptr, int64_t count, int64_t* out,
-             rmm::cuda_stream_view stream);
+             cuda::stream_ref stream);
 
 struct radius_pairs {
   const float* query;
@@ -45,7 +45,7 @@ struct radius_pairs {
 
 void kept_counts(const radius_pairs& p, const int64_t* candidate_indptr,
                  const int64_t* candidates, int64_t rows, int64_t* counts,
-                 rmm::cuda_stream_view stream);
+                 cuda::stream_ref stream);
 
 struct radius_fill {
   const int64_t* offsets;
@@ -56,15 +56,15 @@ struct radius_fill {
 
 void kept_fill(const radius_pairs& p, const int64_t* candidate_indptr,
                const int64_t* candidates, int64_t rows, const radius_fill& into,
-               rmm::cuda_stream_view stream);
+               cuda::stream_ref stream);
 
-int64_t kept_offsets(int64_t* counts, int64_t m, rmm::cuda_stream_view stream);
+int64_t kept_offsets(int64_t* counts, int64_t m, cuda::stream_ref stream);
 
 void require_graph_entries(int64_t nnz);
 
 graph_parts sorted_graph(const int64_t* offsets, buffer<int64_t>&& keys,
                          buffer<float>&& data, int64_t m,
-                         rmm::cuda_stream_view stream);
+                         cuda::stream_ref stream);
 
 struct radius_query {
   const float* x;

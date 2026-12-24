@@ -2,13 +2,13 @@
 
 #include <bit>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/common/distance_type.hpp>
 #include <cuml/neighbors/knn.hpp>
 #include <format>
 #include <memory>
 #include <mutex>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <string>
 #include <utility>
 
@@ -35,7 +35,7 @@ constexpr int64_t bits_per_byte = 8;
 constexpr int64_t wide_pq_columns = 128;
 constexpr int64_t pq_dim_step = 32;
 
-// cuVS 26.8.1's index<IdxT>::calculate_pq_dim, the pq_dim it builds with for
+// cuVS 26.12's index<IdxT>::calculate_pq_dim, the pq_dim it builds with for
 // M 0 (cpp/src/neighbors/ivf_pq_index.cu).
 int64_t cuvs_pq_dim(int64_t d) {
   const int64_t halved = d >= wide_pq_columns ? d / 2 : d;
@@ -255,7 +255,7 @@ void require_model_matches(const neighbors_model& m,
 }
 
 void ivf_finish(search_parts& found, int64_t m, int64_t width, bool descending,
-                const char* name, rmm::cuda_stream_view stream) {
+                const char* name, cuda::stream_ref stream) {
   const padded_row padded =
       first_padded_row(found.distances.data(), m, width, stream);
   if (padded.row >= 0) {
@@ -271,7 +271,7 @@ void ivf_finish(search_parts& found, int64_t m, int64_t width, bool descending,
 search_parts ivf_searched(const raft::handle_t& handle, neighbors_model& model,
                           float* query, int64_t m, int64_t width,
                           const char* name) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   search_parts found{scratch<float>(m * width, stream),
                      scratch<int64_t>(m * width, stream)};
   ML::approx_knn_search(const_cast<raft::handle_t&>(handle),
@@ -288,7 +288,7 @@ search_parts ivf_searched(const raft::handle_t& handle, neighbors_model& model,
 search_parts rbc_searched(const raft::handle_t& handle,
                           const neighbors_model& model, const float* query,
                           int64_t m, int64_t width) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   search_parts found{scratch<float>(m * width, stream),
                      scratch<int64_t>(m * width, stream)};
   ML::rbc_knn_query(handle, model.rbc.get(), static_cast<uint32_t>(width),
