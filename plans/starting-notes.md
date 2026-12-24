@@ -17,7 +17,7 @@ These notes collect what rkt-raft milestone 1 established (bkc39/rkt-raft epic #
     - `raftrkt/abi.h`.
     - `raftrkt/job.hpp` (`run_job`) and `raftrkt/deposit.hpp` (#32, #22).
   - **The rule:** synchronise the handle's stream on every exit, including when an exception is thrown.
-- **One RAPIDS package set** exported by rkt-raft's flake: libraft, librmm and rapids-logger 26.8.0, libcuml 26.8.0, libcuvs 26.8.1, and nvJitLink 13.3. Build against exactly that set; RAFT has no versioned namespace, and `raft::handle_t`'s layout changed in 26.08.
+- **One RAPIDS package set** exported by rkt-raft's flake: libraft, librmm, libcuml and libcuvs 26.12.0, rapids-logger 0.3 and nvJitLink 13.4. Build against exactly that set; RAFT has no versioned namespace, and `raft::handle_t`'s layout changed in 26.08.
 - **The k-means canary,** `downstream/kmeans-canary/` in rkt-raft:
   - The C++ shim is `src/canary.cpp`. Racket binds it in `kmeans-canary/main.rkt`.
   - The Python twin is `tests/python/kmeans_twin.py`, using cuml-cu13 26.8.0 and scikit-learn.

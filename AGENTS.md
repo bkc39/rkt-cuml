@@ -5,7 +5,7 @@ the code.
 
 ## Project overview
 
-Racket bindings to NVIDIA cuML (RAPIDS 26.08), built on
+Racket bindings to NVIDIA cuML (RAPIDS 26.12), built on
 [rkt-raft](https://github.com/bkc39/rkt-raft): cuML runs on raft's device
 arrays, resources and jobs, and its errors are raft's. cuML is GPU-only.
 Scope: clustering (k-means, DBSCAN, single-linkage agglomerative,
@@ -215,9 +215,9 @@ only.
 A short (atomic) call is for sub-millisecond work only; anything longer is a
 job.
 
-The pin is rkt-raft v0.3 (c2bc450) for cuml-neighbors-lib, cuml-lib,
-cuml-test and cuml-doc; the other packages still declare 0.2, which 0.3
-satisfies. 0.3 adds CSR deposits (`raftrkt::deposit_csr`,
+The pin is rkt-raft 0.3 as ported to RAPIDS 26.12. cuml-neighbors-lib,
+cuml-lib, cuml-test and cuml-doc declare 0.3; the other packages still
+declare 0.2, which 0.3 satisfies. 0.3 adds CSR deposits (`raftrkt::deposit_csr`,
 `deposit->device-csr-matrix`) and cuts a native message to its first
 non-blank line (raft #69).
 
@@ -459,7 +459,7 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   when landmark 0 owns no rows, duplicated or not (U-N28), so for the build
   only the current device resource is a `front_padded_resource` over the
   previous one, which puts a zeroed 256-byte pad before each allocation and
-  strips it on free. rmm 26.08's `device_buffer` (under every
+  strips it on free. rmm 26.12's `device_buffer` (under every
   `device_uvector` and raft mdarray) keeps an owning `any_resource` copy of
   the resource it allocated from: a `resource_ref` converts to `any_resource`
   by copying its referent (CCCL `basic_any_value.h`, `__convert_from`), and
@@ -679,7 +679,7 @@ CI runs without it.
 `pattern-oracle-test.rkt` hold the exact cases, and its flake check runs the
 script under the flake's racket (`racketGate`).
 `no-twin-copies` refuses, under `cuml-test`, a `def host(`, `json.dump(` or `sys.argv[2]` in a `.py`
-file other than `python/twin_common.py`, and a quoted `"26.08.00"` or `"1.8.0"` in any file outside
+file other than `python/twin_common.py`, and a quoted `"26.12.00"` or `"1.8.0"` in any file outside
 `private/python-env.rkt`; it fails on a root without `cuml-test` and on a file grep cannot read;
 `scripts/no-twin-copies-test.rkt` runs it on the fixture tree `scripts/fixtures/no-twin-copies`
 and `scripts/no-noqa-test.rkt` runs `no-noqa` on a copy of the checkout's `.rkt` and `.scrbl` files
