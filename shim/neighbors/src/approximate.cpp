@@ -6,6 +6,7 @@
 #include <cuml/neighbors/knn.hpp>
 #include <format>
 #include <memory>
+#include <mutex>
 #include <raft/core/handle.hpp>
 #include <rmm/cuda_stream_view.hpp>
 #include <string>
@@ -15,6 +16,7 @@
 #include "cumlrkt/model.hpp"
 #include "cumlrkt/neighbors.h"
 #include "cumlrkt/support.hpp"
+#include "front_padded.hpp"
 #include "knn_device.hpp"
 #include "metrics.hpp"
 #include "neighbors_model.hpp"
@@ -122,15 +124,18 @@ std::unique_ptr<ML::knnIndex> built_ivf(const raft::handle_t& handle,
   return index;
 }
 
+}  // namespace
+
 rbc_index built_rbc(const raft::handle_t& handle,
                     const matrix<float, int64_t>& x, int32_t metric) {
+  static std::mutex build_lock;
+  const std::lock_guard<std::mutex> lock{build_lock};
+  const front_padded_window window;
   std::uintptr_t raw = 0;
   ML::rbc_build_index(handle, raw, x.data, x.n, x.d,
                       static_cast<ML::distance::DistanceType>(metric));
   return rbc_index(raw);
 }
-
-}  // namespace
 
 void require_algorithm_metric(int32_t algorithm, int32_t metric) {
   require_algorithm(algorithm);

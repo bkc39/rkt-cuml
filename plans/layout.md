@@ -4003,3 +4003,202 @@ recall 1.0, the ceiling, against a bar of .99.
 | uniform 16 | euclidean | .713 (.68) | .786 (.75) | .815 (.76) | .923 (.89) |
 | clustered 32 | euclidean | 1.000 (.99) | 1.000 (.99) | .950 (.88) | .950 (.89) |
 | normal 8 | euclidean | .830 (.79) | .928 (.89) | .903 (.88) | .959 (.93) |
+
+## Decisions recorded in leg N2 (#120): the radius graph
+
+The probes ran on a 3090 Ti against libcuml 26.8.0, cuVS 26.8.1, Python cuML 26.08.00 and sklearn 1.8.0.
+
+### Probes (3090 Ti; libcuml 26.8.0, cuVS 26.8.1, Python cuML 26.08.00, sklearn 1.8.0)
+
+**P1. What Python cuML offers** (`p1_surface.py`)
+- **Surface.** Only `NearestNeighbors.radius_neighbors_graph(X=None, radius=None)`, with the constructor's `radius=1.0` as the default.
+  - There is no `mode`: passing it raises `TypeError` "unexpected keyword argument 'mode'".
+  - There is no `radius_neighbors`.
+- **Non-rbc fits work.** brute, auto and ivfflat fits build a temporary RBC index per call. All four algorithms give the same nnz: 597 in query mode and 4440 in self mode.
+- **Result dtypes.** A CuPy CSR with float64 data (`cp.ones`) and int32 indices and indptr (CuPy downcasts cuVS's int64).
+- **Row order.** Query rows are unsorted (0 of 50 ascending). Self-mode rows come out sorted as a side effect of `setdiag(0)` then `eliminate_zeros()`.
+- **Metrics.** Anything other than l2 or euclidean is refused: haversine (even on an rbc fit), manhattan and cosine all get "doesn't support metric=…". minkowski at p 2 is accepted.
+- **Radius values.**
+  - radius ≤ 0 is refused.
+  - NaN is accepted and returns an empty graph (U-N26).
+  - inf, 1e20 or anything ≥ 3.0370004e9 returns garbage (U-N25).
+- **Dimensions.** On brute fits, d = 1, 3, 4 and 8 are all accepted.
+- **Self mode.** Self is excluded by index, and duplicates are kept: with 10 duplicated rows, row 0 = `[10]` and row 10 = `[0]`.
+
+**P2. Upstream** (`knn.hpp:76-105`, `knn.cu:206`, cuVS `ball_cover.cuh:313-342`, `registers.cuh:567-700, 1306-1420`)
+- **Calling convention.** `rbc_radius_neighbors_graph` takes two calls:
+  - The first passes `adj_indices=NULL`, `nnz=0` and gets int64 `adj_indptr[m+1]`.
+  - The second fills int64 `adj_indices[nnz]`.
+  - It returns no distances.
+- **`eps_nn` checks.** It asserts `index.n == query.extent(1)` and an L2Sqrt metric, so haversine is unreachable.
+- **Membership.** `dist <= eps2`, where `dist` is the unexpanded float32 Σ(q−x)² and `eps2 = eps*eps` in float32. A point exactly at the radius is in.
+- **Pruning uses the build's expanded-L2 distances:** `R_radius`, `R_1nn_dists`, `lane_R_dist_sq <= (eps+R)²` and `cur_R_dist − min_warp_dist <= eps`. This is the source of U-N24.
+- **Padding.** Lanes past `R_size` use the sentinel `float(INT64_MAX)` as their distance, which counts as in range once `eps2 ≥ 2⁶³`. This is U-N25.
+- **Other details.**
+  - Indices are cast to `uint32` (latent; `require_index` keeps n ≤ 2³¹−1).
+  - The build is seeded (`RngState(12345)`).
+  - There is no width limit, so U-N20 does not apply.
+- **Cost.** At n = 10⁶, d = 2: build 0.02 s, self query 0.03 s, nnz 13.5 M. At 4·10⁶: 0.11 s and 0.24 s (`p5_det_time.py`).
+
+**P3. Python cuML's membership against a float32 emulation** (`p9_emul.py`)
+- The emulation is s = fl32(Σ fl32(fl32(q−x)²)) in column order, kept when s ≤ fl32(fl32(r)²).
+- Python's set equals it exactly in 27 of 27 configurations: d 1–3 × {uniform, grid, dyadic} × 3 radii. That includes 26 679 pairs exactly on the boundary.
+- Grid at r = √2: float32(√2)² < 2, so diagonal neighbours are out, both in Python and in the emulation.
+
+**P4. U-N24, missed neighbours** (`p2_exact.py`, `p10_self.py`, `p11_small.py`)
+- Python never returns a pair outside the emulated set (py_extra = 0 on every case).
+- It does miss pairs:
+
+| case | pairs missed (true pairs inside the tight band) | rows missing themselves |
+|---|---|---|
+| σ 1e-3 clusters, n 20 000, 500 queries, offset 0, r 1e-3 | 4 065 of 112 156 | 3/500 |
+| same, offset 1000, r 0.1 | 194 731 of 548 417 | 86/500 |
+| same, offset 1000, r 1e-3 | — | 419/500 (314 rows empty) |
+| small case: n 4000, 200 queries, d 2, offset 1000, r 1e-2 | 25 146 of 100 212 | — |
+| small case: d 1, offset 0, r 1e-3 | 2 135 of 50 784 | — |
+
+- Uniform data at d 1–8: no misses.
+
+**P5. U-N25, large radii** (`p4_huge.py`)
+- The threshold is fl32(√INT64_MAX) = 3.0370004e9.
+- At 3.037e9 the degrees are 400 = n, which is correct.
+- At 3.0373e9 and above, the degrees are 768 > n, with 1 840 duplicates in 3 840 entries.
+
+**P6. Inflate, then filter** (`p3_inflate.py`)
+- eps_nn at r + δ, with δ = 2√γ_{d+3}·(M_X + M_Q), then keeping s ≤ e2, misses 0 pairs on all 12 cases.
+- The candidates grow by up to 9.4 M of the 10 M pairs at offset 1000 (δ 3.09) and 5× at offset 0 (δ 0.0072).
+
+**P7. Determinism** (`p5_det_time.py`, `p6_det2.py`)
+- The same SHA-1 (`006889f693b4`) three times in one process and once in a fresh process.
+
+**P8. Edge cases** (`p8_edges.py`)
+- n = 1 and n = 2 work, and empty rows are returned.
+- 50 identical rows in self mode give nnz 2450 = 50·49.
+- On a grid, the boundary is inclusive.
+
+**P9. sklearn** (`p7_sklearn.py`)
+- Signature: `radius_neighbors_graph(X=None, radius=None, mode='connectivity', sort_results=False)`.
+- The boundary is inclusive (≤).
+- Self is excluded by index, and duplicates are kept.
+- Distance mode stores explicit zeros: 6 of 10 entries.
+- Rows are unsorted, and `sort_results` sorts them by distance.
+- Data are float64 and indices int32. Every metric is accepted, haversine included.
+
+**P10. U-N28, the empty landmark 0** (`n2-fix-r0`; compute-sanitizer memcheck on `rbc_build_index`)
+- `compute_landmark_radii` reads `R_1nn_dists[R_indptr[1]−1]` = `R_1nn_dists[-1]` when landmark 0 owns no rows: "Invalid __global__ read of size 4 … 4 bytes before the nearest allocation". It faults only when those bytes are unmapped (1 in 16 to 1 in 40 RG1 runs).
+- Duplicates empty it: RG1's d 1 grid self case, and 400 rows cycling 4 or 8 distinct values.
+- So do distinct rows. Offset-clustered (σ 1e-3, 8 clusters, n 4000, duplicates removed): d 1 at offset 1000 in 5 of 5 seeds, d 2 at offset 100 in 1 of 5, none at offset 0 or d 3. Deduplicating the rows is not enough.
+- An empty landmark i > 0 reads landmark i−1's last entry, in bounds. Its radius only gates the scan of its own rows (`registers.cuh` lines 101, 354, 491), which are none, so the wrong value is harmless.
+
+
+### Refusals, in order (`exn:fail:cuml` kind `'logic`, "nearest-neighbors-radius-neighbors-graph: …")
+
+**Racket side**
+
+| # | condition | message |
+|---|---|---|
+| R1 | result is not a result | `result: expected a nearest-neighbors-result, got ~e` |
+| R2 | X is not `#f` or a float matrix | the kneighbors message |
+| R3 | bad mode | `mode: expected 'connectivity or 'distance, got ~e` |
+| R4 | bad radius (the given one, else the result's, re-checked) | `radius: expected a positive finite real, got ~e`; `radius: expected a positive real representable as a nonzero flonum, got ~e`; `radius: ~a overflows float32`; `radius: ~a rounds to 0 in float32` |
+| R5 | the result's X | as kneighbors (float32 device-matrix, shape `(n-samples-fit n-features-in)`) |
+| R6 | X's columns, then its rows | as kneighbors |
+| R7 | effective metric is not euclidean | `metric: the radius graph searches 'euclidean only, got '~a` |
+| R8 | d > 3 | `result: X: expected at most 3 columns for a radius search, got ~a` |
+| R9 | the index | `index-anchor` exactly as kneighbors: brute-index, not native, released, kind |
+
+**Shim side**, in this order, with every refusal before any eps_nn call or index build:
+
+| # | condition | message |
+|---|---|---|
+| S1 | layout not 1 or 2 | `layout: expected 1 (connectivity) or 2 (distance), got L` |
+| S2 | metric code ≠ 1 | `metric: expected 1 (euclidean) for a radius search, got C` |
+| S3 | radius is not finite and > 0, or its float32 rounding is 0 or inf | `radius: expected a positive finite real whose float32 rounding is positive and finite, got R` |
+| S4 | algorithm and model | kneighbors' checks: none under brute, `use_model`, `require_model_matches` |
+| S5 | the fitted rows | kneighbors' `require_rows`, then `result: expected at most 3 columns for a radius search, got D` |
+| S6 | the query | staged, columns, `require_index`, `require_bounded`, `require_searchable` |
+| S7 | r′² ≥ 2⁶³ (U-N25) | `radius: R plus the ball cover's rounding allowance A is at least 3037000448; lower #:radius or centre X` |
+| S8 | after the counting sweep, nnz > 2³¹−1 | `radius: the graph would hold N entries, more than 2147483647; lower #:radius` |
+
+- **Temporary index (U-N15).** It is built after S7. Its refusals (euclidean, d ≤ 3, n ≥ 1) were already made, and it is held by `rbc_index` (RAII).
+- **Out of memory.** An allocation failure surfaces as raft's kind `'oom`, and nothing is held afterwards.
+
+### Native algorithm (`radius.cpp`, `radius_graph.cpp`)
+
+1. **Checks** S1–S7. S7 tests r′ = fl32(r) ⊕↑ `pruning_allowance`(M_X, d, r), (4√γ_{d+3} + 2⁻¹⁹)·M_X + 2⁻²⁰·r + 2⁻⁷⁰, M_X the fitted rows' largest norm (N2-s).
+2. **Index:** the rbc model's own index under a shared `use_model` lock, else a temporary `built_rbc(x, EUCLIDEAN)`. `built_rbc` builds inside a `front_padded_window` (U-N28, N2-r).
+3. **Pass 1** of `rbc_radius_neighbors_graph` over all m rows at r′, giving candidate counts (int64).
+4. **Batching.** Split the rows into consecutive batches of at most `most_radius_candidates` candidates (a single row over the budget goes alone). For each batch:
+   - rebase its indptr slice to 0;
+   - run pass 2 on the sub-query;
+   - count the kept pairs per row with the exact test (skipping j = i in self mode).
+5. **Size check.** Exclusive-scan the kept counts to get the int32 indptr and nnz, then apply S8.
+6. **Fill sweep.** Rerun pass 2 per batch and fill the int32 indices and float32 data: `__fsqrt_rn(s)` or 1.0f. If everything fit in one batch, reuse those candidates instead.
+7. **Sort** each row ascending by column (a stable segmented sort).
+8. **Publish:** `settle`, then `deposit_csr` (m × n).
+
+### Laws (ids only here; test titles state the law)
+
+**Oracles**
+- **E (exact).** The float32 emulation with `flsingle`, in `private/neighbors-radius-oracle.rkt`: d = flsingle(q − x), s = flsingle(s + flsingle(d·d)), e2 = flsingle(r32·r32), r32 = flsingle(real->double-flonum radius), data = flsingle(flsqrt s). With float32 inputs, a double operation followed by `flsingle` is correctly rounded in each case.
+- **X.** Exact rationals.
+- **P.** Parity with Python cuML.
+- **K.** Parity with sklearn.
+- **N0ε.** N0's expanded-L2 bound, `exact-terms`.
+
+**Fixtures** come from `neighbors-data` kinds (`uniform`, `grid`, `dyadic`, `duplicates`, plus the new `offset-clustered n d offset seed` with σ 1e-3 around 8 N(0,1) centres). They are built inside test bodies, never at module level.
+
+| law | statement | oracle, bound | test file |
+|---|---|---|---|
+| RG1 | The graph equals the referee's CSR bitwise: indptr, indices (ascending) and data. Covers d 1–3 × {uniform, grid at r 1, √2, 2, dyadic at r ¼, ½, 1, duplicates} × both modes, with 200 queries on 2000 rows and self mode on 1000 rows. | E, exact | `neighbors-radius-referee-{1d,2d,3d}-test.rkt` (split by d, N2-p) |
+| RG2 | RG1 on the U-N24 cases: offset-clustered n 4000 × 200 queries, d 1–3, offsets 0, 100, 1000, r 1e-3 and 1e-2, seeds 1 and 2; self mode at n 2000, d 2. | E, exact (Python misses up to 35% here, §0) | `neighbors-radius-offset-test.rkt` |
+| RG3 | Every entry has exact d² ≤ r²(1+γ_{d+4}) + (d+2)·2⁻¹⁴⁹, and every non-entry has d² ≥ r²(1−γ_{d+4}) − (d+2)·2⁻¹⁴⁹. Distance data satisfy \|v − d\| ≤ γ_{d+2}·d + √((d+1)·2⁻¹⁴⁹). | X, those bounds | `neighbors-radius-law-test.rkt` |
+| RG4 | Self mode never holds (i,i), and a duplicate row's twin is held. n = 1 gives an empty 1×1 graph. 50 identical rows at r 1e-3 give nnz 2450. | exact | law-test |
+| RG5 | The graph is identical across fits `'brute`, `'rbc`, `'auto` (either resolution) and `'ivfflat` on the same X. | exact | law-test |
+| RG6 | A float64 X and query give the graph of their float32 rounding, bitwise. | exact | law-test |
+| RG7 | Permuting the fitted rows by π maps column j to π(j) (rows re-sorted). Permuting the query rows permutes the rows. | exact | law-test |
+| RG8 | r₁ < r₂ implies G(r₁) ⊆ G(r₂). The (0, ε) radius over distinct rows gives an empty graph in query mode except exact matches. | exact | law-test |
+| RG9 | Shape (m n) or (n n); dtypes float32/int32/int32; indptr non-decreasing; rows strictly ascending; data all 1.0 under connectivity and ≥ 0 under distance. | exact | law-test |
+| RG10 | Consistency with the knn graph: on a brute fit, every j in kneighbors row i with D_ij + ε_ij < r (ε from N0ε as a distance) is in radius row i, and \|row i\| ≥ that count. | N0ε | law-test |
+| RG11 | Python cuML (`algorithm` 'rbc and 'brute): Python's rows ⊆ ours on every case. They are equal on uniform, grid and dyadic (probed equal in 27/27). Shape equal; ours float32 1.0 against Python's float64 1.0. | P, exact sets | `neighbors-radius-twin-test.rkt` |
+| RG12 | Upstream pins, as records, not parity: Python misses > 0 rows on offset-clustered seed 1, d 2, offset 1000, r 1e-2, and has degree > n at r 3.0373e9 (an upstream fix makes this fail and is noticed); ours equals RG1 there or is refused by S7. | P | twin-test |
+| RG13 | sklearn (distance mode, float64 X): per row, the symmetric difference of column sets ⊆ RG3's band pairs; shared data within γ_{d+2}·d + 2⁻⁴⁵·d. | K, RG3 band | `neighbors-radius-twin-sklearn-test.rkt` |
+| RG14 | Every refusal R1–R9 and S3, S7 in order, under the caller's name and kind `'logic`, in both dtypes. Forged results (shape, metric code, released index, other rows) are refused as under kneighbors. | exact messages | `neighbors-radius-refusal-test.rkt` |
+| RG15 | S8 at n 46 342 self, radius 2 on uniform [0,1)²: 2 147 534 622 entries are refused, and the pool returns to its level. At n 46 341 it is accepted only by the gtest (the Racket test skips deposits that large). | exact | `neighbors-radius-size-test.rkt` |
+| RG16 | Memory: 100 rounds of the radius graph in both modes (query and self, a brute fit with its temporary index, and an rbc fit) plus refusals R7, S7 and S8-lite; `buffers-per-round` +6 (two graphs × 3); refusals drop 0 buffers; pool and process flat. | exact counts | `neighbors-memory-test.rkt` |
+| RG17 | Bitwise repeats within the process and across 2 fresh processes. | exact | `neighbors-determinism-data` configs |
+| RG18 | `(radius-neighbors-graph e X)` equals the procedure. The params twin binds `radius` (drop it from `#:unbound`). | exact | `nearest-neighbors-estimator-test.rkt`, `neighbors-twin-test.rkt` |
+| RG19 | The manual's examples (§4) evaluate to the pinned values. | exact | `neighbors-docs-test.rkt` |
+
+**gtests** (`shim/neighbors/tests/radius_test.cpp`)
+- `PruningAllowance`: the formula's values.
+- `Sentinel`: refuses at fl32(r′)² ≥ 2⁶³ and accepts one ulp below.
+- `FilterBitwise`: the device filter against a host emulation, including boundary pairs and subnormal underflow.
+- `SelfDrop`.
+- `BatchesAgree`: a budget of 7 candidates equals the unbatched result, and a row above the budget goes alone.
+- `NnzLimit`: counts above int32 are refused before the output is allocated.
+- `RowsAscending`.
+
+**Timing.** Each file must stay under 45 s. RG1 and RG2 are split across two files because the Racket emulation is O(m·n·d). If a file runs over, split by d into `-1d`, `-2d` and `-3d` files (N2-p).
+
+### Decisions (ruled as recommended on #120)
+
+| id | question | recommendation | alternative |
+|---|---|---|---|
+| N2-a | Engine | Run rbc's radius search at r + δ, then filter with our exact float32 rule. It is exact (RG1, RG2), bitwise equal to Python where Python is right, and a strict superset where Python misses (U-N24). The cost is extra candidates on data far from the origin (up to dense at offset 1000). | Python's raw result: the RG1/RG2 law degrades to N0's expanded-L2 band, which is vacuous there (band 1.5 against r 0.1). Or our own brute radius kernel, which drops "over RBC". |
+| N2-b | Fits not made with rbc | Build a temporary rbc index per call, as Python does. | Refuse "radius-neighbors-graph needs a fit with #:algorithm 'rbc". |
+| N2-c | More than 3 columns | Refuse (R8, S5), per #120 and the epic. | Python's behaviour on non-rbc fits. eps_nn takes any d and was exact at d 4 and 8 in P2. |
+| N2-e | `#:mode` | Offer `'connectivity` (the default) and `'distance`, as sklearn and `kneighbors-graph` do. Under N2-a the distances come free. | Connectivity only (Python cuML). |
+| N2-f | `radius-neighbors` (ragged distances and indices) | Not in this leg: Python 26.08 has none, and the graph's rows carry the same data. | Add it, as sklearn's `return_distance` form. |
+| N2-g | Where the default radius lives | A `radius` hyperparameter (1.0, Python's and sklearn's default) and a result field; `#:radius #f` on the call reads it. The constructor gains a field, which is not breaking since the result is unreleased. | A required `#:radius` on the call only. |
+| N2-h | CSR dtypes | int32 indptr and indices with float32 data, as in N1-l. A graph of more than 2³¹−1 entries is refused (S8). | int64 throughout (cuVS's own), with no S8. The data could also be float64 (Python's `cp.ones`). |
+| N2-i | Row order | Ascending column index, one sort per row: canonical, and what makes RG1 and RG7 bitwise. | Candidate order (Python's query mode), or sklearn's `sort_results` by distance as a keyword. |
+| N2-j | Boundary rule | float32: fl32(Σ fl32((q−x)²)) ≤ fl32(fl32(r)²), with no contraction. This is Python's membership, bitwise. | sklearn's exact real d ≤ r, which needs a float64 recheck of near-boundary pairs. |
+| N2-l | Candidate memory | Batch query rows to 2²⁷ candidates (1 GiB) over two sweeps. Peak memory is O(budget + nnz), and S8 is reachable without 17 GB of scratch. | Materialise every candidate at once (8 bytes each, one sweep; out-of-memory before S8). |
+| N2-m | Radius ≥ 2^31.5 (U-N25) | Refuse (S7). | Clamp, computing the complete graph ourselves when r reaches the largest possible distance. |
+| N2-n | Example count | Three live examples per search entry (§4), without adding rkt-raft's three-example rule to AGENTS.md. | Adopt the rule repo-wide in AGENTS.md. |
+| N2-o | Guide chapter | None in N2. N5 (#123) owns "Neighbors" on digits (Q-N6), and digits' 64 columns cannot be radius-searched. | `guide/examples/neighbors.scrbl` now, on a 2–3 column set. |
+| N2-p | `test-gpu-part` | It is absent at 4a52314 (it lives in `svm-oracle.rkt` on PR #178). Split by file, as N1 did. | Hoist it to a shared module now, which conflicts with the SVM stack. |
+| N2-q | U-N16 (rbc kneighbors misses) | A follow-up issue: N2-a's allowance-and-filter approach could make rbc kneighbors exact too. | Do it in N2. |
+| N2-r | U-N28 (the build reads before `R_1nn_dists`) | The orchestrator's ruling: make the stray read land on zeroed memory we own. The index's arrays come from the current device resource (raft's `device_container_policy`), not the handle, so `built_rbc` installs a zero-front-padding resource over it for the build only, under a mutex; buffers free through the copy of the resource they hold. Covers N1b's rbc fits too. | Refuse inputs that empty landmark 0 (not checkable before the build), deduplicate the rows (P10: not enough), or patch cuVS. |
+| N2-s | Which norm sets δ | M_X, the fitted rows' largest norm, plus an absolute 2⁻⁷⁰. eps_nn's expanded-L2 values are the build's `R_radius` and `R_1nn_dists`, over fitted rows only; query–landmark distances use the unexpanded `EuclideanSqFunc`, whose relative error the 2⁻¹⁹·M_X + 2⁻²⁰·r slack covers wherever d(q, ℓ) ≤ r + 2·M_X. So one far query row neither densifies every row's candidates nor trips S7. 2⁻⁷⁰ covers squares on the subnormal grid, where the relative terms vanish. Fix round 1, after review; changes the spec's M = max(M_X, M_Q). | The spec's M = max(M_X, M_Q): a query row at 1.4e12 refuses a trivial graph by S7, and one at 1e6 makes every row's candidates dense. |

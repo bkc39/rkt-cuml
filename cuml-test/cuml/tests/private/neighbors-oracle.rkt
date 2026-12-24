@@ -21,7 +21,9 @@
          ratio-of
          sorted-columns
          tie-equal?
-         u)
+         u
+         γ
+         η)
 
 (define u (inexact->exact (unit-roundoff 'float32)))
 (define η (expt 2 -149))

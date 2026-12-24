@@ -13,6 +13,7 @@
 (provide cuml-neighbors-fit-job
          cuml-neighbors-kneighbors-job
          cuml-neighbors-model-release-job
+         cuml-neighbors-radius-graph-job
          libcuml-version)
 
 (define-runtime-path native-libs-dir "../native-libs")
@@ -32,6 +33,12 @@
             library
             "cuml_neighbors_kneighbors_job"
             (handle view view view deposit _int32 _int32 _double _int32 _int32)
+            #:exn exn:fail:cuml)
+
+(define-job cuml-neighbors-radius-graph-job
+            library
+            "cuml_neighbors_radius_graph_job"
+            (handle view view view deposit _int32 _double _int32 _int32)
             #:exn exn:fail:cuml)
 
 (define-job cuml-neighbors-model-release-job

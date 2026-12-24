@@ -70,8 +70,8 @@ An estimator that gives class scores: the methods @racket[predict-proba],
 
 @defthing[gen:neighbors any/c]{
 
-Searches fitted rows: the method @racket[kneighbors], required, and @racket[kneighbors-graph],
-optional.}
+Searches fitted rows: the method @racket[kneighbors], required, and @racket[kneighbors-graph] and
+@racket[radius-neighbors-graph], optional.}
 
 @deftogether[(@defproc[(estimator? [v any/c]) boolean?]
               @defproc[(predictor? [v any/c]) boolean?]
@@ -158,14 +158,20 @@ The class probabilities of @racket[X], their logarithms, and the scores they com
 The distances and indices of the nearest fitted rows; without @racket[X], of each fitted row but
 itself.}
 
-@defproc[(kneighbors-graph [neighbors neighbors?]
-                           [X any/c #f]
-                           [#:n-neighbors n-neighbors (or/c #f exact-positive-integer?) #f]
-                           [#:mode mode (or/c 'connectivity 'distance) 'connectivity])
-         any/c]{
+@deftogether[(@defproc[(kneighbors-graph
+                        [neighbors neighbors?] [X any/c #f]
+                        [#:n-neighbors n-neighbors (or/c #f exact-positive-integer?) #f]
+                        [#:mode mode (or/c 'connectivity 'distance) 'connectivity])
+                       any/c]
+              @defproc[(radius-neighbors-graph
+                        [neighbors neighbors?] [X any/c #f]
+                        [#:radius radius (or/c #f (and/c real? positive? (</c +inf.0))) #f]
+                        [#:mode mode (or/c 'connectivity 'distance) 'connectivity])
+                       any/c])]{
 
-The same search as a sparse graph: row i holds the neighbours of row i of @racket[X], or of fitted
-row i without @racket[X], weighted by distance under @racket['distance] and by 1 otherwise.}
+The search as a sparse graph, of the nearest fitted rows or of those within @racket[radius]: row i
+holds the neighbours of row i of @racket[X], or of fitted row i (itself excluded) without
+@racket[X], weighted by distance under @racket['distance] and by 1 otherwise.}
 
 @defproc[(score [scorer scorer?]
                 [X any/c]

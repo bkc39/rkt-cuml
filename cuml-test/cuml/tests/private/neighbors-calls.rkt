@@ -3,7 +3,8 @@
 (require (only-in cuml/neighbors
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
-                  nearest-neighbors-kneighbors-graph)
+                  nearest-neighbors-kneighbors-graph
+                  nearest-neighbors-radius-neighbors-graph)
          (only-in racket/function negate)
          (only-in racket/list append* splitf-at)
          (only-in racket/match match)
@@ -15,6 +16,7 @@
          keyword-call
          message-of
          on
+         radius-searches
          refused
          search-prefix
          searches)
@@ -23,6 +25,8 @@
   (check-cuml-error 'logic message thunk))
 
 (define searches (list nearest-neighbors-kneighbors nearest-neighbors-kneighbors-graph))
+
+(define radius-searches (list nearest-neighbors-radius-neighbors-graph))
 
 (define (search-prefix search-with)
   (string-append (symbol->string (object-name search-with)) ": "))
@@ -79,6 +83,30 @@
     [`(other-rows ,n ,d)
      (format "result: expected the rows the index was built on, got other rows of ~a by ~a" n d)]
     ['(released) "model: expected a live model, got a released one"]
+    [`(result ,v) (format "result: expected a nearest-neighbors-result, got ~e" v)]
+    [`(x ,v) (format "X: expected #f or a device-matrix of float32 or float64, got ~e" v)]
+    [`(mode ,v) (format "mode: expected 'connectivity or 'distance, got ~e" v)]
+    [`(fitted-shape ,n ,d ,got-n ,got-d)
+     (format "result: X: expected shape (~a ~a) (n-samples-fit by n-features-in), got (~a ~a)"
+             n
+             d
+             got-n
+             got-d)]
+    [`(x-columns ,d ,got) (format "X: expected ~a columns, got ~a" d got)]
+    [`(x-rows ,got) (format "X: expected at least 1 row, got ~a" got)]
+    [`(radius ,v) (format "radius: expected a positive finite real, got ~e" v)]
+    [`(radius-flonum ,v)
+     (format "radius: expected a positive real representable as a nonzero flonum, got ~e" v)]
+    [`(radius-overflows ,v) (format "radius: ~a overflows float32" v)]
+    [`(radius-underflows ,v) (format "radius: ~a rounds to 0 in float32" v)]
+    [`(radius-metric ,metric)
+     (format "metric: the radius graph searches 'euclidean only, got '~a" metric)]
+    [`(radius-columns ,d)
+     (format "result: X: expected at most 3 columns for a radius search, got ~a" d)]
+    [`(padding ,radius)
+     (regexp (format (string-append "^radius: ~a plus the ball cover's rounding allowance [0-9.e+-]+ "
+                                    "is at least 3037000448; lower #:radius or centre X$")
+                     radius))]
     [`(padded ,k)
      (regexp (format (string-append "^X: row [0-9]+: the probed lists hold [0-9]+ rows, "
                                     "fewer than ~a; raise #:nprobe or lower #:nlist$")

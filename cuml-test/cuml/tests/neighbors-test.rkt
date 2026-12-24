@@ -24,6 +24,7 @@
 (test-case "the defaults are Python cuML's brute-force defaults"
   (check-equal? (nearest-neighbors-params)
                 #hasheq((n-neighbors . 5)
+                        (radius . 1.0)
                         (algorithm . auto)
                         (metric . euclidean)
                         (p . 2)

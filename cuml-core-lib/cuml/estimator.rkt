@@ -31,7 +31,8 @@
          gen:neighbors
          neighbors?
          kneighbors
-         kneighbors-graph)
+         kneighbors-graph
+         radius-neighbors-graph)
 
 (define-generics estimator
                  (fit estimator X [y] #:sample-weight [sample-weight])
@@ -73,6 +74,7 @@
 (define-generics neighbors
                  (kneighbors neighbors [X] #:n-neighbors [n-neighbors])
                  (kneighbors-graph neighbors [X] #:n-neighbors [n-neighbors] #:mode [mode])
+                 (radius-neighbors-graph neighbors [X] #:radius [radius] #:mode [mode])
                  #:requires (kneighbors))
 
 (define (keyword->symbol kw)

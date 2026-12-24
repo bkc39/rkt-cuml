@@ -1,10 +1,18 @@
 #lang racket/base
 
-(require (only-in cuml fit kneighbors native-model-released? nearest-neighbors with-native-models)
+(require (only-in cuml
+                  fit
+                  kneighbors
+                  kneighbors-graph
+                  native-model-released?
+                  nearest-neighbors
+                  radius-neighbors-graph
+                  with-native-models)
          (only-in cuml/neighbors
                   nearest-neighbors-fit
                   nearest-neighbors-kneighbors
                   nearest-neighbors-kneighbors-graph
+                  nearest-neighbors-radius-neighbors-graph
                   nearest-neighbors-result-effective-metric
                   nearest-neighbors-result-effective-p
                   nearest-neighbors-result-fit-method
@@ -58,12 +66,52 @@
   (check-equal?
    (device-csr-matrix->list* (nearest-neighbors-kneighbors-graph nn (Q) #:mode 'distance))
    '((0.5 1.1180340051651 0.0 0.0 0.0 0.0) (0.0 0.0 0.0 0.5 1.1180340051651 0.0)))
+  (check-equal? (device-csr-matrix->list* (nearest-neighbors-kneighbors-graph nn #:n-neighbors 1))
+                '((0.0 1.0 0.0 0.0 0.0 0.0) (1.0 0.0 0.0 0.0 0.0 0.0)
+                                            (1.0 0.0 0.0 0.0 0.0 0.0)
+                                            (0.0 0.0 0.0 0.0 1.0 0.0)
+                                            (0.0 0.0 0.0 1.0 0.0 0.0)
+                                            (0.0 0.0 0.0 1.0 0.0 0.0)))
   (check-cuml-error
    'logic
    "nearest-neighbors-kneighbors-graph: mode: expected 'connectivity or 'distance, got 'weights"
    (lambda () (nearest-neighbors-kneighbors-graph nn (Q) #:mode 'weights))))
 
+(define radius-1.5 '((1.0 1.0 1.0 0.0 0.0 0.0) (0.0 0.0 0.0 1.0 1.0 1.0)))
+
 (test-gpu "the manual: the estimator"
   (define-values (D* I*) (kneighbors (fit (nearest-neighbors #:n-neighbors 2) (X)) (Q)))
   (check-equal? (device-matrix->list* D*) '((0.5 1.1180340051651) (0.5 1.1180340051651)))
-  (check-equal? (device-matrix->list* I*) '((0 1) (3 4))))
+  (check-equal? (device-matrix->list* I*) '((0 1) (3 4)))
+  (check-equal?
+   (device-csr-matrix->list* (kneighbors-graph (fit (nearest-neighbors #:n-neighbors 2) (X)) (Q)))
+   (device-csr-matrix->list*
+    (nearest-neighbors-kneighbors-graph (nearest-neighbors-fit (X) #:n-neighbors 2) (Q))))
+  (check-equal?
+   (device-csr-matrix->list* (radius-neighbors-graph (fit (nearest-neighbors #:radius 1.5) (X)) (Q)))
+   radius-1.5))
+
+(test-gpu "the manual: the radius graph in both modes, self, and its refusals"
+  (define nn (nearest-neighbors-fit (X) #:n-neighbors 2))
+  (check-equal? (nearest-neighbors-result-fit-method nn) 'rbc)
+  (check-equal?
+   (device-csr-matrix->list* (nearest-neighbors-radius-neighbors-graph nn (Q) #:radius 1.5))
+   radius-1.5)
+  (check-equal? (device-csr-matrix->list*
+                 (nearest-neighbors-radius-neighbors-graph nn (Q) #:radius 1.5 #:mode 'distance))
+                '((0.5 1.1180340051651 1.5 0.0 0.0 0.0) (0.0 0.0 0.0 0.5 1.1180340051651 1.5)))
+  (check-equal? (device-csr-matrix->list* (nearest-neighbors-radius-neighbors-graph nn #:radius 1.0))
+                '((0.0 1.0 0.0 0.0 0.0 0.0) (1.0 0.0 0.0 0.0 0.0 0.0)
+                                            (0.0 0.0 0.0 0.0 0.0 0.0)
+                                            (0.0 0.0 0.0 0.0 1.0 0.0)
+                                            (0.0 0.0 0.0 1.0 0.0 0.0)
+                                            (0.0 0.0 0.0 0.0 0.0 0.0)))
+  (check-cuml-error
+   'logic
+   "nearest-neighbors-radius-neighbors-graph: radius: expected a positive finite real, got 0"
+   (lambda () (nearest-neighbors-radius-neighbors-graph nn (Q) #:radius 0)))
+  (check-cuml-error
+   'logic
+   "nearest-neighbors-radius-neighbors-graph: metric: the radius graph searches 'euclidean only, got 'manhattan"
+   (lambda ()
+     (nearest-neighbors-radius-neighbors-graph (nearest-neighbors-fit (X) #:metric 'manhattan) (Q)))))

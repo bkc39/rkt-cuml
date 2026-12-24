@@ -12,7 +12,7 @@
          (only-in "private/python-env.rkt" test-twin))
 
 (test-twin "the hyperparameters are Python cuML's"
-  (define theirs (neighbors-twin-params #:unbound '(radius algo-params metric-params n-jobs)))
+  (define theirs (neighbors-twin-params #:unbound '(algo-params metric-params n-jobs)))
   (check-equal? theirs
                 (for/hasheq ([(key value) (in-hash (nearest-neighbors-params))]
                              #:unless (memq key '(nlist nprobe M n-bits)))

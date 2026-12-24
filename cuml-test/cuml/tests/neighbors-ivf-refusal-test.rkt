@@ -132,9 +132,6 @@
       (refused (string-append (search-prefix search-with) message)
                (lambda () (search-with forged query))))))
 
-(define (index-of r)
-  (nearest-neighbors-result-index r))
-
 (test-gpu "a result's index is checked against the result before any search"
   (define X (X-of 'base 'float32))
   (define other-rows (X-of 'other 'float32))
@@ -142,17 +139,24 @@
   (define brute (nearest-neighbors-fit X #:algorithm 'brute))
   (define rbc (nearest-neighbors-fit X #:algorithm 'rbc))
   (define released (nearest-neighbors-fit X #:algorithm 'ivfflat))
-  (native-model-release! (index-of released))
+  (native-model-release! (nearest-neighbors-result-index released))
   (with-native-models
-   ([ivf-index (index-of ivfflat)]
-    [rbc-index (index-of rbc)]
-    [fewer (index-of (nearest-neighbors-fit (on (take base-rows 39) 'float32) #:algorithm 'ivfflat))]
+   ([ivf-index (nearest-neighbors-result-index ivfflat)]
+    [rbc-index (nearest-neighbors-result-index rbc)]
+    [fewer
+     (nearest-neighbors-result-index (nearest-neighbors-fit (on (take base-rows 39) 'float32)
+                                                            #:algorithm 'ivfflat))]
     [narrower
-     (index-of (nearest-neighbors-fit (on (map cdr base-rows) 'float32) #:algorithm 'ivfflat))]
-    [squared (index-of (nearest-neighbors-fit X #:algorithm 'ivfflat #:metric 'sqeuclidean))]
-    [same-shape (index-of (nearest-neighbors-fit other-rows #:algorithm 'ivfflat))]
-    [rbc-same-shape (index-of (nearest-neighbors-fit other-rows #:algorithm 'rbc))]
-    [identical (index-of (nearest-neighbors-fit X #:algorithm 'ivfflat))])
+     (nearest-neighbors-result-index (nearest-neighbors-fit (on (map cdr base-rows) 'float32)
+                                                            #:algorithm 'ivfflat))]
+    [squared
+     (nearest-neighbors-result-index
+      (nearest-neighbors-fit X #:algorithm 'ivfflat #:metric 'sqeuclidean))]
+    [same-shape
+     (nearest-neighbors-result-index (nearest-neighbors-fit other-rows #:algorithm 'ivfflat))]
+    [rbc-same-shape
+     (nearest-neighbors-result-index (nearest-neighbors-fit other-rows #:algorithm 'rbc))]
+    [identical (nearest-neighbors-result-index (nearest-neighbors-fit X #:algorithm 'ivfflat))])
    (for ([row
           (in-list
            `(((not-native #f) ,(struct-copy nearest-neighbors-result ivfflat [index #f]))
@@ -178,12 +182,12 @@
   (define X (X-of 'base 'float32))
   (define-values (kept held)
     (let ([r (nearest-neighbors-fit X #:algorithm 'ivfflat)])
-      (values (index-of r) (make-weak-box (nearest-neighbors-result-X r)))))
+      (values (nearest-neighbors-result-index r) (make-weak-box (nearest-neighbors-result-X r)))))
   (drain-finalizers!)
   (check-not-false (weak-box-value held) "the index keeps its X alive")
   (define later (nearest-neighbors-fit X #:algorithm 'ivfflat))
   (with-native-models
-   ([kept-index kept] [later-index (index-of later)])
+   ([kept-index kept] [later-index (nearest-neighbors-result-index later)])
    (refuse-searches '(other-rows 40 3)
                     (struct-copy nearest-neighbors-result later [index kept-index]))))
 
@@ -201,7 +205,7 @@
     (test-case (format "~a ~a" algorithm how)
       (define-values (kept held)
         (let ([r (nearest-neighbors-fit X #:algorithm algorithm)])
-          (values (index-of r) (make-weak-box (nearest-neighbors-result-X r)))))
+          (values (nearest-neighbors-result-index r) (make-weak-box (nearest-neighbors-result-X r)))))
       (release-by how kept)
       (drain-finalizers!)
       (check-false (weak-box-value held) "a released index holds no X")

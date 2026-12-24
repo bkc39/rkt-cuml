@@ -5,7 +5,11 @@
          (only-in cuml/core/private/hyperparameters bound-params define-codes define-hyperparameters)
          (only-in cuml/core/private/logic-error logic-error)
          (only-in cuml/core/private/model deposit->native-model/who live-anchor/who)
-         (only-in cuml/core/private/scalars bounded-count/who flonum-of)
+         (only-in cuml/core/private/scalars
+                  bounded-count/who
+                  flonum-of
+                  narrowed/who
+                  positive-value/who)
          (only-in racket/function curry)
          (only-in racket/match match match* match-define struct*)
          (only-in racket/string string-join)
@@ -14,7 +18,8 @@
          (only-in "native.rkt"
                   cuml-neighbors-fit-job
                   cuml-neighbors-kneighbors-job
-                  cuml-neighbors-model-release-job))
+                  cuml-neighbors-model-release-job
+                  cuml-neighbors-radius-graph-job))
 
 (provide algorithm-code
          metric-code
@@ -25,10 +30,13 @@
          nearest-neighbors-kneighbors-graph
          nearest-neighbors-kneighbors-graph/who
          nearest-neighbors-kneighbors/who
-         nearest-neighbors-params)
+         nearest-neighbors-params
+         nearest-neighbors-radius-neighbors-graph
+         nearest-neighbors-radius-neighbors-graph/who)
 
 (define-hyperparameters nearest-neighbors-params
   [n-neighbors 5]
+  [radius 1.0]
   [algorithm 'auto]
   [metric 'euclidean]
   [p 2]
@@ -55,7 +63,14 @@
 (define-codes graph-layout [matrices 0] [connectivity 1] [distance 2])
 
 (struct nearest-neighbors-result
-        (X n-samples-fit n-features-in n-neighbors effective-metric effective-p fit-method index))
+        (X n-samples-fit
+           n-features-in
+           n-neighbors
+           radius
+           effective-metric
+           effective-p
+           fit-method
+           index))
 
 (define aliases
   '((l2 . euclidean) (l1 . manhattan)
@@ -219,6 +234,9 @@
     (logic-error "~a: X: expected at least 1 row, got 0" who))
   (values rows columns))
 
+(define/who (radius-value who v)
+  (narrowed/who who 'radius (positive-value/who who 'radius v) 'float32 #:positive #t))
+
 (define/who (nearest-neighbors-fit who
                                    X
                                    #:hyperparameters nearest-neighbors-params
@@ -227,6 +245,7 @@
     (logic-error "~a: X: expected a device-matrix of float32 or float64, got ~e" who X))
   (define params (bound-params nearest-neighbors-params))
   (define k (bounded-count/who who 'n-neighbors (hash-ref params 'n-neighbors)))
+  (define r (radius-value/who who (hash-ref params 'radius)))
   (define requested (algorithm-value/who who (hash-ref params 'algorithm)))
   (define named (metric-value/who who (hash-ref params 'metric)))
   (define p₀ (p-value/who who (hash-ref params 'p)))
@@ -268,6 +287,7 @@
                             rows
                             columns
                             k
+                            r
                             searched
                             searched-p
                             method
@@ -304,6 +324,26 @@
                   most
                   k)]))
 
+(define (check-fitted who fitted rows columns)
+  (unless (and (device-matrix? fitted) (eq? (dtype fitted) 'float32))
+    (logic-error "~a: result: X: expected a float32 device-matrix, got ~e" who fitted))
+  (define fitted-shape (shape fitted))
+  (unless (equal? fitted-shape (list rows columns))
+    (logic-error "~a: result: X: expected shape ~a (n-samples-fit by n-features-in), got ~a"
+                 who
+                 (list rows columns)
+                 fitted-shape)))
+
+(define (query-rows who X rows columns)
+  (cond
+    [(not X) rows]
+    [else
+     (match-define (list _ given) (shape X))
+     (unless (= given columns)
+       (logic-error "~a: X: expected ~a columns, got ~a" who columns given))
+     (define-values (queries _) (some-rows who X))
+     queries]))
+
 (define (searched who result X n-neighbors mode resources)
   (match-define (struct* nearest-neighbors-result
                          ([X fitted] [n-samples-fit rows]
@@ -314,27 +354,12 @@
                                      [fit-method method]
                                      [index index]))
     result)
-  (unless (and (device-matrix? fitted) (eq? (dtype fitted) 'float32))
-    (logic-error "~a: result: X: expected a float32 device-matrix, got ~e" who fitted))
-  (define fitted-shape (shape fitted))
-  (unless (equal? fitted-shape (list rows columns))
-    (logic-error "~a: result: X: expected shape ~a (n-samples-fit by n-features-in), got ~a"
-                 who
-                 (list rows columns)
-                 fitted-shape))
+  (check-fitted who fitted rows columns)
   (define searched-p
     (if (eq? metric 'minkowski)
         (p-value/who who p)
         0.0))
-  (define m
-    (cond
-      [(not X) rows]
-      [else
-       (match-define (list _ given) (shape X))
-       (unless (= given columns)
-         (logic-error "~a: X: expected ~a columns, got ~a" who columns given))
-       (define-values (queries _) (some-rows who X))
-       queries]))
+  (define m (query-rows who X rows columns))
   (define k
     (neighbour-count who (bounded-count/who who 'n-neighbors (or n-neighbors default-k)) rows X))
   (define anchor (index-anchor who method index))
@@ -358,6 +383,10 @@
   (unless (or (not X) (float-matrix? X))
     (logic-error "~a: X: expected #f or a device-matrix of float32 or float64, got ~e" who X)))
 
+(define (check-mode who mode)
+  (unless (memq mode '(connectivity distance))
+    (logic-error "~a: mode: expected 'connectivity or 'distance, got ~e" who mode)))
+
 (define/who (nearest-neighbors-kneighbors who
                                           result
                                           [X #f]
@@ -374,7 +403,49 @@
                                                 #:mode [mode 'connectivity]
                                                 #:resources [resources (current-device-resources)])
   (search-arguments who result X)
-  (unless (memq mode '(connectivity distance))
-    (logic-error "~a: mode: expected 'connectivity or 'distance, got ~e" who mode))
+  (check-mode who mode)
   (define-values (out extents) (searched who result X n-neighbors mode resources))
   (deposit->device-csr-matrix out #:shape extents))
+
+(define most-radius-columns 3)
+
+(define/who (nearest-neighbors-radius-neighbors-graph who
+                                                      result
+                                                      [X #f]
+                                                      #:radius [radius #f]
+                                                      #:mode [mode 'connectivity]
+                                                      #:resources
+                                                      [resources (current-device-resources)])
+  (search-arguments who result X)
+  (check-mode who mode)
+  (match-define (struct* nearest-neighbors-result
+                         ([X fitted] [n-samples-fit rows]
+                                     [n-features-in columns]
+                                     [effective-metric metric]
+                                     [fit-method method]
+                                     [index index]
+                                     [radius fitted-radius]))
+    result)
+  (define r (radius-value/who who (or radius fitted-radius)))
+  (check-fitted who fitted rows columns)
+  (define m (query-rows who X rows columns))
+  (unless (eq? metric 'euclidean)
+    (logic-error "~a: metric: the radius graph searches 'euclidean only, got '~a" who metric))
+  (when (> columns most-radius-columns)
+    (logic-error "~a: result: X: expected at most ~a columns for a radius search, got ~a"
+                 who
+                 most-radius-columns
+                 columns))
+  (define anchor (index-anchor who method index))
+  (define out (deposit-for/who who resources))
+  (cuml-neighbors-radius-graph-job who
+                                   resources
+                                   fitted
+                                   anchor
+                                   X
+                                   out
+                                   (metric-code metric)
+                                   r
+                                   (graph-layout mode)
+                                   (algorithm-code method))
+  (deposit->device-csr-matrix out #:shape (list m rows)))
