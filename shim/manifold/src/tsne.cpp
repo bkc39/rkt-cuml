@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
 #include <initializer_list>
 #include <limits>
@@ -13,7 +14,6 @@
 #include <optional>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/device_uvector.hpp>
 #include <utility>
 
@@ -186,7 +186,7 @@ std::optional<norm_bound> norm_bound_of(int32_t metric) {
 }
 
 void require_distance_bound(const matrix<float, int64_t>& x, int32_t metric,
-                            rmm::cuda_stream_view stream) {
+                            cuda::stream_ref stream) {
   const std::optional<norm_bound> b = norm_bound_of(metric);
   if (!b) {
     return;
@@ -202,7 +202,7 @@ void require_distance_bound(const matrix<float, int64_t>& x, int32_t metric,
 }
 
 void require_pca_spread(const matrix<float, int64_t>& x, int32_t init,
-                        rmm::cuda_stream_view stream) {
+                        cuda::stream_ref stream) {
   const double spread = init == CUML_MANIFOLD_TSNE_INIT_PCA
                             ? cumlrkt::total_spread(x.data, x.n, x.d, stream)
                             : 0;
@@ -259,7 +259,7 @@ void fit_into(const raft::handle_t& handle, const rr_view* x_view,
   require_numbers(r);
   const matrix<float, int64_t> x = float_rows(x_view, "X");
   require_shape(r, x);
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   require_scanned("X", x, r.metric, stream);
   require_distance_bound(x, r.metric, stream);
   require_pca_spread(x, r.init, stream);
@@ -275,7 +275,7 @@ void fit_into(const raft::handle_t& handle, const rr_view* x_view,
     to_columns<float>(handle, x.data, x.n, x.d, nullptr, columns.data(), 0);
     buffer<float> y = scratch<float>(x.n * embedding_dim, stream);
     raftrkt::cuda_check(
-        cudaMemsetAsync(y.data(), 0, y.size() * sizeof(float), stream.value()),
+        cudaMemsetAsync(y.data(), 0, y.size() * sizeof(float), stream.get()),
         "cudaMemsetAsync");
     ML::TSNE_fit(handle, columns.data(), y.data(), static_cast<int>(x.n),
                  static_cast<int>(x.d), nullptr, nullptr, p, &kl, &iterations);

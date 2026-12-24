@@ -4,12 +4,12 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
 #include <functional>
 #include <limits>
 #include <numbers>
 #include <optional>
-#include <rmm/cuda_stream_view.hpp>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -254,7 +254,7 @@ std::string solved_refusal(const std::vector<float>& host, int64_t n,
   try {
     manifold::require_solved(
         static_cast<const float*>(e.array.view.data), n, k, [] { return ""; },
-        rmm::cuda_stream_view{});
+        cuda::stream_ref{cudaStream_t{}});
   } catch (const std::logic_error& error) {
     return error.what();
   }
@@ -268,7 +268,7 @@ std::string zero_column_refusal(const std::vector<float>& columns, int64_t n,
   try {
     manifold::require_nonzero_columns(
         static_cast<const float*>(e.array.view.data), n, k,
-        [] { return "; advice"; }, rmm::cuda_stream_view{});
+        [] { return "; advice"; }, cuda::stream_ref{cudaStream_t{}});
   } catch (const std::logic_error& error) {
     return error.what();
   }
