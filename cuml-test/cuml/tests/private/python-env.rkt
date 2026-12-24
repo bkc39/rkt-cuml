@@ -30,7 +30,7 @@
          twin-params
          twin-results)
 
-(define python-cuml-version "26.08.00")
+(define python-cuml-version "26.12.00")
 
 (define python-sklearn-version "1.8.0")
 

@@ -2,4 +2,4 @@
 
 (provide cuml-pin)
 
-(define cuml-pin "26.08.00")
+(define cuml-pin "26.12.00")
