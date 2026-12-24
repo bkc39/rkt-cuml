@@ -1,11 +1,11 @@
 #include <cuml/linear_model/qn.h>
 
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/linear_model/glm.hpp>
 #include <memory>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 
 #include "cumlrkt/common.hpp"
@@ -28,7 +28,7 @@ namespace {
 template <typename T>
 buffer<T> decision_of(const raft::handle_t& handle, const matrix<T, int64_t>& x,
                       const matrix<T, int64_t>& coef, const T* intercept) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const int64_t outputs = coef.n;
   const int64_t classes = classes_of(outputs);
   buffer<T> params = scratch<T>((x.d + 1) * outputs, stream);
@@ -91,7 +91,7 @@ void labels_into(const raft::handle_t& handle, const rr_view* classes_view,
 template <typename T>
 void apply_into(const raft::handle_t& handle, const apply_views& views,
                 int32_t mode, rr_deposit* out) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const matrix<T, int64_t> coef = rows_of<T, int64_t>(
       views.coef, "coef", raftrkt::any_extent, raftrkt::any_extent);
   const matrix<T, int64_t> x =

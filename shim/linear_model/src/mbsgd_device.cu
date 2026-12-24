@@ -1,4 +1,3 @@
-#include <thrust/functional.h>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/iterator/discard_iterator.h>
 #include <thrust/iterator/transform_iterator.h>
@@ -8,6 +7,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cuda/std/functional>
 #include <raft/core/handle.hpp>
 #include <rmm/device_uvector.hpp>
 #include <rmm/exec_policy.hpp>
@@ -57,7 +57,7 @@ double mean_of(const raft::handle_t& handle, const T* y, int64_t n) {
       [=] __device__(int64_t i) -> double {
         return static_cast<double>(y[i]) / count;
       },
-      0.0, thrust::plus<double>());
+      0.0, cuda::std::plus<double>());
 }
 
 inline __device__ double row_loss(int32_t loss, double y, double z) {
@@ -116,7 +116,7 @@ struct max_and_max {
 template <typename T>
 magnitudes magnitudes_of(const raft::handle_t& handle, const T* v, int64_t n,
                          int64_t d, double centre) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const thrust::counting_iterator<int64_t> cells(0);
   rmm::device_uvector<thrust::pair<double, double>> columns(d, stream);
   thrust::reduce_by_key(
@@ -125,7 +125,7 @@ magnitudes magnitudes_of(const raft::handle_t& handle, const T* v, int64_t n,
       thrust::make_transform_iterator(cells + (n * d), column_of{n}),
       thrust::make_transform_iterator(cells, by_column<T>{v, n, d, centre}),
       thrust::make_discard_iterator(), columns.begin(),
-      thrust::equal_to<int64_t>{}, sum_and_max{});
+      cuda::std::equal_to<int64_t>{}, sum_and_max{});
   const thrust::pair<double, double> all =
       thrust::reduce(rmm::exec_policy(stream), columns.begin(), columns.end(),
                      thrust::pair<double, double>{0.0, 0.0}, max_and_max{});
@@ -150,7 +150,7 @@ double mean_loss(const raft::handle_t& handle, const T* x, const T* y,
         }
         return row_loss(loss, static_cast<double>(y[i]), z) / count;
       },
-      0.0, thrust::plus<double>());
+      0.0, cuda::std::plus<double>());
 }
 
 template <typename T, typename L>

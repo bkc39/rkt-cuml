@@ -23,13 +23,13 @@ inline void solved(cusolverStatus_t result) {
 
 inline cublasHandle_t cublas_on(const raft::handle_t& handle) {
   cublasHandle_t cublas = raft::resource::get_cublas_handle(handle);
-  blas(cublasSetStream(cublas, stream_of(handle).value()));
+  blas(cublasSetStream(cublas, stream_of(handle).get()));
   return cublas;
 }
 
 inline cusolverDnHandle_t cusolver_on(const raft::handle_t& handle) {
   cusolverDnHandle_t solver = raft::resource::get_cusolver_dn_handle(handle);
-  solved(cusolverDnSetStream(solver, stream_of(handle).value()));
+  solved(cusolverDnSetStream(solver, stream_of(handle).get()));
   return solver;
 }
 

@@ -1,12 +1,12 @@
 #include "fit_checks.hpp"
 
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
 #include <functional>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cusolver_dn_handle.hpp>
 #include <raft/linalg/detail/cusolver_wrappers.hpp>
-#include <rmm/cuda_stream_view.hpp>
 
 #include "cumlrkt/limits.hpp"
 #include "cumlrkt/linear_model.h"
@@ -66,7 +66,7 @@ checked_fit<T> checked_inputs(const raft::handle_t& handle,
   require_some("X", "column", x.d);
   require_index("X", x.n, x.d);
   require_codes();
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   require_finite("X", x, stream);
   require_finite_elements("y", y, x.n, stream);
   const double largest_weight =

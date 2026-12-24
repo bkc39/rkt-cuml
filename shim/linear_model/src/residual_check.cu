@@ -2,8 +2,8 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 #include <vector>
 
@@ -136,7 +136,7 @@ residual_terms residual_moments(const raft::handle_t& handle,
                                 const T* w, row_selection rows,
                                 const staging& s, const T* coef,
                                 bool fit_intercept) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const auto count = static_cast<int64_t>(s.kept.size());
   std::vector<power_of_two<T>> stage(count);
   std::vector<double> mean(count, 0.0);
@@ -170,7 +170,7 @@ residual_terms residual_moments(const raft::handle_t& handle,
                               (residual_threads / warp_lanes),
                           1, most_residual_blocks);
   centred_residuals<T>
-      <<<static_cast<unsigned>(blocks), residual_threads, 0, stream.value()>>>(
+      <<<static_cast<unsigned>(blocks), residual_threads, 0, stream.get()>>>(
           c, coef, target, rows, r.data());
   raftrkt::cuda_check(cudaGetLastError(), "centred_residuals");
   const std::vector<moment_sums> sums = column_reduce(

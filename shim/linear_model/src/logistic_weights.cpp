@@ -3,10 +3,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 #include <vector>
 
@@ -25,7 +25,7 @@ namespace cumlrkt::glm::logistic {
 namespace {
 
 std::vector<double> given_weights(const fit_views& v, int64_t k,
-                                  rmm::cuda_stream_view stream) {
+                                  cuda::stream_ref stream) {
   return to_host(
       raftrkt::vector_data<double, int32_t>(v.class_weight, "class-weight", k),
       k, stream);
@@ -57,7 +57,7 @@ std::optional<std::vector<double>> class_weights_of(
     const raft::handle_t& handle, const fit_views& views,
     const fit_options& options, const T* w, const dense_labels<L>& labels,
     const std::vector<L>& classes) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   if (options.class_mode == CUML_LINEAR_MODEL_CLASS_WEIGHT_GIVEN) {
     return given_weights(views, labels.k, stream);
   }
@@ -97,7 +97,7 @@ std::optional<weighted_rows> weighted_rows_of(
   if (w == nullptr && !cw) {
     return std::nullopt;
   }
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const auto n = static_cast<int64_t>(labels.codes.size());
   std::optional<buffer<double>> device_cw;
   if (cw) {

@@ -2,14 +2,14 @@
 #include <thrust/copy.h>
 #include <thrust/execution_policy.h>
 #include <thrust/find.h>
-#include <thrust/functional.h>
 #include <thrust/iterator/counting_iterator.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cuda/std/functional>
+#include <cuda/stream>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/exec_policy.hpp>
 #include <vector>
 
@@ -276,16 +276,16 @@ buffer<double> effective_weights(const raft::handle_t& handle, const T* w,
   return out;
 }
 
-std::vector<double> class_totals(rmm::cuda_stream_view stream,
-                                 const double* weights, const int32_t* codes,
-                                 row_selection rows, int64_t k) {
+std::vector<double> class_totals(cuda::stream_ref stream, const double* weights,
+                                 const int32_t* codes, row_selection rows,
+                                 int64_t k) {
   return column_reduce<column_lanes>(stream, rows, k,
                                      class_entry{weights, codes},
-                                     thrust::plus<double>{}, 0.0);
+                                     cuda::std::plus<double>{}, 0.0);
 }
 
 int64_t positive_weights(const double* weights, int64_t n, int64_t* index,
-                         rmm::cuda_stream_view stream) {
+                         cuda::stream_ref stream) {
   const auto begin = thrust::counting_iterator<int64_t>(0);
   const auto end = thrust::copy_if(rmm::exec_policy(stream), begin, begin + n,
                                    index, positive_weight{weights});
@@ -293,22 +293,22 @@ int64_t positive_weights(const double* weights, int64_t n, int64_t* index,
 }
 
 bool equal_weights(const double* weights, row_selection rows,
-                   rmm::cuda_stream_view stream) {
+                   cuda::stream_ref stream) {
   const range r = vector_reduce(stream, rows, weight_range{weights}, widen{},
                                 range{INFINITY, -INFINITY});
   return r.least == r.most;
 }
 
 double weight_sum(const double* weights, row_selection rows,
-                  rmm::cuda_stream_view stream) {
+                  cuda::stream_ref stream) {
   return vector_reduce(stream, rows, weight_entry{weights},
-                       thrust::plus<double>{}, 0.0);
+                       cuda::std::plus<double>{}, 0.0);
 }
 
 template <typename T>
 column_stats column_stats_of(const matrix<T, int64_t>& x, const double* weights,
                              row_selection rows, bool fit_intercept,
-                             rmm::cuda_stream_view stream) {
+                             cuda::stream_ref stream) {
   const int64_t reference =
       rows.index == nullptr ? 0 : to_host(rows.index, 1, stream)[0];
   const std::vector<first_sums> first = column_reduce<column_lanes>(
@@ -332,7 +332,7 @@ column_stats column_stats_of(const matrix<T, int64_t>& x, const double* weights,
         stream, rows, x.d,
         deviation_entry<T>{x.data, weights, means.data(), exponents.data(),
                            x.d},
-        thrust::plus<double>{}, 0.0);
+        cuda::std::plus<double>{}, 0.0);
   };
   const std::vector<double> square = squares(mean);
   const std::vector<double> centred_square =
@@ -386,15 +386,15 @@ void params_to_coef(const raft::handle_t& handle, const T* params,
                     const int64_t* slot, int64_t d, int64_t k, int shift,
                     bool fit_intercept, int64_t p, T* coef, T* intercept) {
   each(handle, d * k, unstaged_coef<T>{params, slot, d, k, shift, coef});
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   if (fit_intercept) {
     raftrkt::cuda_check(
         cudaMemcpyAsync(intercept, params + (p * k), k * sizeof(T),
-                        cudaMemcpyDeviceToDevice, stream.value()),
+                        cudaMemcpyDeviceToDevice, stream.get()),
         "cudaMemcpyAsync");
   } else {
     raftrkt::cuda_check(
-        cudaMemsetAsync(intercept, 0, k * sizeof(T), stream.value()),
+        cudaMemsetAsync(intercept, 0, k * sizeof(T), stream.get()),
         "cudaMemsetAsync");
   }
 }
@@ -402,7 +402,7 @@ void params_to_coef(const raft::handle_t& handle, const T* params,
 template <typename T>
 residual_sums residuals_of(const raft::handle_t& handle, const T* x, const T* y,
                            const T* w, const T* params, qn_shape shape) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   buffer<double> r = scratch<double>(shape.m * shape.k, stream);
   buffer<double> loss = scratch<double>(shape.m, stream);
   each(handle, shape.m,
@@ -411,7 +411,7 @@ residual_sums residuals_of(const raft::handle_t& handle, const T* x, const T* y,
   const std::vector<double> sums = column_reduce<column_lanes>(
       stream, row_selection{nullptr, shape.m}, cells + shape.k + 1,
       residual_entry<T>{x, r.data(), loss.data(), shape},
-      thrust::plus<double>{}, 0.0);
+      cuda::std::plus<double>{}, 0.0);
   return {
       std::vector<double>(sums.begin(), sums.begin() + cells),
       std::vector<double>(sums.begin() + cells, sums.begin() + cells + shape.k),
@@ -424,7 +424,7 @@ residual_sums residuals_of(const raft::handle_t& handle, const T* x, const T* y,
                                                const double*, int64_t);        \
   template column_stats column_stats_of<T>(const matrix<T, int64_t>&,          \
                                            const double*, row_selection, bool, \
-                                           rmm::cuda_stream_view);             \
+                                           cuda::stream_ref);                  \
   template void stage_rows<T>(const raft::handle_t&,                           \
                               const matrix<T, int64_t>&, row_selection,        \
                               const int64_t*, int64_t, int, T*);               \

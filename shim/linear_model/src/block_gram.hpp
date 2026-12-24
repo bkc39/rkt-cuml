@@ -3,7 +3,7 @@
 #include <cublas_v2.h>
 
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/stream>
 
 #include "ritz.hpp"
 
@@ -22,7 +22,7 @@ struct block_rows_of {
 };
 
 template <typename T>
-void narrow_block_grams(rmm::cuda_stream_view stream, block_rows_of<T> rows,
+void narrow_block_grams(cuda::stream_ref stream, block_rows_of<T> rows,
                         int64_t first, int64_t count, double* parts);
 
 template <typename U>

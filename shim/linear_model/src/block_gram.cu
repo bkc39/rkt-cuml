@@ -1,7 +1,7 @@
 #include <cublas_v2.h>
 
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/stream>
 #include <type_traits>
 
 #include "block_gram.hpp"
@@ -108,18 +108,16 @@ template void wide_block_grams<double>(cublasHandle_t, const double*, int64_t,
                                        int64_t, ritz::gram_batch, double*);
 
 template <typename T>
-void narrow_block_grams(rmm::cuda_stream_view stream, block_rows_of<T> rows,
+void narrow_block_grams(cuda::stream_ref stream, block_rows_of<T> rows,
                         int64_t first, int64_t count, double* parts) {
-  narrow_grams<T>
-      <<<static_cast<unsigned>(count), tile_rows, 0, stream.value()>>>(
-          rows, first, parts);
+  narrow_grams<T><<<static_cast<unsigned>(count), tile_rows, 0, stream.get()>>>(
+      rows, first, parts);
   raftrkt::cuda_check(cudaGetLastError(), "narrow_grams");
 }
 
-template void narrow_block_grams<float>(rmm::cuda_stream_view,
-                                        block_rows_of<float>, int64_t, int64_t,
-                                        double*);
-template void narrow_block_grams<double>(rmm::cuda_stream_view,
+template void narrow_block_grams<float>(cuda::stream_ref, block_rows_of<float>,
+                                        int64_t, int64_t, double*);
+template void narrow_block_grams<double>(cuda::stream_ref,
                                          block_rows_of<double>, int64_t,
                                          int64_t, double*);
 

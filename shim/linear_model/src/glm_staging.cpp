@@ -3,11 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
 #include <optional>
 #include <raft/core/handle.hpp>
 #include <ranges>
-#include <rmm/cuda_stream_view.hpp>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -40,7 +40,7 @@ struct stationarity_terms {
   std::string_view cause;
 };
 
-device_columns columns_of(const staging& s, rmm::cuda_stream_view stream) {
+device_columns columns_of(const staging& s, cuda::stream_ref stream) {
   std::vector<int> e(s.kept.size());
   std::ranges::transform(s.kept, e.begin(),
                          [&](int64_t j) { return s.column_exponent[j]; });
@@ -134,7 +134,7 @@ template <typename T>
 staging plan_staging(const raft::handle_t& handle, const matrix<T, int64_t>& x,
                      const T* y, const T* w, row_selection rows,
                      bool fit_intercept) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const profiles profile = column_profiles(x, w, rows, fit_intercept, stream);
   std::vector<int> unit(x.d);
   std::ranges::transform(profile.columns, unit.begin(), [](column_profile p) {
@@ -191,7 +191,7 @@ staged_problem<T> stage_problem(const raft::handle_t& handle,
                                 const matrix<T, int64_t>& x, const T* y,
                                 const T* w, const staging& s,
                                 row_selection rows) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   staged_problem<T> p{
       scratch<T>(rows.count * static_cast<int64_t>(s.kept.size()), stream),
       scratch<T>(rows.count, stream),
@@ -209,7 +209,7 @@ staged_problem<T> stage_problem(const raft::handle_t& handle,
 template <typename T>
 int64_t unstage_coef(const raft::handle_t& handle, const T* staged,
                      const staging& s, int64_t d, T* coef) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   std::vector<int64_t> slot(d, -1);
   std::vector<int> shift(s.kept.size());
   for (size_t k = 0; k < s.kept.size(); ++k) {
@@ -226,7 +226,7 @@ int64_t unstage_coef(const raft::handle_t& handle, const T* staged,
 
 template <typename T>
 void require_finite_solution(const T* staged, int64_t d, T intercept,
-                             glm_solver solver, rmm::cuda_stream_view stream) {
+                             glm_solver solver, cuda::stream_ref stream) {
   if (first_non_finite(staged, d, stream) >= 0 || !std::isfinite(intercept)) {
     throw logic_error(std::format(
         "X: the {} solve gave a non-finite coefficient", solver_name(solver)));
@@ -312,10 +312,9 @@ template int64_t unstage_coef<float>(const raft::handle_t&, const float*,
 template int64_t unstage_coef<double>(const raft::handle_t&, const double*,
                                       const staging&, int64_t, double*);
 template void require_finite_solution<float>(const float*, int64_t, float,
-                                             glm_solver, rmm::cuda_stream_view);
+                                             glm_solver, cuda::stream_ref);
 template void require_finite_solution<double>(const double*, int64_t, double,
-                                              glm_solver,
-                                              rmm::cuda_stream_view);
+                                              glm_solver, cuda::stream_ref);
 template void require_stationary<float>(double, glm_solver);
 template void require_stationary<double>(double, glm_solver);
 template void require_in_range<float>(int64_t, float);

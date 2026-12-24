@@ -4,7 +4,8 @@
 // column are multiplied by the row's weight, which cuML's softmax never reads.
 #pragma once
 
-#include <cub/cub.cuh>
+#include <cub/block/block_reduce.cuh>
+#include <cub/warp/warp_reduce.cuh>
 #include <cuda/functional>
 #include <cuml/common/utils.hpp>
 #include <glm/qn/glm_base.cuh>

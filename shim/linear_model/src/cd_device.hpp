@@ -3,9 +3,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <vector>
 
 #include "cumlrkt/support.hpp"
@@ -23,7 +23,7 @@ struct cd_centres {
 template <typename T>
 std::optional<cd_centres> centres_of(const T* y, const T* w, row_selection rows,
                                      const staging& s, bool fit_intercept,
-                                     rmm::cuda_stream_view stream);
+                                     cuda::stream_ref stream);
 
 template <typename T>
 double weighted_intercept(const cd_centres& c, const std::vector<T>& b,
@@ -42,8 +42,7 @@ staged_problem<T> stage_centred(const raft::handle_t& handle,
                                 const staging& s, const cd_centres& c);
 
 template <typename T>
-double weight_total(const T* w, row_selection rows,
-                    rmm::cuda_stream_view stream);
+double weight_total(const T* w, row_selection rows, cuda::stream_ref stream);
 
 template <typename T>
 staged_problem<T> stage_weighted(const raft::handle_t& handle,

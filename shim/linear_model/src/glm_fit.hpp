@@ -1,10 +1,10 @@
 #pragma once
 
 #include <cstdint>
+#include <cuda/stream>
 #include <functional>
 #include <memory>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 
 #include "cumlrkt/support.hpp"
 #include "fit_checks.hpp"
