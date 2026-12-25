@@ -99,7 +99,11 @@ both to the `tidy` target; `NO_LIBCUML` (preprocessing) links
 config needs Treelite and nvForest configs the prefix lacks). Shared C++
 lives in `shim/common/include/cumlrkt/` (`common.hpp`: the error slot,
 `check_abi`, `libcuml_release`, `on_floats`; `api.h`: `CUMLRKT_API`;
-`support.hpp`: `guarded`, `on_device`, `settle`, the shape and bound checks,
+`support.hpp`: `guarded`, `on_device`, `settle`, `with_cuda_errors` (in the
+`in_device_scope` every device entry but the probe's runs in: a CUDA error that
+cuVS's linked kernels throw as a plain `std::runtime_error` gets kind
+`'out-of-memory` when it names `cudaErrorMemoryAllocation`, else `'cuda`, U-N31),
+the shape and bound checks,
 `require_basis`, the bound on raft Lanczos's n·ncv basis, and
 `require_lanczos_rows`, the 2(nev + 1) rows below which cuVS's Lanczos
 reads past its basis, both shared by spectral clustering, UMAP's spectral
@@ -427,6 +431,8 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   IVF tests use recall bars (`neighbors-recall`), never twins. An ivfpq
   search can fail with a raw CUDA error that depends on earlier calls in
   the process (U-N23); it arrives as an `exn:fail:cuml` of kind `'cuda`.
+  ivfpq also refuses fewer rows than its codebooks need, by Python's rule
+  (`check-codebook-rows`, `require_codebook_rows`; U-N29).
 - *nn-rbc.* d ≤ 3 (refused at fit); when the searched width (k, k + 1 in
   self mode) exceeds the lesser of ⌊√n⌋ and 1024 (`most_rbc_width`; rbc
   returns garbage rows above it, U-N20) the search is brute force on the
@@ -687,7 +693,8 @@ file other than `python/twin_common.py`, and a quoted `"26.12.00"` or `"1.8.0"` 
 `private/python-env.rkt`; it fails on a root without `cuml-test` and on a file grep cannot read;
 `scripts/no-twin-copies-test.rkt` runs it on the fixture tree `scripts/fixtures/no-twin-copies`
 and `scripts/no-noqa-test.rkt` runs `no-noqa` on a copy of the checkout's `.rkt` and `.scrbl` files
-with `scripts/fixtures/no-noqa` added (both in the `test` gate and the `racket` flake check; an
+with `scripts/fixtures/no-noqa` added, and `scripts/timed-tests-test.rkt` runs `timed-tests.sh` on
+files that fail, crash, are killed and time out (all three in the `test` gate and the `racket` flake check; an
 unreadable-file case prints a `SKIP:` line when the file still reads, as under root).
 `no-noqa` and `no-twin-copies` source `scripts/grep-gate.sh`: `hits` (grep, failing on its exit
 status 2) and `refuse` (one line per hit whose `file:text` matches none of the anchored regexes

@@ -80,8 +80,9 @@ above 0, and it computes in float64.
    distances. A search row the probed lists cannot fill is refused.}
  @item{@racket['ivfpq] also compresses each row to @racket[M] codes of @racket[n-bits] bits:
    @racket[M] is at most d, @racket[#f] lets cuVS choose, and @racket[M], or cuVS's choice when
-   @racket[#f], times @racket[n-bits] must be a multiple of 8. At the default @racket[nlist] X needs
-   2@superscript{@racket[n-bits] + 1} rows: 512 at 8 bits. Its distances are approximate.}
+   @racket[#f], times @racket[n-bits] must be a multiple of 8. X needs
+   2@superscript{@racket[n-bits] + 1} rows, 512 at 8 bits, or 2@superscript{@racket[n-bits]} when it
+   has fewer than twice @racket[nlist]; with fewer the fit is refused. Its distances are approximate.}
  @item{@racket['rbc] (random ball cover) takes @racket['euclidean] or @racket['haversine] on at
    most 3 columns, exact to the rounding of the expanded form above; when k (k + 1 without X)
    exceeds the lesser of ⌊√n⌋ and 1024 it searches brute force.}

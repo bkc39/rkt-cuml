@@ -53,7 +53,7 @@
   `cuml_<family>_*`. The common entries are four explicit lines per family,
   not a macro.
 - **The cluster shim proves the pipeline only**: the ABI handshake,
-  `cuml_cluster_libcuml_version` ("26.08.00", formatted at compile time from
+  `cuml_cluster_libcuml_version` ("26.12.00", formatted at compile time from
   `cuml/version_config.hpp` as `raft-version` formats RAFT's) and
   `ML::Datasets::make_blobs`, bound both as a job (`define-job`) and as a
   short call (`with-array-views #:resources` + `status-checker`), so both
@@ -4202,3 +4202,14 @@ The probes ran on a 3090 Ti against libcuml 26.8.0, cuVS 26.8.1, Python cuML 26.
 | N2-q | U-N16 (rbc kneighbors misses) | A follow-up issue: N2-a's allowance-and-filter approach could make rbc kneighbors exact too. | Do it in N2. |
 | N2-r | U-N28 (the build reads before `R_1nn_dists`) | The orchestrator's ruling: make the stray read land on zeroed memory we own. The index's arrays come from the current device resource (raft's `device_container_policy`), not the handle, so `built_rbc` installs a zero-front-padding resource over it for the build only, under a mutex; buffers free through the copy of the resource they hold. Covers N1b's rbc fits too. | Refuse inputs that empty landmark 0 (not checkable before the build), deduplicate the rows (P10: not enough), or patch cuVS. |
 | N2-s | Which norm sets δ | M_X, the fitted rows' largest norm, plus an absolute 2⁻⁷⁰. eps_nn's expanded-L2 values are the build's `R_radius` and `R_1nn_dists`, over fitted rows only; query–landmark distances use the unexpanded `EuclideanSqFunc`, whose relative error the 2⁻¹⁹·M_X + 2⁻²⁰·r slack covers wherever d(q, ℓ) ≤ r + 2·M_X. So one far query row neither densifies every row's candidates nor trips S7. 2⁻⁷⁰ covers squares on the subnormal grid, where the relative terms vanish. Fix round 1, after review; changes the spec's M = max(M_X, M_Q). | The spec's M = max(M_X, M_Q): a query row at 1.4e12 refuses a trivial graph by S7, and one at 1e6 makes every row's candidates dense. |
+
+## Decisions recorded in the RAPIDS 26.12 bump (#194)
+
+- **raft before a release.** The flake pins rkt-raft at d9b2ef1, whose ABI version is 2, but its
+  `info.rkt` still says 0.3, as the published raft 0.3 does, whose ABI version is 1. Before any
+  release here, rkt-raft needs a new version, and every `("raft" #:version ...)` in our `info.rkt`
+  files (0.2 or 0.3 now) must name it: until then a catalog install can resolve to raft 0.3 and be
+  refused at load by the ABI check.
+- **k-means weights and transform.** `kmeans-transform` still gives squared distances and the inertia
+  and score still rescale the weights to sum to n. Python cuML 26.12 now gives distances and uses the
+  weights as given, as scikit-learn; the owner decides whether to follow.
