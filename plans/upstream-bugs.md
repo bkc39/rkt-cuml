@@ -109,6 +109,8 @@ The bump to 26.12 (#194) did not re-check them all. A row that names 26.12 says 
 | L4 #90 | `atomicAdd` reductions make fits non-repeatable above about 1000 rows (float32 rel 5e-4 at 2000 rows), and float32 softmax fits under l1 or elasticnet already at 150–200 rows (32 runs: 4–30 distinct fits, in Python too) | `glm/qn/glm_base.cuh` `mapThenSumReduce`, the softmax kernel | documented (L4-h); bitwise twins at n ≤ 200 except float32 multiclass OWL-QN, compared within 1e-3 |
 | L4 #90 | `log_sigmoid` uses log(1 + exp) rather than log1p | `glm/qn/glm_logistic.cuh` | documented |
 | L4 #90 | `predict_proba` returns float64 for two classes whatever X's dtype | the Python binary `predict_proba` path | probabilities in X's dtype for every k (L4-i) |
+| E0 #196 | the tree builder runs in an OpenMP region with no `catch`, so an exception there ends the process in `std::terminate`: a fit that runs out of device memory (`rmm::out_of_memory`) aborts, and so does one on a handle without a stream pool (`cuda_stream_pool` "was not initialized") | `randomforest/randomforest.cuh:518` | fit on a handle given a pool; the out-of-memory abort is open (E2, #198) |
+| E0 #196 | a float64 random forest regression is not reproducible with one stream and a fixed seed: 60 Python fits of one 600×8 problem gave 8 tree structures, predictions up to 0.118 apart | `decisiontree/` | to be documented (E3, #199); twins compare one model's bytes |
 
 ## cuVS
 
