@@ -178,17 +178,19 @@ TEST(model_guard, O3_a_thrown_precomputed_fit_frees_every_buffer_double) {
   expect_precomputed_flat<double>();
 }
 
-TEST(model_guard, a_stalled_working_set_names_its_remedy) {
-  try {
-    stall_translated([]() -> int {
-      throw std::runtime_error(
-          "exception occurred! file=ws_util.cuh Working set has already been "
-          "initialized!");
-    });
-    FAIL() << "accepted";
-  } catch (const cumlrkt::logic_error& e) {
-    EXPECT_STREQ(e.what(),
-                 "the SMO solver stopped making progress; raise #:tol");
+TEST(model_guard, a_stalled_solver_names_its_remedy) {
+  for (const char* text :
+       {"exception occurred! file=kernelcache.cuh line=487: Working set has "
+        "already been initialized!",
+        "exception occurred! file=smosolver.cuh line=225: SMO error: solver "
+        "made no progress while the stopping criterion was not satisfied."}) {
+    try {
+      stall_translated([&]() -> int { throw std::runtime_error(text); });
+      FAIL() << "accepted";
+    } catch (const cumlrkt::logic_error& e) {
+      EXPECT_STREQ(e.what(),
+                   "the SMO solver stopped making progress; raise #:tol");
+    }
   }
 }
 

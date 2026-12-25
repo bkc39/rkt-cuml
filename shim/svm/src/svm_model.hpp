@@ -3,6 +3,8 @@
 #include <cuda_runtime_api.h>
 #include <cuml/svm/svm_model.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cuml/svm/svc.hpp>
@@ -119,16 +121,21 @@ ML::SVM::SvmModel<T> rebuilt(const model_parts<T>& parts) {
   return model;
 }
 
-inline constexpr std::string_view stalled_working_set =
-    "Working set has already been initialized";
+// cuML 26.12 throws the second text where 26.08 threw the first, which its
+// kernelcache.cuh still holds (plans/upstream-bugs.md U1).
+inline constexpr std::array<std::string_view, 2> stalled_texts{
+    "Working set has already been initialized",
+    "SMO error: solver made no progress"};
 
 template <typename Fn>
 auto stall_translated(Fn&& fn) {
   try {
     return std::forward<Fn>(fn)();
   } catch (const std::exception& e) {
-    if (std::string_view(e.what()).find(stalled_working_set) !=
-        std::string_view::npos) {
+    const std::string_view text{e.what()};
+    if (std::ranges::any_of(stalled_texts, [&](std::string_view stalled) {
+          return text.find(stalled) != std::string_view::npos;
+        })) {
       throw logic_error("the SMO solver stopped making progress; raise #:tol");
     }
     throw;
