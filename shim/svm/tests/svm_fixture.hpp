@@ -301,7 +301,8 @@ std::vector<T> on_host(const T* data, std::size_t count,
 template <typename T>
 bool bitwise(const std::vector<T>& a, const std::vector<T>& b) {
   return a.size() == b.size() &&
-         std::memcmp(a.data(), b.data(), a.size() * sizeof(T)) == 0;
+         (a.empty() ||
+          std::memcmp(a.data(), b.data(), a.size() * sizeof(T)) == 0);
 }
 
 inline ML::SVM::SvmParameter defaults() {
