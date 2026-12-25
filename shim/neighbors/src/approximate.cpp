@@ -9,7 +9,11 @@
 #include <memory>
 #include <mutex>
 #include <raft/core/handle.hpp>
+#include <rmm/error.hpp>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <typeinfo>
 #include <utility>
 
 #include "cumlrkt/common.hpp"
@@ -44,6 +48,21 @@ int64_t cuvs_pq_dim(int64_t d) {
     return rounded;
   }
   return static_cast<int64_t>(std::bit_floor(static_cast<uint64_t>(halved)));
+}
+
+// cuVS 26.12 launches its linked kernels through rtcx, whose RTCX_CUDA_TRY
+// throws a CUDA error as a plain std::runtime_error (rtcx/macros.hpp).
+template <typename Launch>
+void launched(Launch&& launch) {
+  try {
+    std::forward<Launch>(launch)();
+  } catch (const std::runtime_error& e) {
+    if (typeid(e) == typeid(std::runtime_error) &&
+        std::string_view(e.what()).starts_with("CUDA error encountered at: ")) {
+      throw rmm::cuda_error(e.what());
+    }
+    throw;
+  }
 }
 
 void require_whole_codes(const index_options& o, int64_t d) {
@@ -274,10 +293,12 @@ search_parts ivf_searched(const raft::handle_t& handle, neighbors_model& model,
   const cuda::stream_ref stream = stream_of(handle);
   search_parts found{scratch<float>(m * width, stream),
                      scratch<int64_t>(m * width, stream)};
-  ML::approx_knn_search(const_cast<raft::handle_t&>(handle),
-                        found.distances.data(), found.indices.data(),
-                        model.ivf.get(), static_cast<int>(width), query,
-                        static_cast<int>(m));
+  launched([&] {
+    ML::approx_knn_search(const_cast<raft::handle_t&>(handle),
+                          found.distances.data(), found.indices.data(),
+                          model.ivf.get(), static_cast<int>(width), query,
+                          static_cast<int>(m));
+  });
   ivf_finish(found, m, width,
              model.shape.metric == CUML_NEIGHBORS_METRIC_INNER_PRODUCT, name,
              stream);
