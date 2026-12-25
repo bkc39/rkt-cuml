@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -57,6 +58,43 @@ TEST(IvfPqCodes, MTimesNBitsNotAWholeByteIsRefusedBeforeTheBuild) {
               row.outcome)
         << row.d << " " << row.pq_dim << " " << row.n_bits;
     EXPECT_EQ(registered_models(), before);
+  }
+}
+
+struct least_row {
+  int32_t n_bits;
+  int32_t nlist;
+  int64_t n;
+  int64_t least;
+};
+
+std::vector<least_row> least_rows() {
+  return {{4, 8, 31, 32},         {4, 8, 32, 0},        {five, 8, 63, 64},
+          {five, 8, 64, 0},       {eight, 8, 511, 512}, {eight, 8, 512, 0},
+          {eight, 128, 511, 512}, {eight, 128, 512, 0}, {eight, 129, 255, 256},
+          {eight, 129, 256, 0},   {eight, 129, 257, 0}, {eight, 129, 258, 512},
+          {eight, 129, 511, 512}, {eight, 129, 512, 0}};
+}
+
+TEST(IvfPqRows, TooFewForTheCodebooksIsRefusedBeforeTheBuild) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  constexpr int32_t d = 8;
+  for (const least_row& row : least_rows()) {
+    auto x = on_device(lcg_rows(row.n, d, seed));
+    neighbors::index_options o =
+        ivf_options(CUML_NEIGHBORS_ALGORITHM_IVFPQ, row.nlist, 1);
+    o.pq_dim = d;
+    o.n_bits = row.n_bits;
+    const std::string refused = std::format(
+        "algorithm 'ivfpq: X: expected at least {} rows for n-bits {} and "
+        "nlist {}, got {}",
+        row.least, row.n_bits, row.nlist, row.n);
+    EXPECT_EQ(refusal_of([&] {
+                static_cast<void>(neighbors::built_model(
+                    handle_of(res), {x.data(), row.n, d}, o));
+              }),
+              row.least == 0 ? "accepted" : refused);
   }
 }
 

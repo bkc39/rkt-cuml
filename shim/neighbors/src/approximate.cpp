@@ -1,5 +1,6 @@
 #include "approximate.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <cuda/stream>
@@ -9,11 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <raft/core/handle.hpp>
-#include <rmm/error.hpp>
-#include <stdexcept>
 #include <string>
-#include <string_view>
-#include <typeinfo>
 #include <utility>
 
 #include "cumlrkt/common.hpp"
@@ -50,21 +47,6 @@ int64_t cuvs_pq_dim(int64_t d) {
   return static_cast<int64_t>(std::bit_floor(static_cast<uint64_t>(halved)));
 }
 
-// cuVS 26.12 launches its linked kernels through rtcx, whose RTCX_CUDA_TRY
-// throws a CUDA error as a plain std::runtime_error (rtcx/macros.hpp).
-template <typename Launch>
-void launched(Launch&& launch) {
-  try {
-    std::forward<Launch>(launch)();
-  } catch (const std::runtime_error& e) {
-    if (typeid(e) == typeid(std::runtime_error) &&
-        std::string_view(e.what()).starts_with("CUDA error encountered at: ")) {
-      throw rmm::cuda_error(e.what());
-    }
-    throw;
-  }
-}
-
 void require_whole_codes(const index_options& o, int64_t d) {
   const int64_t pq_dim = o.pq_dim == 0 ? cuvs_pq_dim(d) : o.pq_dim;
   if (pq_dim * o.n_bits % bits_per_byte == 0) {
@@ -76,6 +58,21 @@ void require_whole_codes(const index_options& o, int64_t d) {
   throw logic_error(std::format(
       "M: expected M times n-bits to be a multiple of 8, got {} times {}",
       shown, o.n_bits));
+}
+
+// cuML trains cuVS's codebooks of 2^n_bits centroids on every row when n is
+// under 2 nlist, else on half of them, and cuVS 26.12 refuses more centroids
+// than training rows (U-N29). The rule is Python cuML 26.12's.
+void require_codebook_rows(const index_options& o, int64_t n) {
+  const int64_t codes = int64_t{1} << o.n_bits;
+  const int64_t halving = 2 * int64_t{o.nlist};
+  const int64_t least = std::max(n, codes) < halving ? codes : 2 * codes;
+  if (n < least) {
+    throw logic_error(std::format(
+        "algorithm 'ivfpq: X: expected at least {} rows for n-bits {} and "
+        "nlist {}, got {}",
+        least, o.n_bits, o.nlist, n));
+  }
 }
 
 bool ivf(int32_t algorithm) {
@@ -206,6 +203,7 @@ void require_index_fits(const index_options& o, int64_t n, int64_t d) {
   }
   if (o.algorithm == CUML_NEIGHBORS_ALGORITHM_IVFPQ) {
     require_whole_codes(o, d);
+    require_codebook_rows(o, n);
   }
 }
 
@@ -293,12 +291,10 @@ search_parts ivf_searched(const raft::handle_t& handle, neighbors_model& model,
   const cuda::stream_ref stream = stream_of(handle);
   search_parts found{scratch<float>(m * width, stream),
                      scratch<int64_t>(m * width, stream)};
-  launched([&] {
-    ML::approx_knn_search(const_cast<raft::handle_t&>(handle),
-                          found.distances.data(), found.indices.data(),
-                          model.ivf.get(), static_cast<int>(width), query,
-                          static_cast<int>(m));
-  });
+  ML::approx_knn_search(const_cast<raft::handle_t&>(handle),
+                        found.distances.data(), found.indices.data(),
+                        model.ivf.get(), static_cast<int>(width), query,
+                        static_cast<int>(m));
   ivf_finish(found, m, width,
              model.shape.metric == CUML_NEIGHBORS_METRIC_INNER_PRODUCT, name,
              stream);

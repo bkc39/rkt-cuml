@@ -13,9 +13,12 @@
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
 #include <rmm/device_uvector.hpp>
+#include <rmm/error.hpp>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -238,6 +241,23 @@ inline void require_some(const char* name, const char* axis, int64_t extent,
   }
 }
 
+// cuVS 26.12 launches its linked kernels through rtcx, whose RTCX_CUDA_TRY
+// throws a CUDA error as a plain std::runtime_error (rtcx/macros.hpp,
+// plans/upstream-bugs.md U-N31). raftrkt::classify gives an rmm::cuda_error the
+// kind oom when its text names cudaErrorMemoryAllocation, else cuda.
+template <typename Run>
+void with_cuda_errors(Run&& run) {
+  try {
+    std::forward<Run>(run)();
+  } catch (const std::runtime_error& e) {
+    if (typeid(e) == typeid(std::runtime_error) &&
+        std::string_view(e.what()).starts_with("CUDA error encountered at: ")) {
+      throw rmm::cuda_error(e.what());
+    }
+    throw;
+  }
+}
+
 template <typename Run>
 void in_device_scope(
     void* handle,
@@ -248,7 +268,7 @@ void in_device_scope(
   const raftrkt::device_scope scope{device};
   raftrkt::require_on_device(device, views);
   raftrkt::sync_guard sync{raft::resource::get_cuda_stream(h)};
-  run(h);
+  with_cuda_errors([&] { run(h); });
   sync.finish();
 }
 

@@ -81,6 +81,8 @@
         '((nlist-rows 8 2) two ((#:algorithm . ivfpq) (#:M . 3)))
         '((nlist-rows 8 2) two ((#:algorithm . ivfpq) (#:n-bits . 5)))
         '((M-columns 4 3) base ((#:algorithm . ivfpq) (#:M . 4) (#:n-bits . 5)))
+        '((chosen-codes 2 3 5) base ((#:algorithm . ivfpq) (#:n-bits . 5)))
+        '((codebook-rows 512 8 8 40) base ((#:algorithm . ivfpq)))
         '((cosine-columns 1) one-column
                              ((#:algorithm . ivfflat) (#:metric . cosine) (#:nlist . 41)))))
 
@@ -98,6 +100,37 @@
 
 (test-gpu "the algorithm's metrics are refused before X's shape, and the index's columns after it"
   (refuse-fits order-rows))
+
+(define codebook-rows
+  '((4 8 31 32) (4 8 32 #f)
+                (5 8 63 64)
+                (5 8 64 #f)
+                (8 1 511 512)
+                (8 8 511 512)
+                (8 8 512 #f)
+                (8 128 511 512)
+                (8 128 512 #f)
+                (8 129 255 256)
+                (8 129 256 #f)
+                (8 129 257 #f)
+                (8 129 258 512)
+                (8 129 511 512)
+                (8 129 512 #f)))
+
+(test-gpu "an ivfpq fit on fewer rows than its codebooks need is refused, in both dtypes"
+  (define xs (seeded 36 (lambda () (uniform-rows 512 8))))
+  (for* ([dt (in-list dtypes)]
+         [row (in-list codebook-rows)])
+    (match-define (list bits nlist rows least) row)
+    (test-case (format "~a ~a" dt row)
+      (define X (on (take xs rows) dt))
+      (define (fitted)
+        (nearest-neighbors-fit X #:algorithm 'ivfpq #:M 8 #:n-bits bits #:nlist nlist))
+      (if least
+          (refused (string-append "nearest-neighbors-fit: "
+                                  (message-of `(codebook-rows ,least ,bits ,nlist ,rows)))
+                   fitted)
+          (check-pred nearest-neighbors-result? (fitted))))))
 
 (define accepted-rows
   (list '(base ((#:nlist . 41) (#:M . 9) (#:nprobe . 1000)))

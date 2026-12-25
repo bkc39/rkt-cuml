@@ -135,12 +135,29 @@
      (or M (format "~a (cuVS's choice for d = ~a)" pq-dim columns))
      bits)))
 
+(define (check-codebook-rows who request)
+  (match-define (struct* index-request ([rows rows] [nlist nlist] [bits bits])) request)
+  (define codes (arithmetic-shift 1 bits))
+  (define least
+    (if (< (max rows codes) (* 2 nlist))
+        codes
+        (* 2 codes)))
+  (when (< rows least)
+    (logic-error
+     "~a: algorithm 'ivfpq: X: expected at least ~a rows for n-bits ~a and nlist ~a, got ~a"
+     who
+     least
+     bits
+     nlist
+     rows)))
+
 (define index-checks
   (hasheq 'rbc-columns check-rbc-columns
           'cosine-columns check-cosine-columns
           'nlist check-nlist
           'M check-M
-          'whole-codes check-whole-codes))
+          'whole-codes check-whole-codes
+          'codebook-rows check-codebook-rows))
 
 (struct index-method (metrics nprobe checks))
 
@@ -157,7 +174,7 @@
   (hasheq 'brute no-index
           'auto no-index
           'ivfflat (method-row ivf-metrics 2 'cosine-columns 'nlist)
-          'ivfpq (method-row ivf-metrics 3 'nlist 'M 'whole-codes)
+          'ivfpq (method-row ivf-metrics 3 'nlist 'M 'whole-codes 'codebook-rows)
           'rbc (method-row rbc-metrics #f 'rbc-columns)))
 
 (define (method-of algorithm)
