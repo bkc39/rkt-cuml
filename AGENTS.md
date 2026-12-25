@@ -551,7 +551,7 @@ nix flake check --max-jobs 1 --cores 4   # the CI-equivalent; GPU cases print SK
 scripts/gpu-suite.sh               # on the GPU host: gtests (+ ASAN/UBSAN, memcheck),
                                    #   LD_BIND_NOW load, raco tests with the twin, the
                                    #   census; red on a SKIP not in allowed-skips.txt
-raco test --process --timeout 45 cuml-test cuml-glmnet-test
+scripts/timed-tests.sh cuml-test cuml-glmnet-test   # raco test, 180 s a file, listing those over 45 s
 scripts/render-docs.sh <dir>       # the manual, red on any warning, broken or missing link
 scripts/pkg-deps.sh <pkg> ...      # raco setup's dependency check, red on an unused one too
 nix run --max-jobs 1 --cores 4 .#copy-native-libs   # restage the shims after a C++ change
@@ -617,6 +617,10 @@ per family (its `families` list): every `cuml_<family>_` export of the staged li
 `_job`'s body excepted), every binding is exported, and
 `scripts/<family>-bindings.rktd`, keyed by issue, plans each export; a leg
 flips its planned entries to due.
+`test` and `gpu` run the Racket tests through `scripts/timed-tests.sh`: 180 s a
+file on a developer's host, 45 s where `CI` is set and in `nix flake check`, and at the
+end one `slow: <seconds> s <file>` line for each file over 45 s. Keep a new
+file under 45 s on an idle host.
 `sanitizers` builds the `shim-sanitizers` flake check (ASAN and UBSAN; without
 a GPU only Abi and Version run, and the GPU suite runs the sanitized gtests
 on the device). An LSan leak rooted only in libcuml or libcuda frames goes in
