@@ -24,7 +24,7 @@
   (pkg-deps       "scripts/pkg-deps.sh cuml-core-lib cuml-cluster-lib cuml-decomposition-lib cuml-linear-model-lib cuml-manifold-lib cuml-metrics-lib cuml-neighbors-lib cuml-preprocessing-lib cuml-svm-lib cuml-lib cuml-doc cuml-test cuml-glmnet-test cuml")
   (review         "scripts/review.sh")
   (compile        "raco make -v cuml-lib/cuml/main.rkt cuml-doc/cuml/scribblings/cuml.scrbl scripts/check-layout.rkt scripts/check-bindings.rkt scripts/check-doc-links.rkt")
-  (test           "scripts/timed-tests.sh cuml-test cuml-glmnet-test lint scripts/check-layout.rkt scripts/check-bindings.rkt scripts/check-doc-links.rkt scripts/no-twin-copies-test.rkt scripts/no-noqa-test.rkt")
+  (test           "scripts/timed-tests.sh cuml-test cuml-glmnet-test lint scripts/check-layout.rkt scripts/check-bindings.rkt scripts/check-doc-links.rkt scripts/no-twin-copies-test.rkt scripts/no-noqa-test.rkt scripts/timed-tests-test.rkt")
   (bindings       "racket scripts/check-bindings.rkt")
   (sanitizers     "nix build --max-jobs 1 --cores 4 --no-link .#checks.x86_64-linux.shim-sanitizers")
   (gpu            "scripts/gpu-suite.sh")
