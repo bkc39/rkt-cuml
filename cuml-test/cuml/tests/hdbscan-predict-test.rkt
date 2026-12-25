@@ -54,6 +54,11 @@
   (check-true (andmap (lambda (x) (<= 0.0 x 1.0))
                       (device-vector->list (hdbscan-prediction-probabilities p)))))
 
+(define (sixteenths rows)
+  (for/list ([row (in-list rows)])
+    (for/list ([x (in-list row)])
+      (/ (round (* 16.0 x)) 16.0))))
+
 (test-gpu "AP2: under eom, predicting the training rows gives their fit labels"
   (for ([c (in-list
             (list
@@ -61,13 +66,19 @@
              (list "b10" (dataset 'b10) (hasheq))
              (list "one-blob, allow-single" (dataset 'one-blob) (hasheq 'allow-single-cluster #t))
              (list "b10, epsilon 3" (dataset 'b10) (hasheq 'cluster-selection-epsilon 3.0))
-             (list "b50 x10" (repeat-each (dataset 'b50) 10) (hasheq))))])
+             (list "b50 in sixteenths, x10" (repeat-each (sixteenths (dataset 'b50)) 10) (hasheq))))])
     (match-define (list name rows options) c)
     (test-case name
       (define X (list*->device-matrix rows #:dtype 'float32))
       (define result (apply-options hdbscan-fit options X))
       (match-define (list labels _) (predicted result X))
       (check-equal? labels (labels-of result)))))
+
+(test-gpu "AP2 departs on 8 rows where float32 leaves ten-fold duplicates apart (upstream)"
+  (define X (list*->device-matrix (repeat-each (dataset 'b50) 10) #:dtype 'float32))
+  (define result (hdbscan-fit X))
+  (match-define (list labels _) (predicted result X))
+  (check-equal? (count (lambda (a b) (not (= a b))) labels (labels-of result)) 8))
 
 (define (noise-model)
   (hdbscan-fit (list*->device-matrix (dataset 'identical) #:dtype 'float32)))

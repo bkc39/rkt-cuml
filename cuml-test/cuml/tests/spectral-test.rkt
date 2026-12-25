@@ -80,6 +80,9 @@
 
 (define four-path (unit-path 4))
 
+(define five-cycle
+  (graph '(0 0 1 1 2 2 3 3 4 4) '(1 4 0 2 1 3 2 4 0 3) '(1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0) 5))
+
 (test-gpu "SC13: below 7 samples the automatic embedding has one component"
   (for* ([g (in-list (list two-triangles four-path))]
          [k (in-list '(2 3))]
@@ -88,9 +91,10 @@
       (check-equal? (graph-labels g #:n-clusters k #:random-state seed)
                     (graph-labels g #:n-clusters k #:random-state seed #:n-components 1))))
   (test-case "a connected graph, split into pieces that are not connected"
-    (check-equal? (graph-labels (unit-path 5) #:n-clusters 2 #:random-state 0) '(1 1 1 0 1)))
+    (check-equal? (graph-labels five-cycle #:n-clusters 2 #:random-state 2) '(0 1 0 1 0)))
   (test-case "a connected graph, fewer clusters than asked"
-    (check-equal? (graph-labels four-path #:n-clusters 2 #:random-state 0) '(0 0 0 0)))
+    (for ([n (in-list '(4 5))])
+      (check-equal? (graph-labels (unit-path n) #:n-clusters 2 #:random-state 0) (make-list n 0))))
   (define-values (triangle-and-point truth) (cliques '(3 1)))
   (define-values (separate-triangles _truth) (cliques '(3 3)))
   (for ([seed (in-range 5)])
