@@ -158,6 +158,7 @@
         hardeningDisable = [
           "fortify"
           "fortify3"
+          "strictoverflow"
         ];
         checkPhase = ''
           runHook preCheck
