@@ -27,9 +27,9 @@
 (define launch-failure
   (prefixed
    "nearest-neighbors-kneighbors: "
-   #rx"^CUDA error encountered at: .*AlgorithmLauncher\\.cpp line=47: .*cudaErrorInvalidValue"))
+   #rx"^CUDA error encountered at: .*algorithm_launcher\\.cpp line=50: .*cudaErrorInvalidValue"))
 
-(test-gpu "cuVS fails to launch the fifth of five small ivfpq searches; Racket gets a named exn:fail:cuml and can release the index (U-N23)"
+(test-gpu "cuVS fails to launch the fifth of five ivfpq searches; Racket gets a named exn:fail:cuml and can release the index (U-N23)"
   (define-values (launched failing) (split-at ivfpq-launch-steps 4))
   (for ([step (in-list launched)]
         [seed (in-naturals 100)])

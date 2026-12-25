@@ -80,7 +80,7 @@
                      (linf . chebyshev)
                      (inner_product . inner-product)))
 
-;; cuVS 26.8.1's index<IdxT>::calculate_pq_dim, the pq_dim it builds with for M 0.
+;; cuVS 26.12's index<IdxT>::calculate_pq_dim, the pq_dim it builds with for M 0.
 (define wide-pq-columns 128)
 (define pq-dim-step 32)
 (define bits-per-byte 8)

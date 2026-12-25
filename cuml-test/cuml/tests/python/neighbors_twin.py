@@ -2,7 +2,9 @@
 the rows as sent, and sklearn's on their float64 copy; ivf-raw records
 upstream IVF behaviour (padding, k > 256, correlation, a failed launch),
 and rbc-radius-raw upstream radius search (missed pairs, padding read as
-neighbours), not parity."""
+neighbours), not parity. A self search's rows are put in distance order:
+where a sample's own distance is not exactly 0, _drop_self_edges leaves
+another sample's distance in its place."""
 
 import math
 
@@ -37,12 +39,19 @@ def effective_p(m):
     return None if p is None else float(p)
 
 
+def in_distance_order(D, I):
+    order = np.argsort(D, axis=1, kind="stable")
+    return np.take_along_axis(D, order, 1), np.take_along_axis(I, order, 1)
+
+
 def cuml_kneighbors(case):
     X, Q = rows(case, "X"), rows(case, "Q")
     m = CuNN(**settings(case), output_type="numpy").fit(X)
-    D, I = m.kneighbors(Q)
+    D, I = (np.asarray(host(a)) for a in m.kneighbors(Q))
+    if Q is None:
+        D, I = in_distance_order(D, I)
     out = {
-        "indices": np.asarray(host(I), dtype=np.int64).tolist(),
+        "indices": I.astype(np.int64).tolist(),
         "effective_metric": m.effective_metric_,
         "effective_p": effective_p(m),
     }

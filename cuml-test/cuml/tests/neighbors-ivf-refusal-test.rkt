@@ -31,8 +31,8 @@
   (hasheq 'base base-rows
           'wide (seeded 32 (lambda () (uniform-rows 40 4)))
           'two (take base-rows 2)
-          'one-column (seeded 33 (lambda () (uniform-rows 40 1)))
-          'sixteen (seeded 34 (lambda () (uniform-rows 40 16)))
+          'one-column (seeded 33 (lambda () (uniform-rows 512 1)))
+          'sixteen (seeded 34 (lambda () (uniform-rows 64 16)))
           'query (take base-rows 5)
           'other (seeded 35 (lambda () (uniform-rows 40 3)))))
 
@@ -204,7 +204,7 @@
     (match-define (list algorithm how) row)
     (test-case (format "~a ~a" algorithm how)
       (define-values (kept held)
-        (let ([r (nearest-neighbors-fit X #:algorithm algorithm)])
+        (let ([r (nearest-neighbors-fit X #:algorithm algorithm #:n-bits 4)])
           (values (nearest-neighbors-result-index r) (make-weak-box (nearest-neighbors-result-X r)))))
       (release-by how kept)
       (drain-finalizers!)
@@ -235,6 +235,7 @@
                              #:algorithm algorithm
                              #:metric metric
                              #:nlist 40
+                             #:n-bits 4
                              #:nprobe 1
                              #:n-neighbors 10))
     (define query-row (first-padded r 10))

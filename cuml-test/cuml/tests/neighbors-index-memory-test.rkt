@@ -154,7 +154,7 @@
    (format "this process's device memory grew ~a bytes, past the ~a slack" growth device-slack)))
 
 (test-gpu "a released index is refused by name; a second release returns; with-native-models releases on escape"
-  (define X (on (seeded 83 (lambda () (uniform-rows 200 3))) 'float32))
+  (define X (on (seeded 83 (lambda () (uniform-rows 512 3))) 'float32))
   (for ([algorithm (in-list algorithms)])
     (define r (nearest-neighbors-fit X #:algorithm algorithm))
     (define index (nearest-neighbors-result-index r))
