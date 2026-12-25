@@ -42,6 +42,24 @@ set_target_properties(cuml_runtime PROPERTIES
   INTERFACE_INCLUDE_DIRECTORIES "${CUML_INCLUDE_DIR}"
 )
 
+# RAPIDS builds nvForest's headers with its GPU half switched on by this macro.
+find_library(NVFOREST_LIBRARY NAMES nvforest REQUIRED)
+find_path(NVFOREST_INCLUDE_DIR nvforest/treelite_importer.hpp REQUIRED)
+add_library(nvforest_runtime SHARED IMPORTED)
+set_target_properties(nvforest_runtime PROPERTIES
+  IMPORTED_LOCATION "${NVFOREST_LIBRARY}"
+  INTERFACE_INCLUDE_DIRECTORIES "${NVFOREST_INCLUDE_DIR}"
+  INTERFACE_COMPILE_DEFINITIONS NVFOREST_ENABLE_GPU
+)
+
+find_library(TREELITE_LIBRARY NAMES treelite REQUIRED)
+find_path(TREELITE_INCLUDE_DIR treelite/version.h REQUIRED)
+add_library(treelite_runtime SHARED IMPORTED)
+set_target_properties(treelite_runtime PROPERTIES
+  IMPORTED_LOCATION "${TREELITE_LIBRARY}"
+  INTERFACE_INCLUDE_DIRECTORIES "${TREELITE_INCLUDE_DIR}"
+)
+
 if(BUILD_TESTING)
   find_package(GTest REQUIRED)
   find_library(RAFTRKT_LIBRARY NAMES raftrkt REQUIRED)
@@ -237,6 +255,18 @@ cumlrkt_family(neighbors
 )
 if(TARGET cumlrkt_neighbors_tests)
   target_link_libraries(cumlrkt_neighbors_tests PRIVATE cuml_runtime)
+endif()
+
+cumlrkt_family(ensemble
+  SOURCES ensemble/src/ensemble.cpp
+  TESTS ensemble/tests/ensemble_test.cpp
+        ensemble/tests/treelite_crossing_test.cpp
+        ensemble/tests/treelite_refusal_test.cpp
+)
+target_link_libraries(cumlrkt_ensemble PRIVATE nvforest_runtime treelite_runtime)
+if(TARGET cumlrkt_ensemble_tests)
+  target_link_libraries(cumlrkt_ensemble_tests
+    PRIVATE cuml_runtime nvforest_runtime treelite_runtime)
 endif()
 
 cumlrkt_family(probe TEST_ONLY

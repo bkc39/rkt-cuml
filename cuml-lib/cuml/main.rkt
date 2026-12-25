@@ -5,6 +5,7 @@
 (require cuml/cluster
          cuml/core
          cuml/decomposition
+         cuml/ensemble
          cuml/estimator
          cuml/linear-model
          cuml/manifold
@@ -37,6 +38,7 @@
 (provide (all-from-out cuml/cluster
                        cuml/core
                        cuml/decomposition
+                       cuml/ensemble
                        cuml/estimator
                        cuml/linear-model
                        cuml/manifold
