@@ -130,7 +130,7 @@ With k ≥ 3 it is an @racket[svc-multiclass-result] of k(k−1)/2 (@racket['ovo
 (@racket['ovr]) binary fits, each the fit above on its rows, fitted one after another.
 @racket['scale] γ is each binary fit's own, as Python cuML's; scikit-learn's SVC computes one over
 X. A @racket['precomputed] @racket['ovo] fit reads each pair's rows and columns of the matrix
-(Python cuML 26.08 refuses it). @racket[class-weight] multiplies each row's weight by its class's,
+(Python cuML 26.12 refuses it). @racket[class-weight] multiplies each row's weight by its class's,
 each rounded to X's dtype. @racket['balanced] gives class c n/(k·n_c), n_c its rows whatever their
 weights, as scikit-learn's @tt{compute_class_weight}. A hash gives its classes their values and the
 rest 1, and is refused when it misses a class and names a label that is none. Either is refused
