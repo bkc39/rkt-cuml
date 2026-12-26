@@ -4226,8 +4226,10 @@ our copy may read and free libcuml's handle.
 
 ### Verdict
 
-It may, while both copies are the same Treelite version. Measured on the
-3090 Ti, libcuml 26.12.00, Treelite 4.8.1, nvForest 26.12.00:
+It may, while three things hold: both copies are the same Treelite version (the
+class layout), both are built with the same `__cxx11` string ABI (`Model` holds
+`std::string`s), and one heap serves both (each frees what the other allocated).
+Measured on the 3090 Ti, libcuml 26.12.00, Treelite 4.8.1, nvForest 26.12.00:
 
 | Question | Evidence |
 |---|---|
@@ -4309,10 +4311,11 @@ approved list it refuses what nvForest reads past, misreads or multiplies:
 | an average over scalar trees that do not divide evenly over the outputs | it divides by trees / outputs |
 | the postprocessor `max_index` | nvForest writes one output per row and leaves the rest uninitialised |
 | a NaN threshold; a threshold of +inf under `<=` or `>` | `x <= t` is read as `x < nextafter(t, inf)` |
-| a categorical split with no categories | a forest of nothing else is evaluated as numerical |
+| a categorical split with no categories, when no split of the forest lists one | nvForest evaluates such a forest as numerical; beside a listed category it reads an empty list right |
+| a binary classifier with more than 1 class | nvForest's average divides by all the trees. No importer of Treelite 4.8.1 writes one, and libcuml writes the multi-class task |
 | categories above 2³¹−2, or needing over 1 GiB of bits | each split stores a bit per category up to its largest, so a small file could ask for any amount |
 | nodes whose leaf vectors or category lists overlap | shared lists make the import quadratic |
-| more than 2²⁹ features or 2³²−1 nodes | the widths of nvForest's fields |
+| more than 2²⁹ features or 2³²−1 nodes | the widths of nvForest's fields. The node limit has no test: the smallest such file is over 200 GB |
 
 ### Decisions
 
@@ -4327,13 +4330,13 @@ approved list it refuses what nvForest reads past, misreads or multiplies:
 
 - **An infinite threshold.** At x = +inf nvForest on the GPU takes
   `x <= +inf` as false and `x > +inf` as true; `<` and `>=` are right. So the
-  refusal stays (`forest_model_test.cpp`).
+  refusal stays (`forest_agreement_test.cpp`).
 - **Without the scanner.** The same hostile bytes given straight to Treelite's
   reader and nvForest's importer, each in its own process, segfault or run past
   3 s; `plans/upstream-bugs.md` has the counts. With it, all are refused or
   usable, also under ASAN and UBSAN (`forest_scan_test.cpp`).
 - **Open: a full pool.** Whether a forest loads while raft's pool caches nearly
   all device memory, and whether a load that runs out says so, are laws in
-  `forest-model-exhausted-test.rkt` that have not run: they fill the GPU, and it
-  was never free. If the first fails, trim raft's pool and retry once in
-  `cuml_ensemble_forest_load`.
+  `forest-model-exhausted-test.rkt` that have not run: they fill the GPU, so they
+  run only under `CUML_TEST_EXHAUST_GPU=1`, and it was never free. If the first
+  fails, trim raft's pool and retry once in `cuml_ensemble_forest_load`.
