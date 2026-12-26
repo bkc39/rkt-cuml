@@ -111,6 +111,6 @@
                  "test-without-gpu"
                  "with-device-resources")
      (format-body-form 1)]
-    [("with-array-views" "with-release") format-with-release]
+    [("with-array-views" "with-host-bytes" "with-release") format-with-release]
     [("test-unless-skipped") (format-body-form 2)]
     [else #f]))
