@@ -12,6 +12,7 @@
          (only-in "private/device-memory.rkt" process-device-bytes)
          (only-in "private/forest-data.rkt" random-host-forest small-forest)
          (only-in "private/forest-referee.rkt"
+                  category-split
                   host-forest->bytes
                   make-host-forest
                   split
@@ -45,6 +46,16 @@
                  (host-forest->bytes (make-host-forest (list (split 0 op threshold 'left 1 2))))))
 
 (define two-outputs (make-host-forest (list 1 2 3 4) #:n-outputs 2 #:averages? #t #:task 'classifier))
+
+(define two-value-split
+  (make-host-forest (list (split 0 '< 1 'left '(1 2) '(3 4)))
+                    #:n-outputs 2
+                    #:vector-leaves? #t
+                    #:task 'classifier))
+
+(define (category-stumps categories)
+  (host-forest->bytes (make-host-forest (for/list ([listed (in-list categories)])
+                                          (category-split 0 listed 'left 'right 1 2)))))
 
 (define two-values
   (make-host-forest (list '(1 2) '(3 4)) #:n-outputs 2 #:vector-leaves? #t #:task 'classifier))
@@ -89,6 +100,11 @@
                 2
                 'num-class
                 '(1 1))
+  (check-header "a binary classifier of 2 classes; expected 1, or the multi-class task"
+                'task
+                0
+                'num-class
+                '(2))
   (check-header "expected a leaf shape of 2 sizes" 'leaf-shape '(1))
   (check-header "leaves of shape 1x2 do not fit a forest of 1 output" 'leaf-shape '(1 2))
   (check-header "0 base scores for 1 output" 'base-scores '())
@@ -145,7 +161,13 @@
     "tree 0, node 0: its threshold is +inf with <= or >; use the largest finite threshold")
   (check-threshold at-infinity '<= +inf.0)
   (check-threshold at-infinity '> +inf.0)
-  (check-tree "tree 0, node 4: its category list is empty" 0 'category-begin (element 4 2))
+  (check-tree "tree 0, node 4: its category list is empty, and no other split lists a category"
+              0
+              'category-begin
+              (element 4 2))
+  (check-refused "tree 4, node 0: the forest's categories need more than 1 GiB; number them from 0"
+                 (category-stumps (for/list ([_ (in-range 5)])
+                                    '(2147483646))))
   (check-tree "tree 0, node 4: its category list is 0 to 3 of 2" 0 'category-end (element 4 3))
   (check-tree "tree 0, node 4: its category list overlaps another node's"
               0
@@ -166,7 +188,18 @@
               "tree 1, node 0: its leaf vector is 0 to 3 of 2"
               1
               'leaf-vector-end
-              (lambda (_) '(3))))
+              (lambda (_) '(3)))
+  (check-refused "tree 1, node 0: a forest cannot mix scalar and vector leaves"
+                 (host-forest->bytes (make-host-forest (list '(1) 2))))
+  (check-tree #:of (with-tree-field two-value-split 0 'leaf-vector (lambda (xs) (append xs '(5))))
+              "tree 0, node 0: a split has a leaf vector"
+              0
+              'leaf-vector-end
+              (element 0 1)))
+
+(test-gpu "a split without categories is accepted beside one that lists some"
+  (for ([categories (in-list '((() (0)) ((40) ())))])
+    (native-model-release! (bytes->forest-model (category-stumps categories)))))
 
 (test-gpu "the largest finite threshold is accepted where +inf is not"
   (define most 3.4028234663852886e38)

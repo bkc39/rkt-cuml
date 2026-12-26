@@ -134,6 +134,13 @@ void structure::check_outputs(const model_view& model) {
                     "target",
                     model.n_targets));
   }
+  if (model.task == code(treelite::TaskType::kBinaryClf) &&
+      model.num_class[0] != 1) {
+    refuse(
+        std::format("a binary classifier of {} classes; expected 1, or the "
+                    "multi-class task",
+                    model.num_class[0]));
+  }
   shape_.n_outputs =
       classifies(model.task) ? model.num_class[0] : model.n_targets;
 
@@ -320,8 +327,10 @@ void structure::check_categorical(const tree_view<T>& tree, int32_t node) {
   const auto i = static_cast<uint64_t>(node);
   const uint64_t end = tree.category_list_end[i];
   uint32_t largest = 0;
-  if (tree.category_list_begin[i] == end) {
-    refuse_node(node, "its category list is empty");
+  if (tree.category_list_begin[i] != end) {
+    lists_a_category_ = true;
+  } else if (!empty_split_) {
+    empty_split_ = {.tree = tree_, .node = node};
   }
   for (uint64_t k = tree.category_list_begin[i]; k < end; ++k) {
     largest = std::max(largest, tree.category_list[k]);
@@ -335,6 +344,16 @@ void structure::check_categorical(const tree_view<T>& tree, int32_t node) {
     refuse_node(node,
                 "the forest's categories need more than 1 GiB; number them "
                 "from 0");
+  }
+}
+
+// nvForest takes a forest whose splits list no category for a numerical one.
+void structure::check_categories() const {
+  if (empty_split_ && !lists_a_category_) {
+    refuse(
+        std::format("tree {}, node {}: its category list is empty, and no "
+                    "other split lists a category",
+                    empty_split_->tree, empty_split_->node));
   }
 }
 
@@ -394,6 +413,9 @@ void structure::check_tree(const tree_view<T>& tree) {
     refuse_node(static_cast<int32_t>(lost), "no path from the root reaches it");
   }
   ++tree_;
+  if (tree_ == static_cast<uint64_t>(shape_.n_trees)) {
+    check_categories();
+  }
 }
 
 template void structure::check_tree(const tree_view<float>&);

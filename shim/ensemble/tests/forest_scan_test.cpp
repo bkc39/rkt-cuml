@@ -2,14 +2,17 @@
 
 #include <gtest/gtest.h>
 #include <treelite/tree.h>
+#include <treelite/version.h>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <new>
+#include <numeric>
 #include <nvforest/treelite_importer.hpp>
 #include <random>
 #include <stdexcept>
@@ -18,6 +21,7 @@
 #include <vector>
 
 #include "cumlrkt/common.hpp"
+#include "forest_footprint.hpp"
 #include "forest_reader.hpp"
 #include "forest_view.hpp"
 #include "forest_writer.hpp"
@@ -232,6 +236,64 @@ TEST(ForestScan, BytesAfterTheLastTreeAreRefused) {
             "bytes: 3 bytes follow the last tree");
   EXPECT_EQ(scanned(bytes + "a").refusal,
             "bytes: 1 byte follows the last tree");
+}
+
+forest_spec<float> categorical(
+    const std::vector<std::vector<uint32_t>>& categories) {
+  forest_spec<float> spec;
+  for (const std::vector<uint32_t>& listed : categories) {
+    spec.trees.push_back(
+        {category_split<float>(0, listed, 1, 2), leaf(1.0F), leaf(float{2})});
+  }
+  return spec;
+}
+
+TEST(ForestScan, OnlyAForestThatListsNoCategoryIsRefusedForAnEmptyList) {
+  EXPECT_EQ(scanned(write_forest(categorical({{}, {0}})).bytes).refusal, "");
+  EXPECT_EQ(scanned(write_forest(categorical({{5}, {}})).bytes).refusal, "");
+  EXPECT_EQ(scanned(write_forest(categorical({{}, {}})).bytes).refusal,
+            "bytes: tree 0, node 0: its category list is empty, and no other "
+            "split lists a category");
+}
+
+TEST(ForestScan, CategoriesMayNeedOneGibibyteAndNoMore) {
+  constexpr uint32_t largest = std::numeric_limits<int32_t>::max() - 1;
+  std::vector<std::vector<uint32_t>> categories(4, {largest});
+  EXPECT_EQ(scanned(write_forest(categorical(categories)).bytes).refusal, "");
+  categories.push_back({0});
+  EXPECT_EQ(scanned(write_forest(categorical(categories)).bytes).refusal,
+            "bytes: tree 4, node 0: the forest's categories need more than 1 "
+            "GiB; number them from 0");
+}
+
+int64_t footprint_of(const std::vector<uint32_t>& categories) {
+  const std::string bytes = write_forest(categorical({categories})).bytes;
+  return ensemble::footprint(*ensemble::read_scanned_forest(bytes),
+                             ensemble::scan_forest("bytes", bytes));
+}
+
+TEST(ForestScan, AFootprintCountsTheCategoriesAndTheirBits) {
+  constexpr uint32_t many = 100000;
+  constexpr uint32_t word_bits = 32;
+  std::vector<uint32_t> listed(many);
+  std::iota(listed.begin(), listed.end(), 0);
+  const int64_t least = footprint_of({0});
+  EXPECT_EQ(footprint_of({many - 1}) - least, ((many - 1) / word_bits) * 4);
+  EXPECT_EQ(footprint_of(listed) - footprint_of({many - 1}), (many - 1) * 4);
+}
+
+TEST(ForestScan, ASerializedForestCarriesTheHeadersTreeliteVersion) {
+  std::string bytes = samples()[0].bytes;
+  const std::array<int32_t, 3> older{4, 0, 0};
+  std::memcpy(bytes.data(), older.data(), version_bytes);
+  ASSERT_EQ(scanned(bytes).refusal, "");
+  const std::vector<char> again =
+      ensemble::read_scanned_forest(bytes)->SerializeToBuffer();
+  std::array<int32_t, 3> version{};
+  std::memcpy(version.data(), again.data(), version_bytes);
+  EXPECT_EQ(version,
+            (std::array<int32_t, 3>{TREELITE_VER_MAJOR, TREELITE_VER_MINOR,
+                                    TREELITE_VER_PATCH}));
 }
 
 TEST(ForestScan, AModelThatTreeliteHoldsIsCheckedWithoutItsBytes) {

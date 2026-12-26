@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -98,6 +99,11 @@ class structure {
   void check_tree(const tree_view<T>& tree);
 
  private:
+  struct place {
+    uint64_t tree;
+    int32_t node;
+  };
+
   [[noreturn]] void refuse(const std::string& why) const;
   [[noreturn]] void refuse_tree(const std::string& why) const;
   [[noreturn]] void refuse_node(int32_t node, const std::string& why) const;
@@ -116,6 +122,7 @@ class structure {
   void check_numerical(const tree_view<T>& tree, int32_t node) const;
   template <typename T>
   void check_categorical(const tree_view<T>& tree, int32_t node);
+  void check_categories() const;
   void reach(int32_t node, const char* side, int32_t child);
 
   const char* name_;
@@ -123,6 +130,8 @@ class structure {
   uint64_t tree_ = 0;
   uint64_t n_nodes_ = 0;
   uint64_t category_words_ = 0;
+  std::optional<place> empty_split_;
+  bool lists_a_category_ = false;
   uint64_t vector_leaves_ = 0;
   uint64_t leaves_ = 0;
   int32_t tree_nodes_ = 0;

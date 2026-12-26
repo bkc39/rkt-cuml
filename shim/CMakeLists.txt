@@ -262,6 +262,7 @@ cumlrkt_family(ensemble
           ensemble/src/forest_scan.cpp ensemble/src/forest_structure.cpp
           ensemble/src/host_bytes.cpp ensemble/src/model_release.cpp
   TESTS ensemble/tests/ensemble_test.cpp
+        ensemble/tests/forest_agreement_test.cpp
         ensemble/tests/forest_model_test.cpp
         ensemble/tests/forest_scan_test.cpp
         ensemble/tests/host_bytes_test.cpp

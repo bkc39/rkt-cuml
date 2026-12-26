@@ -22,6 +22,7 @@ struct node_spec {
   int32_t feature = -1;
   treelite::Operator op = treelite::Operator::kNone;
   T value{};
+  bool default_left = true;
   std::vector<T> leaf_vector;
   std::vector<uint32_t> categories;
 };
@@ -144,7 +145,8 @@ void put_tree(forest_writer& w, const std::vector<node_spec<T>>& nodes,
   using node = node_spec<T>;
   bool categorical = false;
   for (const node& n : nodes) {
-    categorical = categorical || !n.categories.empty();
+    categorical =
+        categorical || n.type == treelite::TreeNodeType::kCategoricalTestNode;
   }
   const auto is_leaf = [](const node& n) {
     return n.type == treelite::TreeNodeType::kLeafNode;
@@ -155,7 +157,8 @@ void put_tree(forest_writer& w, const std::vector<node_spec<T>>& nodes,
   w.put_each<int32_t>(nodes, [](const node& n) { return n.left; });
   w.put_each<int32_t>(nodes, [](const node& n) { return n.right; });
   w.put_each<int32_t>(nodes, [](const node& n) { return n.feature; });
-  w.put_each<uint8_t>(nodes, [](const node& n) { return n.left > 0; });
+  w.put_each<uint8_t>(
+      nodes, [](const node& n) { return n.left > 0 && n.default_left; });
   w.put_each<T>(nodes, [&](const node& n) { return is_leaf(n) ? n.value : 0; });
   w.put_each<T>(nodes, [&](const node& n) { return is_leaf(n) ? 0 : n.value; });
   w.put_each<int8_t>(nodes, [](const node& n) { return n.op; });
