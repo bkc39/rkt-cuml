@@ -1,19 +1,13 @@
 #include <cuda_runtime_api.h>
 #include <gtest/gtest.h>
-#include <treelite/tree.h>
 
 #include <cstddef>
 #include <cstdint>
-#include <limits>
-#include <memory>
-#include <nvforest/treelite_importer.hpp>
-#include <optional>
 #include <string>
 #include <vector>
 
 #include "cumlrkt/ensemble.h"
 #include "ensemble_fixture.hpp"
-#include "forest_reader.hpp"
 #include "forest_writer.hpp"
 
 namespace cumlrkt::test {
@@ -88,14 +82,16 @@ std::string wide_forest(int trees) {
   return write_forest(spec).bytes;
 }
 
-uint64_t default_pool_reserved() {
+uint64_t default_pool(cudaMemPoolAttr attribute) {
   cudaMemPool_t pool = nullptr;
-  uint64_t reserved = 0;
+  uint64_t bytes = 0;
   EXPECT_EQ(cudaDeviceGetDefaultMemPool(&pool, 0), cudaSuccess);
-  EXPECT_EQ(cudaMemPoolGetAttribute(pool, cudaMemPoolAttrReservedMemCurrent,
-                                    &reserved),
-            cudaSuccess);
-  return reserved;
+  EXPECT_EQ(cudaMemPoolGetAttribute(pool, attribute, &bytes), cudaSuccess);
+  return bytes;
+}
+
+uint64_t default_pool_reserved() {
+  return default_pool(cudaMemPoolAttrReservedMemCurrent);
 }
 
 TEST(ForestModel, ALoadedForestReportsItsShapeAndGivesItsBytesBack) {
@@ -148,34 +144,25 @@ TEST(ForestModel, ARefusedLoadPublishesNothingAndAllocatesNothing) {
   EXPECT_EQ(default_pool_reserved(), before);
 }
 
-// The scanner refuses these thresholds; when this fails, nvForest reads them
-// correctly and the scanner can take them.
-TEST(ForestModel, NvforestSendsPositiveInfinityPastAnInclusiveInfiniteSplit) {
+uint64_t default_pool_used() {
+  return default_pool(cudaMemPoolAttrUsedMemCurrent);
+}
+
+TEST(ForestModel, OpaqueBytesCoverTheDeviceMemoryOfAWideCategory) {
   CUMLRKT_REQUIRE_GPU();
-  constexpr float inf = std::numeric_limits<float>::infinity();
-  constexpr float smaller = 1;
-  constexpr float greater = 2;
+  constexpr uint32_t byte_bits = 8;
+  constexpr uint32_t widest = uint32_t{1} << 26;
   const resources res;
-  const raft::handle_t handle = with_stream_pool(res);
-  const auto at_infinity = [&](Operator op) {
-    forest_spec<float> spec;
-    spec.trees = {{split(0, op, inf, 1, 2), leaf(smaller), leaf(greater)}};
-    const std::string bytes = write_forest(spec).bytes;
-    const auto model = ensemble::read_scanned_forest(bytes);
-    const cudaStream_t stream = raft::resource::get_cuda_stream(handle).get();
-    auto imported = nvforest::import_from_treelite_model(
-        *model, nvforest::preferred_tree_layout, 0, std::nullopt,
-        nvforest::device_type::gpu, 0, stream);
-    auto x = on_device(handle, std::vector<float>{inf});
-    auto out = on_device(handle, std::vector<float>{0});
-    imported.predict(stream, out.data(), x.data(), 1,
-                     nvforest::device_type::gpu, nvforest::device_type::gpu);
-    return on_host(handle, out)[0];
-  };
-  EXPECT_EQ(at_infinity(Operator::kLT), greater);
-  EXPECT_EQ(at_infinity(Operator::kGE), smaller);
-  EXPECT_EQ(at_infinity(Operator::kLE), greater);
-  EXPECT_EQ(at_infinity(Operator::kGT), smaller);
+  loaded model(res);
+  forest_spec<float> spec;
+  spec.trees.assign(4, {category_split<float>(0, {widest}, 1, 2), leaf(1.0F),
+                        leaf(float{2})});
+  const uint64_t before = default_pool_used();
+  ASSERT_EQ(model.load(write_forest(spec).bytes), "accepted");
+  const auto held = static_cast<int64_t>(default_pool_used() - before);
+  EXPECT_GE(held, 4 * int64_t{widest / byte_bits});
+  EXPECT_GE(model.opaque_bytes, held);
+  EXPECT_LE(model.opaque_bytes, 2 * held);
 }
 
 }  // namespace

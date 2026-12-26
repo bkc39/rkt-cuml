@@ -13,12 +13,12 @@
 #include <raft/core/resource/device_id.hpp>
 #include <shared_mutex>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "cumlrkt/model.hpp"
 #include "cumlrkt/support.hpp"
 #include "ensemble_kinds.hpp"
+#include "forest_footprint.hpp"
 #include "forest_scan.hpp"
 #include "forest_view.hpp"
 
@@ -88,26 +88,6 @@ class forest final : public model {
   }
 
  private:
-  static int64_t footprint(const treelite::Model& model,
-                           const forest_shape& shape) {
-    constexpr int64_t host_and_device_bytes_per_node = 112;
-    const int64_t value_bytes = shape.dtype == RR_DTYPE_FLOAT32
-                                    ? int64_t{sizeof(float)}
-                                    : int64_t{sizeof(double)};
-    int64_t nodes = 0;
-    std::visit(
-        [&](const auto& preset) {
-          for (const auto& tree : preset.trees) {
-            nodes += tree.num_nodes;
-          }
-        },
-        model.variant_);
-    const int64_t leaves = (nodes + shape.n_trees) / 2;
-    return (nodes * host_and_device_bytes_per_node) +
-           (shape.leaf_size > 1 ? 2 * leaves * shape.leaf_size * value_bytes
-                                : 0);
-  }
-
   forest_shape shape_;
   int64_t opaque_bytes_;
   default_pool_trim trim_;
