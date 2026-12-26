@@ -65,6 +65,44 @@ struct resources {
   void* handle = nullptr;
 };
 
+class host_bytes {
+ public:
+  explicit host_bytes(int64_t length) {
+    EXPECT_EQ(outcome(cuml_ensemble_bytes_create(length, &bytes_)), "accepted");
+  }
+  explicit host_bytes(const std::string& from)
+      : host_bytes(static_cast<int64_t>(from.size())) {
+    EXPECT_EQ(outcome(cuml_ensemble_bytes_write(
+                  bytes_, 0, from.data(), static_cast<int64_t>(from.size()))),
+              "accepted");
+  }
+  ~host_bytes() {
+    cuml_ensemble_bytes_free(bytes_);
+  }
+  host_bytes(const host_bytes&) = delete;
+  host_bytes& operator=(const host_bytes&) = delete;
+  host_bytes(host_bytes&&) = delete;
+  host_bytes& operator=(host_bytes&&) = delete;
+
+  [[nodiscard]] cuml_ensemble_bytes* get() const {
+    return bytes_;
+  }
+  [[nodiscard]] uint64_t ticket() const {
+    return reinterpret_cast<uint64_t>(bytes_);
+  }
+  [[nodiscard]] std::string read() const {
+    int64_t length = 0;
+    EXPECT_EQ(outcome(cuml_ensemble_bytes_length(bytes_, &length)), "accepted");
+    std::string into(static_cast<std::size_t>(length), '\0');
+    EXPECT_EQ(outcome(cuml_ensemble_bytes_read(bytes_, 0, into.data(), length)),
+              "accepted");
+    return into;
+  }
+
+ private:
+  cuml_ensemble_bytes* bytes_ = nullptr;
+};
+
 // libcuml grows trees in an OpenMP region that catches nothing, on streams of
 // the handle's pool: without a pool the process ends in std::terminate.
 inline raft::handle_t with_stream_pool(const resources& res) {
