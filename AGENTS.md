@@ -655,6 +655,10 @@ flips its planned entries to due.
 file on a developer's host, 45 s where `CI` is set and in `nix flake check`, and at the
 end one `slow: <seconds> s <file>` line for each file over 45 s. Keep a new
 file under 45 s on an idle host.
+`forest-model-exhausted-test.rkt` fills the GPU, which fails every other process
+on it, so its tests are off in every gate and workflow. Run it by hand, on a GPU
+with no other compute process:
+`CUML_TEST_EXHAUST_GPU=1 raco test cuml-test/cuml/tests/forest-model-exhausted-test.rkt`.
 `sanitizers` builds the `shim-sanitizers` flake check (ASAN and UBSAN; without
 a GPU only Abi and Version run, and the GPU suite runs the sanitized gtests
 on the device). An LSan leak rooted only in libcuml or libcuda frames goes in
