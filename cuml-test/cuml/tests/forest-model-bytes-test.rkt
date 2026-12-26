@@ -83,6 +83,8 @@
   (check-true (native-model-released? m))
   (check-equal? (format "~a" m) "#<forest-model float64 3 trees released>"))
 
+;; Dumps take the model's lock alone, so this never covers a dump beside a call
+;; that shares it: E1a has none.
 (test-gpu "threads on their own resources read one model's bytes at once"
   (define bytes (host-forest->bytes (random-host-forest 5)))
   (define m (bytes->forest-model bytes))

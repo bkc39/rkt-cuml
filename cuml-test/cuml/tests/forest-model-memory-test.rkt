@@ -86,6 +86,28 @@
   (check-true (<= peak (* 1024 MiB)) (format "peak growth ~a bytes" peak))
   (check-true (collect-until (lambda () (<= (- (process-device-bytes) start) (* 8 MiB))))))
 
+(test-process-memory "a thread killed during a load leaves no job and no device memory behind"
+  (define bytes (forest-bytes 64))
+  (native-model-release! (bytes->forest-model bytes))
+  (match-define (list used bytes-before) (baseline-sample))
+  (define live (jobs-live))
+  (for ([_ (in-range 5)])
+    (define victim (thread (lambda () (bytes->forest-model bytes))))
+    (check-true (let wait ()
+                  (cond
+                    [(> (jobs-live) live) (thread-running? victim)]
+                    [(thread-dead? victim) #f]
+                    [else
+                     (sleep)
+                     (wait)]))
+                "the kill comes while the load's job is live")
+    (kill-thread victim)
+    (check-true (collect-until (lambda () (= (jobs-live) live)))))
+  (define sample (pool-sample))
+  (check-equal? (sample-used sample) used)
+  (check-true (<= (device-growth bytes-before (list sample)) (* 8 MiB)))
+  (native-model-release! (bytes->forest-model bytes)))
+
 (define (retained? address)
   (define handle (cast address _uintptr _pointer))
   (cpointer-push-tag! handle 'cuml-ensemble-bytes)
