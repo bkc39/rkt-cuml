@@ -19,6 +19,7 @@
 #include "cumlrkt/support.hpp"
 #include "ensemble_kinds.hpp"
 #include "forest_footprint.hpp"
+#include "forest_infinity.hpp"
 #include "forest_scan.hpp"
 #include "forest_view.hpp"
 
@@ -57,6 +58,7 @@ class forest final : public model {
       : model(handle, forest_kind),
         shape_(structure("model", view_of(*host)).shape()),
         opaque_bytes_(footprint(*host, shape_)),
+        refuses_infinity_(splits_at_infinity(*host)),
         trim_(raft::resource::get_device_id(handle), stream_of(handle)),
         device_(nvforest::import_from_treelite_model(
             *host, nvforest::preferred_tree_layout, 0, std::nullopt,
@@ -71,6 +73,11 @@ class forest final : public model {
   }
   [[nodiscard]] int64_t opaque_bytes() const {
     return opaque_bytes_;
+  }
+  // Whether a prediction must refuse +inf in X: nvForest sends it the wrong
+  // way.
+  [[nodiscard]] bool refuses_infinity() const {
+    return refuses_infinity_;
   }
 
   // Treelite's serializer writes into the model that it reads, so it takes the
@@ -90,6 +97,7 @@ class forest final : public model {
  private:
   forest_shape shape_;
   int64_t opaque_bytes_;
+  bool refuses_infinity_;
   default_pool_trim trim_;
   std::optional<nvforest::forest_model> device_;
   std::unique_ptr<treelite::Model> host_;

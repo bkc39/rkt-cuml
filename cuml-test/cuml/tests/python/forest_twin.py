@@ -5,7 +5,9 @@ import base64
 
 import numpy as np
 import treelite
+import treelite.sklearn
 from cuml.ensemble import RandomForestClassifier, RandomForestRegressor
+from sklearn import ensemble
 from twin_common import from_bits, run
 
 
@@ -27,6 +29,13 @@ def fit_bytes(case):
     }
 
 
+def fit_missing(case):
+    X = from_bits(case["X"], "float64").reshape(case["rows"], -1)
+    forest = getattr(ensemble, case["estimator"])(n_estimators=20, random_state=0)
+    model = treelite.sklearn.import_model(forest.fit(X, case["y"]))
+    return {"bytes": base64.b64encode(model.serialize_bytes()).decode()}
+
+
 def reserialize(case):
     model = treelite.Model.deserialize_bytes(base64.b64decode(case["bytes"]))
     return {"bytes": base64.b64encode(model.serialize_bytes()).decode()}
@@ -34,6 +43,10 @@ def reserialize(case):
 
 if __name__ == "__main__":
     run(
-        {"fit_bytes": fit_bytes, "reserialize": reserialize},
+        {
+            "fit_bytes": fit_bytes,
+            "fit_missing": fit_missing,
+            "reserialize": reserialize,
+        },
         versions_of=("nvforest", "treelite"),
     )

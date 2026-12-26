@@ -22,6 +22,7 @@
 
 #include "cumlrkt/common.hpp"
 #include "forest_footprint.hpp"
+#include "forest_infinity.hpp"
 #include "forest_reader.hpp"
 #include "forest_view.hpp"
 #include "forest_writer.hpp"
@@ -254,6 +255,29 @@ TEST(ForestScan, OnlyAForestThatListsNoCategoryIsRefusedForAnEmptyList) {
   EXPECT_EQ(scanned(write_forest(categorical({{}, {}})).bytes).refusal,
             "bytes: tree 0, node 0: its category list is empty, and no other "
             "split lists a category");
+}
+
+std::string bytes_splitting_at(Operator op, float threshold) {
+  forest_spec<float> spec = categorical({{0}});
+  spec.trees.push_back({split(0, Operator::kLE, 0.0F, 1, 2), leaf(1.0F),
+                        split(0, op, threshold, 3, 4), leaf(float{2}),
+                        leaf(float{3})});
+  return write_forest(spec).bytes;
+}
+
+TEST(ForestScan, AnInfiniteThresholdIsAcceptedAndFoundInAnyTree) {
+  constexpr float inf = std::numeric_limits<float>::infinity();
+  for (const Operator op :
+       {Operator::kLT, Operator::kLE, Operator::kGT, Operator::kGE}) {
+    const bool inclusive = op == Operator::kLE || op == Operator::kGT;
+    for (const float threshold : {inf, -inf}) {
+      const std::string bytes = bytes_splitting_at(op, threshold);
+      ASSERT_EQ(scanned(bytes).refusal, "");
+      EXPECT_EQ(
+          ensemble::splits_at_infinity(*ensemble::read_scanned_forest(bytes)),
+          inclusive && threshold > 0);
+    }
+  }
 }
 
 TEST(ForestScan, CategoriesMayNeedOneGibibyteAndNoMore) {

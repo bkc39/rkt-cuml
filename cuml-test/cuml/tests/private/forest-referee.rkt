@@ -10,6 +10,7 @@
          bytes->host-forest
          host-forest->bytes
          make-host-forest
+         op-codes
          repeated-forest-bytes
          with-header
          with-tree-field)

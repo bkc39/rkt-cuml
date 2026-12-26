@@ -36,10 +36,7 @@ leaf value or threshold is not detected.
 (define m (bytes->forest-model (file->bytes "forest.tl")))
 m
 (eval:error (bytes->forest-model (subbytes (file->bytes "forest.tl") 0 200)))
-]
-
-A split that sends values at or below +inf.0 one way is refused: write its
-threshold as the largest finite number.}
+]}
 
 @defproc[(forest-model->bytes [model forest-model?]
                               [#:resources resources device-resources? (current-device-resources)])

@@ -308,17 +308,8 @@ void structure::check_numerical(const tree_view<T>& tree, int32_t node) const {
       op > code(treelite::Operator::kGE)) {
     refuse_node(node, "expected the operator <, <=, > or >=");
   }
-  const T threshold = tree.threshold[i];
-  if (std::isnan(threshold)) {
+  if (std::isnan(tree.threshold[i])) {
     refuse_node(node, "its threshold is NaN");
-  }
-  // nvForest reads x <= t as x < nextafter(t, inf), which is x < t at +inf.
-  const bool includes = op == code(treelite::Operator::kLE) ||
-                        op == code(treelite::Operator::kGT);
-  if (includes && threshold == std::numeric_limits<T>::infinity()) {
-    refuse_node(node,
-                "its threshold is +inf with <= or >; use the largest finite "
-                "threshold");
   }
 }
 

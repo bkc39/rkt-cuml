@@ -157,10 +157,6 @@
   (check-tree "tree 0, node 2: feature 2 is not one of 2" 0 'feature (element 2 2))
   (check-tree "tree 0, node 2: expected the operator <, <=, > or >=" 0 'op (element 2 1))
   (check-threshold "tree 0, node 0: its threshold is NaN" '< +nan.0)
-  (define at-infinity
-    "tree 0, node 0: its threshold is +inf with <= or >; use the largest finite threshold")
-  (check-threshold at-infinity '<= +inf.0)
-  (check-threshold at-infinity '> +inf.0)
   (check-tree "tree 0, node 4: its category list is empty, and no other split lists a category"
               0
               'category-begin
@@ -201,13 +197,15 @@
   (for ([categories (in-list '((() (0)) ((40) ())))])
     (native-model-release! (bytes->forest-model (category-stumps categories)))))
 
-(test-gpu "the largest finite threshold is accepted where +inf is not"
-  (define most 3.4028234663852886e38)
-  (native-model-release!
-   (bytes->forest-model
-    (host-forest->bytes (make-host-forest (list (split 0 '<= most 'left 1 2)
-                                                (split 0 '< +inf.0 'left 1 2)
-                                                (split 0 '> -inf.0 'left 1 2)))))))
+(test-gpu "a threshold of +inf or -inf is accepted under every operator"
+  (define bytes
+    (host-forest->bytes (make-host-forest (for*/list ([op (in-list '(< <= > >=))]
+                                                      [threshold (in-list '(+inf.0 -inf.0))]
+                                                      [missing (in-list '(left right))])
+                                            (split 0 op threshold missing 1 2)))))
+  (define m (bytes->forest-model bytes))
+  (check-equal? (forest-model->bytes m) bytes)
+  (native-model-release! m))
 
 (test-gpu "forest-model->bytes refuses what is not a live forest-model"
   (define X (list*->device-matrix '((1 2)) #:dtype 'float32))

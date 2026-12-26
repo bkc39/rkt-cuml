@@ -12,15 +12,23 @@
          (only-in net/base64 base64-decode base64-encode)
          ;; whole-module: define-runtime-path needs bindings only-in strips
          racket/runtime-path
-         (only-in rackunit check-equal? test-case)
+         (only-in rackunit check-equal? check-true test-case)
          (only-in "private/forest-data.rkt" random-host-forest)
-         (only-in "private/forest-referee.rkt" bytes->host-forest host-forest->bytes)
-         (only-in "private/python-env.rkt" floats->bits test-twin twin-results))
+         (only-in "private/forest-referee.rkt"
+                  bytes->host-forest
+                  host-forest->bytes
+                  host-forest-trees
+                  op-codes)
+         (only-in "private/python-env.rkt"
+                  floats->bits
+                  python-sklearn-version
+                  test-twin
+                  twin-results))
 
 (define-runtime-path twin "python/forest_twin.py")
 
-(define (twin-of cases)
-  (twin-results twin cases #:expected-cuml libcuml-version))
+(define (twin-of cases #:expected-sklearn [sklearn #f])
+  (twin-results twin cases #:expected-cuml libcuml-version #:expected-sklearn sklearn))
 
 (define rows 240)
 (define features 5)
@@ -70,6 +78,38 @@
                           (hash-ref result 'trees)
                           (hash-ref result 'features)
                           (or (fitted-classes f) 1)))
+      (native-model-release! m))))
+
+(define estimators '("RandomForestClassifier" "RandomForestRegressor"))
+
+(define (missing-case estimator)
+  (random-seed 197)
+  (define X
+    (for/list ([_ (in-range (* rows features))])
+      (if (zero? (random 5))
+          +nan.0
+          (/ (random 4096) 256.0))))
+  (hasheq 'op "fit_missing"
+          'estimator estimator
+          'rows rows
+          'X (floats->bits 'float64 X)
+          'y (for/list ([i (in-range rows)])
+               (modulo (quotient i 3) 2))))
+
+(define (infinite-split? tree)
+  (for/or ([op (in-list (hash-ref tree 'op))]
+           [threshold (in-list (hash-ref tree 'threshold))])
+    (and (= op (hash-ref op-codes '<=)) (= threshold +inf.0))))
+
+(test-twin "scikit-learn forests that split off missing values at +inf load and keep their bytes"
+  (for ([estimator (in-list estimators)]
+        [result (in-list (twin-of (map missing-case estimators)
+                                  #:expected-sklearn python-sklearn-version))])
+    (test-case estimator
+      (define bytes (bytes-in result))
+      (check-true (ormap infinite-split? (host-forest-trees (bytes->host-forest bytes))))
+      (define m (bytes->forest-model bytes))
+      (check-equal? (forest-model->bytes m) bytes)
       (native-model-release! m))))
 
 (test-twin "Python's Treelite reads and rewrites our bytes unchanged"

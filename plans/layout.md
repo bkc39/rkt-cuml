@@ -4310,7 +4310,7 @@ approved list it refuses what nvForest reads past, misreads or multiplies:
 | a tree whose target or class id is not its position modulo the outputs | nvForest adds tree i to output i mod n whatever the ids say |
 | an average over scalar trees that do not divide evenly over the outputs | it divides by trees / outputs |
 | the postprocessor `max_index` | nvForest writes one output per row and leaves the rest uninitialised |
-| a NaN threshold; a threshold of +inf under `<=` or `>` | `x <= t` is read as `x < nextafter(t, inf)` |
+| a NaN threshold | no comparison with it holds, so every value would go one way |
 | a categorical split with no categories, when no split of the forest lists one | nvForest evaluates such a forest as numerical; beside a listed category it reads an empty list right |
 | a binary classifier with more than 1 class | nvForest's average divides by all the trees. No importer of Treelite 4.8.1 writes one, and libcuml writes the multi-class task |
 | categories above 2³¹−2, or needing over 1 GiB of bits | each split stores a bit per category up to its largest, so a small file could ask for any amount |
@@ -4325,12 +4325,19 @@ approved list it refuses what nvForest reads past, misreads or multiplies:
 | E1a-b | Where Racket's bytes meet the shim | Short calls in atomic mode, 4 MiB at a time. | One copy: it would stop every Racket thread for the whole forest. |
 | E1a-c | Trimming CUDA's default pool | On every release, on collection and after a failed load, down to what is in use. | A lower release threshold on that pool, which is the whole process's setting. |
 | E1a-d | `max_index` | Refused. Labels belong to a classifier's result, not to a `forest-model`. | |
+| E1a-e | A threshold of +inf under `<=` or `>` | Loaded, and the model marked, so that E1b refuses +inf in X. The approved list refused the forest; the owner has not ruled on this yet. | Refuse the forest, which refuses most random forests scikit-learn fits on X with missing values. |
 
 ### Probes
 
 - **An infinite threshold.** At x = +inf nvForest on the GPU takes
-  `x <= +inf` as false and `x > +inf` as true; `<` and `>=` are right. So the
-  refusal stays (`forest_agreement_test.cpp`).
+  `x <= +inf` as false and `x > +inf` as true, since `x <= t` is read as
+  `x < nextafter(t, inf)`; every other input, NaN included, agrees with
+  Treelite's own prediction (`forest_agreement_test.cpp`). scikit-learn writes
+  `<= +inf` to split missing values from the rest: with NaN in X, nearly every
+  tree of its random forests has one. So a load accepts these splits, against
+  the approved list, and `forest::refuses_infinity()` marks the model: E1b must
+  refuse +inf in X for it, after X has the model's dtype: 1e300 narrowed to
+  float32 is +inf.
 - **Without the scanner.** The same hostile bytes given straight to Treelite's
   reader and nvForest's importer, each in its own process, segfault or run past
   3 s; `plans/upstream-bugs.md` has the counts. With it, all are refused or

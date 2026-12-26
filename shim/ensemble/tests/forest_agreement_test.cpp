@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "ensemble_fixture.hpp"
+#include "forest_model.hpp"
 #include "forest_reader.hpp"
 #include "forest_writer.hpp"
 
@@ -106,20 +107,41 @@ TYPED_TEST(Agreement, AForestThatListsNoCategoryIsReadAsNumerical) {
   EXPECT_EQ(f.by_nvforest(handle, x), std::vector<T>{1});
 }
 
-// The scanner refuses these thresholds; when this fails, nvForest reads them
-// correctly and the scanner can take them.
-TYPED_TEST(Agreement, PositiveInfinityPassesAnInclusiveInfiniteSplit) {
+TYPED_TEST(Agreement, AnInfiniteThresholdIsReadRightForAllButPositiveInfinity) {
+  CUMLRKT_REQUIRE_GPU();
+  using T = TypeParam;
+  constexpr T most = std::numeric_limits<T>::max();
+  const std::vector<T> x{-inf<T>, -most, T{0}, most, nan<T>};
+  const resources res;
+  const raft::handle_t handle = with_stream_pool(res);
+  for (const Operator op :
+       {Operator::kLT, Operator::kLE, Operator::kGT, Operator::kGE}) {
+    for (const bool default_left : {true, false}) {
+      const both<T> f(stump(split(0, op, inf<T>, 1, 2), default_left));
+      EXPECT_EQ(f.by_nvforest(handle, x), f.by_treelite(x))
+          << static_cast<int>(op) << " " << default_left;
+    }
+  }
+}
+
+// When this fails, nvForest reads them all and no input need be refused.
+TYPED_TEST(Agreement, AForestIsMarkedExactlyWhenPositiveInfinityGoesWrong) {
   CUMLRKT_REQUIRE_GPU();
   using T = TypeParam;
   const std::vector<T> x{inf<T>};
   const resources res;
   const raft::handle_t handle = with_stream_pool(res);
-  for (const Operator op :
-       {Operator::kLT, Operator::kLE, Operator::kGT, Operator::kGE}) {
-    const both<T> f(stump(split(0, op, inf<T>, 1, 2), true));
-    const bool inclusive = op == Operator::kLE || op == Operator::kGT;
-    EXPECT_EQ(f.by_nvforest(handle, x) == f.by_treelite(x), !inclusive)
-        << static_cast<int>(op);
+  for (const T threshold : {inf<T>, std::numeric_limits<T>::max(), -inf<T>}) {
+    for (const Operator op :
+         {Operator::kLT, Operator::kLE, Operator::kGT, Operator::kGE}) {
+      const auto spec = stump(split(0, op, threshold, 1, 2), true);
+      const both<T> f(spec);
+      const ensemble::forest loaded(
+          handle, ensemble::read_scanned_forest(write_forest(spec).bytes));
+      EXPECT_EQ(loaded.refuses_infinity(),
+                f.by_nvforest(handle, x) != f.by_treelite(x))
+          << static_cast<int>(op) << " " << threshold;
+    }
   }
 }
 
