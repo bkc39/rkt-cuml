@@ -4290,3 +4290,50 @@ RAPIDS wheels' libgomp.
 To carry: Treelite and nvForest (Apache-2.0); mdspan (Apache-2.0 with LLVM
 exceptions), RapidJSON and nlohmann/json (both MIT), compiled into
 libtreelite; and libgomp (GPL-3.0 with the GCC runtime exception).
+
+## Decisions recorded in leg E1a (#197): the forest model, its bytes and release
+
+`forest-model` is a `native-model` with its own struct type. This half loads,
+checks, serializes and releases it; prediction is E1b.
+
+### What nothing upstream checks
+
+Treelite's reader and nvForest's importer trust every size and index in the
+bytes, so `scan_forest` (`shim/ensemble/src/`) runs before both. Beyond the
+approved list it refuses what nvForest reads past, misreads or multiplies:
+
+| Refused | Because |
+|---|---|
+| a leaf vector whose length is not the forest's outputs, scalar and vector leaves in one forest | the leaf's index is multiplied by the outputs on the GPU |
+| a tree whose target or class id is not its position modulo the outputs | nvForest adds tree i to output i mod n whatever the ids say |
+| an average over scalar trees that do not divide evenly over the outputs | it divides by trees / outputs |
+| the postprocessor `max_index` | nvForest writes one output per row and leaves the rest uninitialised |
+| a NaN threshold; a threshold of +inf under `<=` or `>` | `x <= t` is read as `x < nextafter(t, inf)` |
+| a categorical split with no categories | a forest of nothing else is evaluated as numerical |
+| categories above 2³¹−2, or needing over 1 GiB of bits | each split stores a bit per category up to its largest, so a small file could ask for any amount |
+| nodes whose leaf vectors or category lists overlap | shared lists make the import quadratic |
+| more than 2²⁹ features or 2³²−1 nodes | the widths of nvForest's fields |
+
+### Decisions
+
+| id | question | taken | alternative |
+|---|---|---|---|
+| E1a-a | What a job is given for host bytes | A ticket that is never issued twice, looked up in a registry. The C type is a pointer, as in the spec, but it is never an address. | The address itself: a freed address can be handed out again, and a late job would then read another caller's bytes. |
+| E1a-b | Where Racket's bytes meet the shim | Short calls in atomic mode, 4 MiB at a time. | One copy: it would stop every Racket thread for the whole forest. |
+| E1a-c | Trimming CUDA's default pool | On every release, on collection and after a failed load, down to what is in use. | A lower release threshold on that pool, which is the whole process's setting. |
+| E1a-d | `max_index` | Refused. Labels belong to a classifier's result, not to a `forest-model`. | |
+
+### Probes
+
+- **An infinite threshold.** At x = +inf nvForest on the GPU takes
+  `x <= +inf` as false and `x > +inf` as true; `<` and `>=` are right. So the
+  refusal stays (`forest_model_test.cpp`).
+- **Without the scanner.** The same hostile bytes given straight to Treelite's
+  reader and nvForest's importer, each in its own process, segfault or run past
+  3 s; `plans/upstream-bugs.md` has the counts. With it, all are refused or
+  usable, also under ASAN and UBSAN (`forest_scan_test.cpp`).
+- **Open: a full pool.** Whether a forest loads while raft's pool caches nearly
+  all device memory, and whether a load that runs out says so, are laws in
+  `forest-model-exhausted-test.rkt` that have not run: they fill the GPU, and it
+  was never free. If the first fails, trim raft's pool and retry once in
+  `cuml_ensemble_forest_load`.

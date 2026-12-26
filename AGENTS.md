@@ -30,7 +30,7 @@ A multi-package repository in typed-racket's style: every package is
 | `cuml-manifold-lib/` | cuml-manifold-lib | `cuml/manifold` (`umap-params`, `umap-fit`, `umap-transform`, `umap-fit-transform`, the `umap-result` struct, `tsne-params`, `tsne-fit`, `tsne-fit-transform`, the `tsne-result` struct, `spectral-embedding-params`, `spectral-embedding-fit`, `spectral-embedding-fit-graph`, `spectral-embedding-fit-transform` and the `spectral-embedding-result` struct), `cuml/manifold/private/` (the bodies, their `/who` forms, `curve.rkt`'s a, b fit, `support.rkt`'s `drawn-seed`, `finite-real?`, `metric-code`, `rows-of` and `boolean->int` (from `hyperparameters.rkt`), shared by UMAP, t-SNE and spectral embedding, and the loader of `libcumlrkt_manifold.so`) |
 | `cuml-linear-model-lib/` | cuml-linear-model-lib | `cuml/linear-model`: for each of `linear-regression`, `ridge`, `lasso` and `elastic-net`, its `-params` table, `-fit`, `-predict` and `-result` struct; `logistic-regression`'s table, `-fit`, `-decision-function`, `-predict`, `-predict-proba`, `-predict-log-proba` and `-result`; `mbsgd-regressor`'s table, `-fit`, `-predict` and `-result`; `mbsgd-classifier`'s table, `-fit`, `-decision-function`, `-predict` and `-result` |
 | `cuml-linear-model-lib/` (private) | cuml-linear-model-lib | `cuml/linear-model/private/`: the bodies and their `/who` forms; `glm.rkt`'s `glm-predict`, `flag`, `intercept-flag`, `alpha-value` and `real-value`, shared by the linear models; `elastic-net.rkt`'s `define-cd-result`, each coordinate-descent result struct with its predict; `native.rkt`'s `linear-model-label-jobs` and `current-label-classes-job` (tests count the label jobs by parameterizing it); `mbsgd.rkt`, both MBSGD estimators over one `sgdFit` job; the loader of `libcumlrkt_linear_model.so` |
-| `cuml-ensemble-lib/` | cuml-ensemble-lib | `cuml/ensemble`: the scaffold of the tree ensembles (#195), empty until #197; `cuml/ensemble/private/native.rkt` (the loader of `libcumlrkt_ensemble.so`, which links Treelite and nvForest) |
+| `cuml-ensemble-lib/` | cuml-ensemble-lib | `cuml/ensemble` (`forest-model`, a native model of its own struct type: `bytes->forest-model`, `forest-model->bytes`, `forest-model-dtype`, `-n-trees`, `-n-features`, `-n-outputs`), `cuml/ensemble/private/` (the bodies; `host-bytes.rkt`, `with-host-bytes`, for bytes a job reads or writes; the loader of `libcumlrkt_ensemble.so`, which links Treelite and nvForest) |
 | `cuml-svm-lib/` | cuml-svm-lib | `cuml/svm`: `svc-params`, `svc-fit`, `svc-decision-function`, `svc-predict` and the `svc-result` (binary) and `svc-multiclass-result` (k ≥ 3, its binary fits) structs; `#:class-weight`, `#:decision-function-shape`; `'precomputed` takes an n×n kernel matrix); `svr-params`, `svr-fit`, `svr-predict` and the `svr-result` struct (epsilon-SVR) |
 | `cuml-svm-lib/` (private) | cuml-svm-lib | `cuml/svm/private/`: `kernel.rkt` (the kernel and solver settings and their refusals), `apply.rkt` (`float-matrix`, the square check, the column check and the shared apply job), `svc.rkt` and `svr.rkt` (the bodies and `/who` forms), `svc-result.rkt` (the binary result, which `multiclass.rkt`'s guard reads), `multiclass.rkt` (the multiclass result, the problem order, class multipliers, the host vote), `native.rkt` (the loader of `libcumlrkt_svm.so`, `svm-label-jobs`, `current-label-classes-job`) |
 | `cuml-neighbors-lib/` | cuml-neighbors-lib | `cuml/neighbors`: `nearest-neighbors-params`, `nearest-neighbors-fit`, `nearest-neighbors-kneighbors`, `nearest-neighbors-kneighbors-graph`, `nearest-neighbors-radius-neighbors-graph` and the `nearest-neighbors-result` struct (brute force, ivfflat, ivfpq and rbc; the index a native model) |
@@ -174,6 +174,9 @@ Native side:
   library's `hdbscan` kind in `shim/cluster/src/cluster_kinds.hpp`). A
   library's registry sees only its own models, so an anchor from another
   library reads as another array.
+- A family can give its model its own struct type:
+  `deposit->native-model`'s `#:make` receives `native-model`'s six fields
+  (`forest-model` in `cuml/ensemble/private/forest.rkt`).
 - Each family library exports its own release job
   (`cuml_cluster_model_release_job` for the cluster library), which a
   `native-model`'s release procedure calls with the anchor.
@@ -193,6 +196,19 @@ Native side:
   raft's reaper can delete models after static destructors run at exit.
 - No pointer to caller memory survives the creating call; anything the model
   reads later is copied or owned.
+- nvForest allocates from CUDA's default pool, which keeps freed memory from
+  raft's pool: `forest`'s `drop()` and a failed load trim it. raft's pool
+  counter cannot see a forest, so its memory laws read NVML.
+
+Forest bytes (`shim/ensemble/src/`): Treelite's reader and nvForest's
+importer check no size and no index, so `scan_forest` runs before both.
+`forest_scan.cpp` walks the bytes; `structure` (`forest_structure.cpp`)
+checks a `model_view` and its `tree_view`s, and `check_forest`
+(`forest_view.hpp`) runs it over a `treelite::Model` that did not come from
+our bytes. A new way in goes through `forest`'s constructor, which takes a
+`std::unique_ptr<treelite::Model>`. Host bytes cross through
+`cumlrkt/host_bytes.hpp`: a job gets a ticket, looked up in a registry, so a
+killed Racket thread cannot free bytes under it.
 
 Racket side (`cuml/core/private/model.rkt`, a `native-model`):
 
@@ -729,10 +745,10 @@ replace each when raft offers a public form:
 |---|---|---|
 | `raft/private/array` | `buffer->device-array`, `device-array-buffer` (a strided view) | `private/scaler-data` |
 | `raft/private/resource` | `with-release` | `loader-test`, `device-memory-test`, `private/device-memory`, `private/program`, `private/python-env` |
-| `raft/private/foreign/memory` | `buffer-drop-count`, `release-failure-count`, `resources-drop-count` | `model-test` (`release-failure-count`, `resources-drop-count`), `model-memory-test`, `memory-test`, `kmeans-memory-test`, `kmeans-estimator-memory-test`, `dbscan-memory-test`, `linkage-memory-test`, `spectral-memory-test`, `metrics-memory-test`, `standard-scaler-memory-test`, `pca-memory-test`, `tsvd-memory-test`, `linear-model-memory-test`, the `svc-*`, `svr-*` and `svm-*` tests, `private/process-memory` |
-| `raft/private/job` | `executor-threads`, `jobs-live` | `model-memory-test`, `memory-test`, `kmeans-memory-test`, `kmeans-estimator-memory-test`, `dbscan-memory-test`, `linkage-memory-test`, `spectral-memory-test`, `metrics-memory-test`, `standard-scaler-memory-test`, `pca-memory-test`, `tsvd-memory-test`, `linear-model-memory-test`, `private/process-memory`, `neighbors-memory-test` |
-| `raft/tests/private/collect` | `collect-until`, `drain-finalizers!`, `settled-count` | `model-test`, `model-memory-test`, `memory-test`, `kmeans-memory-test`, `kmeans-estimator-memory-test`, `dbscan-memory-test`, `linkage-memory-test`, `spectral-memory-test`, `metrics-memory-test`, `linear-model-memory-test`, `standard-scaler-memory-test`, `standard-scaler-refusal-test`, `pca-memory-test`, `pca-refusal-test`, `tsvd-memory-test`, `tsvd-refusal-test`, `umap-refusal-test`, `tsne-refusal-test`, `spectral-embedding-refusal-test`, `table-refusal-test`, `private/process-memory`, `neighbors-memory-test` |
-| `raft/tests/private/probe` | `probe-pool-used`, `test-pools` (needs `RAFT_SHIM_PROBE`) | `private/process-memory`, `model-memory-test`, `standard-scaler-refusal-test`, `pca-refusal-test`, `tsvd-refusal-test`, `umap-refusal-test`, `tsne-refusal-test`, `spectral-embedding-refusal-test`, `table-refusal-test`, `neighbors-memory-test` |
+| `raft/private/foreign/memory` | `buffer-drop-count`, `release-failure-count`, `resources-drop-count` | `model-test` (`release-failure-count`, `resources-drop-count`), `model-memory-test`, `memory-test`, `kmeans-memory-test`, `kmeans-estimator-memory-test`, `dbscan-memory-test`, `linkage-memory-test`, `spectral-memory-test`, `metrics-memory-test`, `standard-scaler-memory-test`, `pca-memory-test`, `tsvd-memory-test`, `linear-model-memory-test`, the `svc-*`, `svr-*` and `svm-*` tests, `private/process-memory`, `forest-model-memory-test` |
+| `raft/private/job` | `executor-threads`, `jobs-live` | `model-memory-test`, `memory-test`, `kmeans-memory-test`, `kmeans-estimator-memory-test`, `dbscan-memory-test`, `linkage-memory-test`, `spectral-memory-test`, `metrics-memory-test`, `standard-scaler-memory-test`, `pca-memory-test`, `tsvd-memory-test`, `linear-model-memory-test`, `private/process-memory`, `neighbors-memory-test`, `forest-model-memory-test` |
+| `raft/tests/private/collect` | `collect-until`, `drain-finalizers!`, `settled-count` | `model-test`, `model-memory-test`, `memory-test`, `kmeans-memory-test`, `kmeans-estimator-memory-test`, `dbscan-memory-test`, `linkage-memory-test`, `spectral-memory-test`, `metrics-memory-test`, `linear-model-memory-test`, `standard-scaler-memory-test`, `standard-scaler-refusal-test`, `pca-memory-test`, `pca-refusal-test`, `tsvd-memory-test`, `tsvd-refusal-test`, `umap-refusal-test`, `tsne-refusal-test`, `spectral-embedding-refusal-test`, `table-refusal-test`, `private/process-memory`, `neighbors-memory-test`, `forest-model-memory-test`, `forest-model-exhausted-test`, `forest-model-refusal-test` |
+| `raft/tests/private/probe` | `probe-pool-used`, `test-pools` (needs `RAFT_SHIM_PROBE`) | `private/process-memory`, `model-memory-test`, `standard-scaler-refusal-test`, `pca-refusal-test`, `tsvd-refusal-test`, `umap-refusal-test`, `tsne-refusal-test`, `spectral-embedding-refusal-test`, `table-refusal-test`, `neighbors-memory-test`, `forest-model-refusal-test` |
 | `raft/tests/private/deposits` | `filled` | `model-test` |
 | `raft/tests/private/gpu` | `test-gpu`, `gpu-skip`, `test-unless-skipped` | `smoke-test`, `device-memory-test`, `docs-test`, `guide-docs-test`, `guide-decomposition-test`, `guide-embeddings-test`, `guide-embeddings-figures-test`, `guide-embeddings-seeds-test`, `guide-embeddings-twin-test`, `guide-plots-test`, `guide-twin-test`, the `kmeans-*`, `dbscan-*`, `linkage-*`, `agglomerative-*`, `spectral-*`, `hdbscan-*`, `table-*`, `metrics-*`, `scores-*`, `silhouette-*`, `trustworthiness-*`, `standard-scaler-*`, `pca-*`, `tsvd-*`, `umap-*`, `tsne-*`, `linear-regression-*`, `ridge-*`, `elastic-net-*`, `logistic-regression-*` and `mbsgd-*` tests, `preprocessing-docs-test`, `linear-model-docs-test`, `linear-model-memory-test`, the `linear-model-glmnet*` and `logistic-regression-glmnet-*` tests, the `linear-model-real-*` tests, `decomposition-docs-test`, `manifold-docs-test`, the `svc-*`, `svr-*` and `svm-*` tests, `private/process-memory`, `private/python-env`, `private/model-probe`, the `neighbors-*` tests |
 
@@ -742,7 +758,9 @@ The repo's own test support, in `cuml-test/cuml/tests/private/`:
 |---|---|
 | `cuml-error` | `check-cuml-error kind message-or-regexp thunk`, `raised` |
 | `process-memory` | `pool-sample`, `baseline-sample`, `test-process-memory`, `test-rounds-and-refusals` (one fit round, its refusals, the buffers it frees), `test-fit-memory what #:rounds #:sample-every #:setup #:buffers-per-round #:buffers-per-refusal #:mid-fit-buffers` (the linear-model and svc memory tests: `setup` returns one round's thunk and the refusals, made once; rounds, refusals, pool and process flat; each refused call drops exactly `#:buffers-per-refusal` buffers, 0 by default, 1 for svc's encoded class codes, and the calls refused part-way through a fit `#:mid-fit-buffers` more between them, the multiclass svc's first pair's deposit), `device-slack`, ... (the memory tests' sampling) |
-| `device-memory` | `process-device-bytes`, `no-process-memory-reason`, `process-memory-skip` |
+| `device-memory` | `process-device-bytes`, `device-free-bytes`, `call-with-device-allocation`, `no-process-memory-reason`, `process-memory-skip` |
+| `forest-referee` | Treelite's bytes on the host: `host-forest` (every field of the format by name, so a test can write a malformed one), `host-forest->bytes`, `bytes->host-forest`, `make-host-forest` (from nested `split`s, `category-split`s and leaves), `repeated-forest-bytes`, `with-header`, `with-tree-field` |
+| `forest-data` | the forests: `random-host-forest` (by seed), `small-forest`, `chain-tree`, `many-class-forest` (nearly all leaf vectors, for the memory laws), `documented-forest` (the manual's `data/forest.tl`) |
 | `common-data` | the helpers more than one family's tests use (a host table becomes a device matrix or vector by raft's own `list*->device-matrix` and `list->device-vector`, a blank one by `device-matrix` and `device-vector`, each with `#:dtype`): `host` (a device vector, or a list, as a list), `pick` (the elements at a list of indices), `noise` (the indices labelled -1), `block-starts` (where each block of a list of block sizes starts), `repeat-each`, `kept-rows xs weights` (the elements of nonzero weight), `scaled-rows`, `columns-of`, `squared-distance`, `mean`, `relative`, `worst` (the largest absolute difference of two lists), `unit-roundoff`, `least-magnitude` (a dtype's least subnormal), `on-vector xs [dtype]` (optional host values, `#f` passing through, as a device vector; dtype `'float64` by default), `unscaled`, `flonum-exact`, `gamma` (γ_k = ku/(1 − ku)) and `gaussian`. A helper a second family needs moves here, not into the first family's module |
 | `kmeans-data` | the k-means fixtures (the grids, blobs, host conversions, weights) and tolerances (`tolerance`, `close?`, `scaled-close?`); `deviation` and `outcome` (a k-means result as host lists) |
 | `dbscan-data` | the DBSCAN fixtures (the hand grid, seeded integer grids, distance matrices, `repeat-rows`, the cosine margin generator), the host oracle `dbscan-oracle`, `canonical`, `same-partition?` and `fitted-lists` (`dbscan-fit` composed with `result->lists`) |
@@ -891,7 +909,9 @@ kills the test outright.
   `decomposition-docs-test.rkt` for PCA in `reference/decomposition.scrbl`
   and `reference/pca-estimator.scrbl`, `tsvd-docs-test.rkt` for its
   truncated SVD section and `reference/truncated-svd-estimator.scrbl`,
-  `manifold-docs-test.rkt` for `reference/manifold.scrbl`) or
+  `manifold-docs-test.rkt` for `reference/manifold.scrbl`,
+  `ensemble-docs-test.rkt` for `reference/ensemble.scrbl`, whose
+  `data/forest.tl` it also pins to the referee's writer) or
   `guide-docs-test.rkt` (the guide; `guide-datasets-test.rkt` for its
   data's citations and install line; `guide-decomposition-test.rkt` for the
   Decomposition chapter's k-means, `guide-embeddings-test.rkt` for the
