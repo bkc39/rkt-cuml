@@ -21,6 +21,7 @@
          (only-in raft/private/resource with-release))
 
 (provide call-with-device-allocation
+         device-free-bytes
          no-process-memory-reason
          process-device-bytes
          process-memory-skip)
@@ -62,6 +63,11 @@
              (_fun (address : (_ptr o _uint64)) _size -> (status : _int) -> (values status address))
              #:c-id cuMemAlloc_v2)
 (define-cuda cu-free (_fun _uint64 -> _int) #:c-id cuMemFree_v2)
+
+(define-cuda
+ cu-memory-info
+ (_fun (available : (_ptr o _size)) (_ptr o _size) -> (status : _int) -> (values status available))
+ #:c-id cuMemGetInfo_v2)
 
 (define-nvml nvml-init (_fun -> _int) #:c-id nvmlInit_v2)
 (define-nvml nvml-shutdown (_fun -> _int) #:c-id nvmlShutdown)
@@ -170,9 +176,18 @@
 (define (free-device-memory address)
   (cuda-ok 'cuMemFree (cu-free address)))
 
-(define (call-with-device-allocation size proc #:device [device 0])
+(define (call-with-primary-context device proc)
   (cuda-ok 'cuInit (cu-init 0))
   (with-release ([primary (primary-context device) (release-primary-context device)]
-                 [_current (push-context primary) pop-context]
-                 [_address (checked 'cuMemAlloc cu-allocate size) free-device-memory])
+                 [_current (push-context primary) pop-context])
     (proc)))
+
+(define (device-free-bytes #:device [device 0])
+  (call-with-primary-context device (lambda () (checked 'cuMemGetInfo cu-memory-info))))
+
+(define (call-with-device-allocation size proc #:device [device 0])
+  (call-with-primary-context
+   device
+   (lambda ()
+     (with-release ([_address (checked 'cuMemAlloc cu-allocate size) free-device-memory])
+       (proc)))))
