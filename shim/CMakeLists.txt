@@ -258,10 +258,16 @@ if(TARGET cumlrkt_neighbors_tests)
 endif()
 
 cumlrkt_family(ensemble
-  SOURCES ensemble/src/ensemble.cpp
+  SOURCES ensemble/src/ensemble.cpp ensemble/src/forest_bytes.cpp
+          ensemble/src/forest_scan.cpp ensemble/src/forest_structure.cpp
+          ensemble/src/host_bytes.cpp ensemble/src/model_release.cpp
   TESTS ensemble/tests/ensemble_test.cpp
+        ensemble/tests/forest_model_test.cpp
+        ensemble/tests/forest_scan_test.cpp
+        ensemble/tests/host_bytes_test.cpp
         ensemble/tests/treelite_crossing_test.cpp
         ensemble/tests/treelite_refusal_test.cpp
+        ensemble/src/forest_scan.cpp ensemble/src/forest_structure.cpp
 )
 target_link_libraries(cumlrkt_ensemble PRIVATE nvforest_runtime treelite_runtime)
 if(TARGET cumlrkt_ensemble_tests)
