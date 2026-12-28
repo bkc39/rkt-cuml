@@ -1,12 +1,23 @@
 #lang racket/base
 
 (require (only-in cuml/core exn:fail:cuml)
+         (only-in cuml/core/private/labels define-label-jobs)
          (only-in cuml/core/private/native
                   cuml-family-call
                   cuml-family-library
                   cuml-family-libcuml-version
                   load-family)
-         (only-in ffi/unsafe _cpointer _cpointer/null _fun _int _int32 _int64 _pointer _ptr _uint64)
+         (only-in ffi/unsafe
+                  _cpointer
+                  _cpointer/null
+                  _double
+                  _fun
+                  _int
+                  _int32
+                  _int64
+                  _pointer
+                  _ptr
+                  _uint64)
          (only-in ffi/unsafe/alloc allocator deallocator)
          (only-in ffi/unsafe/define define-ffi-definer)
          (only-in ffi/unsafe/define/conventions convention:hyphen->underscore)
@@ -23,7 +34,12 @@
          cuml-ensemble-forest-dump-job
          cuml-ensemble-forest-load-job
          cuml-ensemble-forest-predict-job
+         cuml-ensemble-label-classes-job
+         cuml-ensemble-label-encode-job
          cuml-ensemble-model-release-job
+         cuml-ensemble-random-forest-classifier-fit-job
+         current-label-classes-job
+         ensemble-label-jobs
          libcuml-version)
 
 (define-runtime-path native-libs-dir "../native-libs")
@@ -84,3 +100,55 @@
             "cuml_ensemble_model_release_job"
             (handle view)
             #:exn exn:fail:cuml)
+
+(define-job cuml-ensemble-random-forest-classifier-fit-job
+            library
+            "cuml_ensemble_random_forest_classifier_fit_job"
+            (handle view
+                    view
+                    view
+                    view
+                    deposit
+                    deposit
+                    _int32
+                    _int32
+                    _int32
+                    _int32
+                    _int32
+                    _int32
+                    _int32
+                    _double
+                    _int32
+                    _int32
+                    _int32
+                    _double
+                    _int32
+                    _double
+                    _uint64
+                    _int32
+                    _int32
+                    (out _int32)
+                    (out _int32)
+                    (out _int64)
+                    (out _int64)
+                    (out _int64)
+                    (out _int64)
+                    (out _int64))
+            #:exn exn:fail:cuml)
+
+(define-job cuml-ensemble-label-classes-job
+            library
+            "cuml_ensemble_label_classes_job"
+            (handle view deposit)
+            #:exn exn:fail:cuml)
+
+(define-job cuml-ensemble-label-encode-job
+            library
+            "cuml_ensemble_label_encode_job"
+            (handle view view deposit)
+            #:exn exn:fail:cuml)
+
+(define-label-jobs ensemble-label-jobs
+                   current-label-classes-job
+                   cuml-ensemble-label-classes-job
+                   cuml-ensemble-label-encode-job)

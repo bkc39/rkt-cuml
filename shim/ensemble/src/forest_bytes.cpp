@@ -2,7 +2,6 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <utility>
 
 #include "cumlrkt/ensemble.h"
 #include "cumlrkt/host_bytes.hpp"
@@ -10,6 +9,7 @@
 #include "cumlrkt/support.hpp"
 #include "ensemble_kinds.hpp"
 #include "forest_model.hpp"
+#include "forest_publish.hpp"
 #include "forest_reader.hpp"
 #include "forest_scan.hpp"
 #include "raftrkt/job.hpp"
@@ -20,7 +20,7 @@ using cumlrkt::guarded;
 using cumlrkt::stream_of;
 using cumlrkt::ensemble::forest;
 using cumlrkt::ensemble::forest_kind;
-using cumlrkt::ensemble::forest_shape;
+using cumlrkt::ensemble::publish_forest;
 using raftrkt::require;
 
 std::unique_ptr<treelite::Model> checked_forest(uint64_t ticket) {
@@ -40,16 +40,9 @@ int cuml_ensemble_forest_load(void* handle, uint64_t bytes, rr_deposit* model,
                               int64_t* leaf_size, int64_t* opaque_bytes) {
   return guarded(handle, {}, [&](const raft::handle_t& h) {
     rr_deposit* const out = require(model, "model");
-    auto loaded = std::make_unique<forest>(h, checked_forest(bytes));
-    const forest_shape shape = loaded->shape();
-    *require(dtype, "dtype") = shape.dtype;
-    *require(task, "task") = shape.task;
-    *require(n_trees, "n-trees") = shape.n_trees;
-    *require(n_features, "n-features") = shape.n_features;
-    *require(n_outputs, "n-outputs") = shape.n_outputs;
-    *require(leaf_size, "leaf-size") = shape.leaf_size;
-    *require(opaque_bytes, "opaque-bytes") = loaded->opaque_bytes();
-    cumlrkt::publish_model(out, "model", h, std::move(loaded));
+    publish_forest(out, h, std::make_unique<forest>(h, checked_forest(bytes)),
+                   {dtype, task, n_trees, n_features, n_outputs, leaf_size,
+                    opaque_bytes});
   });
 }
 

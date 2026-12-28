@@ -1,0 +1,83 @@
+#include "forest_fit_footprint.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <limits>
+#include <string>
+
+namespace cumlrkt::ensemble {
+namespace {
+
+// 1,000 rows and 100 classes at cuML's defaults.
+constexpr forest_size defaults{.n = 1000,
+                               .d = 20,
+                               .outputs = 100,
+                               .rows = 1000,
+                               .rows_held = 1000,
+                               .columns = 4,
+                               .bins = 128,
+                               .batch = 500,
+                               .streams = 4,
+                               .leaves = 1000,
+                               .value_bytes = 4,
+                               .bin_bytes = count_bytes,
+                               .weighted_draws = false};
+
+forest_size with(int64_t forest_size::* field, int64_t value) {
+  forest_size s = defaults;
+  s.*field = value;
+  return s;
+}
+
+TEST(ForestFitFootprint, TheMessageNamesTheSizeAndWhatLowersIt) {
+  EXPECT_EQ(shortfall(defaults, memory::device),
+            "needs about 1.9 GiB of GPU memory for 4 streams, batches of 500 "
+            "nodes, 100 classes and 128 bins; lower #:n-streams, "
+            "#:max-batch-size below 500, or #:n-bins");
+  EXPECT_EQ(shortfall(defaults, memory::pinned),
+            "needs about 238.0 KiB of pinned host memory for 4 streams, "
+            "batches of 500 nodes, 100 classes and 128 bins; lower "
+            "#:n-streams or #:max-batch-size below 500");
+}
+
+TEST(ForestFitFootprint, TheMessageOffersNothingThatWouldNotHelp) {
+  const auto message = [](const forest_size& s) {
+    return shortfall(s, memory::device);
+  };
+  EXPECT_EQ(message(with(&forest_size::streams, 1)).find("#:n-streams"),
+            std::string::npos);
+  EXPECT_EQ(message(with(&forest_size::batch, 1)).find("#:max-batch-size"),
+            std::string::npos);
+  EXPECT_EQ(message(with(&forest_size::bins, 2)).find("#:n-bins"),
+            std::string::npos);
+  forest_size least = defaults;
+  least.streams = 1;
+  least.batch = 1;
+  least.bins = 1;
+  EXPECT_EQ(message(least),
+            "needs about 97.0 KiB of GPU memory for 1 stream, batches of 1 "
+            "node, 100 classes and 1 bin");
+}
+
+TEST(ForestFitFootprint, ATotalPastInt64Saturates) {
+  constexpr int64_t most = std::numeric_limits<int64_t>::max();
+  forest_size s = defaults;
+  s.outputs = most / 4;
+  EXPECT_EQ(total(fit_blocks(s), memory::device), most);
+  EXPECT_EQ(product({most, 2}), most);
+  EXPECT_EQ(sum({most, 1}), most);
+  EXPECT_EQ(aligned(most - 1), most);
+}
+
+TEST(ForestFitFootprint, ABatchsLeavesAreAsManyAsATreeHas) {
+  EXPECT_EQ(leaf_batch(defaults), 1999);
+  EXPECT_EQ(leaf_batch(with(&forest_size::leaves, 1)), 1);
+  EXPECT_EQ(leaf_batch(with(&forest_size::leaves, 1'000'000)), 100'000);
+  forest_size s = with(&forest_size::batch, 1);
+  s.bins = 2;
+  EXPECT_EQ(leaf_batch(s), 20);
+}
+
+}  // namespace
+}  // namespace cumlrkt::ensemble

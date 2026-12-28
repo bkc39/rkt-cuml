@@ -1,0 +1,129 @@
+#include "forest_options.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cuml/ensemble/randomforest.hpp>
+#include <format>
+#include <limits>
+
+#include "cumlrkt/ensemble.h"
+#include "cumlrkt/limits.hpp"
+#include "cumlrkt/support.hpp"
+
+namespace cumlrkt::ensemble {
+
+namespace {
+
+constexpr int32_t most_bins = 1024;
+
+void require_limit(const char* name, int32_t got, int32_t least) {
+  if (got != no_limit && got < least) {
+    throw logic_error(
+        std::format("{}: expected at least {}, or {} for no limit, got {}",
+                    name, least, no_limit, got));
+  }
+}
+
+void require_share(const char* name, double got) {
+  require_positive<float>(name, got);
+  if (got > 1) {
+    throw logic_error(
+        std::format("{}: expected at most 1, got {}", name, printed(got)));
+  }
+}
+
+void require_max_samples(const forest_options& options) {
+  require_share("max-samples", options.max_samples);
+  if (!options.bootstrap && options.max_samples != 1) {
+    throw logic_error("max-samples: given without bootstrap; expected 1.0");
+  }
+}
+
+void require_max_features(const forest_options& options) {
+  constexpr const char* name = "max-features";
+  if (options.max_features_mode == CUML_ENSEMBLE_MAX_FEATURES_RATIO) {
+    require_share(name, options.max_features);
+  } else if (options.max_features_mode != CUML_ENSEMBLE_MAX_FEATURES_COUNT) {
+    throw logic_error(std::format("{}: unknown mode {}", name,
+                                  options.max_features_mode));
+  }
+}
+
+}  // namespace
+
+void require_options(const forest_options& options) {
+  if (options.criterion != CUML_ENSEMBLE_CRITERION_GINI &&
+      options.criterion != CUML_ENSEMBLE_CRITERION_ENTROPY) {
+    throw logic_error(std::format("split-criterion: unknown code {}",
+                                  options.criterion));
+  }
+  require_at_least("n-estimators", options.n_estimators, 1);
+  require_limit("max-depth", options.max_depth, 1);
+  require_limit("max-leaf-nodes", options.max_leaf_nodes, 2);
+  require_max_features(options);
+  require_at_least("n-bins", options.n_bins, 1);
+  require_at_most("n-bins", options.n_bins, most_bins);
+  require_at_least("min-samples-leaf", options.min_samples_leaf, 1);
+  require_at_least("min-samples-split", options.min_samples_split, 2);
+  require_finite_non_negative("min-impurity-decrease",
+                              options.min_impurity_decrease);
+  require_float("min-impurity-decrease", options.min_impurity_decrease);
+  require_max_samples(options);
+  require_at_least("n-streams", options.n_streams, 1);
+  require_at_least("max-batch-size", options.max_batch_size, 1);
+}
+
+float max_features_ratio(int64_t m, int64_t d) {
+  auto ratio = static_cast<float>(static_cast<double>(m) /
+                                  static_cast<double>(d));
+  while (sampled_columns(ratio, d) < m) {
+    ratio = std::nextafter(ratio, 2.0F);
+  }
+  return ratio;
+}
+
+float columns_ratio(const forest_options& options, int64_t d) {
+  if (options.max_features_mode == CUML_ENSEMBLE_MAX_FEATURES_RATIO) {
+    return static_cast<float>(options.max_features);
+  }
+  const double m = options.max_features;
+  if (!(m >= 1 && m <= static_cast<double>(d)) || m != std::floor(m)) {
+    throw logic_error(
+        std::format("max-features: expected a whole number from 1 to the {} "
+                    "columns of X, got {}",
+                    d, printed(m)));
+  }
+  return max_features_ratio(static_cast<int64_t>(m), d);
+}
+
+int64_t sampled_columns(float ratio, int64_t d) {
+  return std::max(int64_t{1},
+                  static_cast<int64_t>(ratio * static_cast<float>(d)));
+}
+
+int64_t drawn_rows(double max_samples, int64_t n) {
+  return static_cast<int64_t>(std::round(static_cast<float>(max_samples) *
+                                         static_cast<float>(n)));
+}
+
+int32_t streams_on(int device, int32_t n_streams) {
+  return device == 0 ? n_streams : 1;
+}
+
+ML::RF_params forest_params(const forest_options& options,
+                            const tree_grid& grid, int device) {
+  return ML::set_rf_params(
+      options.max_depth == no_limit ? std::numeric_limits<int32_t>::max()
+                                    : options.max_depth,
+      options.max_leaf_nodes, grid.columns_ratio, static_cast<int>(grid.bins),
+      options.min_samples_leaf, options.min_samples_split,
+      static_cast<float>(options.min_impurity_decrease), options.bootstrap,
+      options.n_estimators, static_cast<float>(options.max_samples),
+      options.seed,
+      options.criterion == CUML_ENSEMBLE_CRITERION_GINI ? ML::GINI
+                                                        : ML::ENTROPY,
+      streams_on(device, options.n_streams), static_cast<int>(grid.batch));
+}
+
+}  // namespace cumlrkt::ensemble

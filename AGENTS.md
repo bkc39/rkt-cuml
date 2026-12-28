@@ -210,6 +210,15 @@ our bytes. A new way in goes through `forest`'s constructor, which takes a
 `cumlrkt/host_bytes.hpp`: a job gets a ticket, looked up in a registry, so a
 killed Racket thread cannot free bytes under it.
 
+Fitting a forest (`forest_fit.hpp`): libcuml grows trees in an OpenMP region
+that catches nothing, so an exception there ends the process, and a wrong code
+or option writes out of bounds. Reach `ML::fit_treelite` through `grow` alone,
+with a `training` that `forest_fit_checks.cpp` made. `grow` allocates every
+block that the fit will (`forest_fit_footprint.hpp`), frees them and fits, all
+under one lock for each device. A new allocation in libcuml must join that
+list: `forest_fit_memory_test.cpp` compares it with the peak. Run a fit that
+may break these rules in a process of its own.
+
 Prediction (`forest_predict.hpp`): nvForest indexes in uint32 and returns
 garbage when a row's outputs do not fit a block's shared memory, without a
 word. Call it through `predictor<T>`, which holds the limits
