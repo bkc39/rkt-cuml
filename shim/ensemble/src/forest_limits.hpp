@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cuda_runtime_api.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <format>
@@ -7,6 +9,7 @@
 #include <nvforest/infer_kind.hpp>
 
 #include "cumlrkt/common.hpp"
+#include "raftrkt/error.hpp"
 
 namespace cumlrkt::ensemble {
 
@@ -33,16 +36,28 @@ inline int64_t most_rows(const row_width& row) {
   return std::max(int64_t{1}, std::min(by_input, by_output));
 }
 
-// nvForest writes a leaf's number as a T.
+// nvForest writes a leaf's number as a T, and the shim finds the leaf by it.
 template <typename T>
 void require_exact_ids(const char* name, const tree_size& largest) {
   constexpr int64_t exact = int64_t{1} << std::numeric_limits<T>::digits;
   if (largest.nodes - 1 > exact) {
     throw logic_error(
-        std::format("{}: tree {} has {} nodes; {} leaf ids are exact to {}",
+        std::format("{}: tree {} has {} nodes; nvForest tells a {} tree's "
+                    "leaves apart only up to node {}",
                     name, largest.tree, largest.nodes,
                     sizeof(T) == sizeof(float) ? "float32" : "float64", exact));
   }
+}
+
+// How many values the shared memory of a block holds.
+template <typename T>
+int64_t shared_values(int device) {
+  int bytes = 0;
+  raftrkt::cuda_check(
+      cudaDeviceGetAttribute(&bytes, cudaDevAttrMaxSharedMemoryPerBlockOptin,
+                             device),
+      "cudaDeviceGetAttribute");
+  return bytes / static_cast<int64_t>(sizeof(T));
 }
 
 // A block of nvForest's sums a row's outputs in shared memory, a copy for each

@@ -4315,7 +4315,7 @@ approved list it refuses what nvForest reads past, misreads or multiplies:
 | a binary classifier with more than 1 class | nvForest's average divides by all the trees. No importer of Treelite 4.8.1 writes one, and libcuml writes the multi-class task |
 | categories above 2³¹−2, or needing over 1 GiB of bits | each split stores a bit per category up to its largest, so a small file could ask for any amount |
 | nodes whose leaf vectors or category lists overlap | shared lists make the import quadratic |
-| more than 2²⁹ features or 2³²−1 nodes | the widths of nvForest's fields. The node limit has no test: the smallest such file is over 200 GB |
+| more than 2²⁹ features, or 2²⁸ in float64, or 2³²−1 nodes | the widths of nvForest's fields: it adds the bytes of a row of X and of its workspace in uint32. The node limit has no test: the smallest such file is over 200 GB |
 
 ### Decisions
 
@@ -4360,6 +4360,7 @@ can lower it.
 |---|---|---|---|
 | E1b-a | Outputs that do not fit a block's shared memory, about 800 float32 classes or 25,000 trees | Answered, by summing the leaves in the shim (`forest_leaves.cu`): nvForest returns garbage there and Python does too (`plans/upstream-bugs.md`). Its leaf ids are right a row at a time. | Refuse such a forest, though libcuml can fit one. |
 | E1b-b | Transforms on that path | nvForest's own `postprocessor`, with the parameters its importer reads. | A second copy of ten transforms. |
-| E1b-c | The limit's size | The device's own `MaxSharedMemoryPerBlockOptin`, asked at each call. | The 3090 Ti's number. |
+| E1b-c | The limit's size | The device's own `MaxSharedMemoryPerBlockOptin`, asked at each call. So a forest near the limit can be summed by nvForest on one GPU and by the shim on another. The shim adds the trees in order and nvForest in groups, so where a sum rounds, its last bits can differ between the two. | The 3090 Ti's number. |
 | E1b-d | Batches | The largest that keep rows × columns, and rows + 3 times outputs × 256 threads, below 2³². A row is always a batch. | nvForest checks the second itself, for a smaller product, and raises. |
-| E1b-e | A tree over 2²⁴ nodes in a float32 forest | Leaf ids refused, as nvForest writes them as floats. No such forest is built in a test: the refusal's function is tested alone. | |
+| E1b-e | A tree over 2²⁴ nodes in a float32 forest | Leaf ids refused, as nvForest writes them as floats. The value and the per-tree values are refused too where they do not fit shared memory, as the shim then finds the leaves by their ids; else they are answered. No such forest is built in a test: the refusal's function is tested alone. | |
+| E1b-g | The leaves that the shim sums | One table on the device for each model, uploaded by the first prediction that needs it and freed by the release. Threads that need it at once wait for one upload, and a failed one is tried again by the next prediction. The collector's size for a model is fixed when it is built, so a forest whose outputs do not fit counts the table from its load. | Upload it at every call: 800 MB for 100 trees of 2,000 leaves and 1,000 float32 classes. Or grow the collector's size after the first prediction, which every family's models would have to report. |

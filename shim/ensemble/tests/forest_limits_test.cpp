@@ -54,17 +54,18 @@ std::string refusal(const tree_size& tree, bool single) {
   }
 }
 
-TEST(ForestLimits, LeafIdsPastWhatAFloatHoldsAreRefused) {
+TEST(ForestLimits, LeavesPastWhatAFloatNumbersAreRefused) {
   constexpr int64_t exact = int64_t{1} << 24;
   constexpr int64_t exact_double = int64_t{1} << 53;
   EXPECT_EQ(refusal({.tree = 0, .nodes = exact + 1}, true), "accepted");
   EXPECT_EQ(refusal({.tree = 3, .nodes = exact + 3}, true),
-            "model: tree 3 has 16777219 nodes; float32 leaf ids are exact to "
-            "16777216");
+            "model: tree 3 has 16777219 nodes; nvForest tells a float32 tree's "
+            "leaves apart only up to node 16777216");
   EXPECT_EQ(refusal({.tree = 0, .nodes = exact + 3}, false), "accepted");
-  EXPECT_EQ(refusal({.tree = 0, .nodes = exact_double + 3}, false),
-            "model: tree 0 has 9007199254740995 nodes; float64 leaf ids are "
-            "exact to 9007199254740992");
+  EXPECT_EQ(
+      refusal({.tree = 0, .nodes = exact_double + 3}, false),
+      "model: tree 0 has 9007199254740995 nodes; nvForest tells a float64 "
+      "tree's leaves apart only up to node 9007199254740992");
 }
 
 bool fits(infer_kind kind, const row_width& row) {
