@@ -248,6 +248,22 @@ TEST(ForestFitZeroWeights, TheRowsLeftOutAreCounted) {
   EXPECT_LE(fitted_peak(call, checked), estimate(checked));
 }
 
+// With many columns and few nodes the quantiles need more than the trees.
+TEST(ForestFitQuantiles, TheirScratchIsCounted) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  fit_call<float> call(res, {.n = 600, .d = 500, .k = 2});
+  call.options.max_batch_size = 1;
+  call.options.max_depth = 4;
+  const auto checked = call.checked();
+  const int64_t estimated = estimate(checked);
+  const int64_t fitted = fitted_peak(call, checked);
+  EXPECT_LE(fitted, estimated);
+  EXPECT_GT(fitted, estimated * 9 / 10);
+  const capped cap(static_cast<std::size_t>(estimated));
+  EXPECT_NO_THROW(static_cast<void>(ensemble::grow(call.handle(), checked)));
+}
+
 TEST(ForestFitBatch, RunsNoLargerThanItIsCounted) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;

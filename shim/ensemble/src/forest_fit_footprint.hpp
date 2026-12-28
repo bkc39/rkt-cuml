@@ -91,6 +91,17 @@ inline int64_t total(const std::vector<block>& blocks, memory where) {
   return bytes;
 }
 
+// What finding the quantiles holds beside them (quantiles.cuh): a sample of X,
+// its sorted copy and the sort's own. All of it is freed before a tree grows.
+inline int64_t quantile_scratch(const forest_size& s) {
+  constexpr int64_t copies = 3;
+  constexpr int64_t rows_per_bin = 4;
+  constexpr int64_t small_buffers = 2048;
+  return sum({product({copies, s.value_bytes, std::min(s.n, rows_per_bin * s.bins),
+                       s.d}),
+              small_buffers});
+}
+
 // cuML 26.12's allocations (builder.cuh, randomforest.cuh, quantiles.cuh), in
 // the order that it makes them, each rounded up to 512 bytes.
 inline std::vector<block> fit_blocks(const forest_size& s) {
@@ -121,8 +132,10 @@ inline std::vector<block> fit_blocks(const forest_size& s) {
   const auto add = [&](memory where, int64_t stream, int64_t bytes) {
     blocks.push_back({where, stream, aligned(bytes)});
   };
-  add(memory::device, on_handle, product({s.value_bytes, s.d, s.bins}));
-  add(memory::device, on_handle, product({int64_t{sizeof(int32_t)}, s.d}));
+  const int64_t quantiles =
+      sum({aligned(product({s.value_bytes, s.d, s.bins})),
+           aligned(product({int64_t{sizeof(int32_t)}, s.d}))});
+  add(memory::device, on_handle, quantiles);
   if (s.weighted_draws) {
     add(memory::device, on_handle, product({index_bytes, s.n}));
   }
@@ -139,6 +152,10 @@ inline std::vector<block> fit_blocks(const forest_size& s) {
     add(memory::device, stream, product({s.value_bytes, nodes, s.outputs}));
     add(memory::device, stream,
         (s.rows / rows_per_scratch_byte) + least_scratch);
+  }
+  const int64_t reused = total(blocks, memory::device) - quantiles;
+  if (quantile_scratch(s) > reused) {
+    add(memory::device, on_handle, quantile_scratch(s) - reused);
   }
   return blocks;
 }
