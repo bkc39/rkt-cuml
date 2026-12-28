@@ -161,8 +161,9 @@ TEST(RandomForestFitWeights, BalancedWeighsAClassByAllOverItsOwn) {
 TEST(RandomForestFitWeights, ClassWeightsOf1AreNoWeights) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  fit_call<float> none(res, {});
-  fit_call<float> ones(res, {});
+  const fit_shape noise{.learnable = false};
+  fit_call<float> none(res, noise);
+  fit_call<float> ones(res, noise);
   ones.weigh_classes({1, 1, 1});
   EXPECT_EQ(ones.bytes(), none.bytes());
 }

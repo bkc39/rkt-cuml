@@ -116,7 +116,6 @@ The bump to 26.12 (#194) did not re-check them all. A row that names 26.12 says 
 | E2 #198 | `max_batch_size` 0 never returns and a negative one aborts, as does a regression criterion on a classifier | `decisiontree/batched-levelalgo/builder.cuh` | refused |
 | E2 #198 | `int64(ratio · float32(d))` columns are sampled, so Python's `max_features=13` of 22 samples 12; above 2²⁴ columns it can sample more than X has, and aborts | `decisiontree/batched-levelalgo/builder.cuh:285` | a count samples exactly that many (`max_features_ratio`, decision D1); X past 2²⁴ columns refused |
 | E2 #198 | a `max_samples` that rounds to 0 rows gives a forest whose every probability is 0, silently | `randomforest/randomforest.cuh:474` | refused |
-| E2 #198 | a CUDA error left on the thread by another call is taken for the fit's own | `decisiontree/batched-levelalgo/quantiles.cuh`, `builder.cuh` | cleared before the fit |
 
 ## cuVS
 

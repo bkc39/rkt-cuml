@@ -248,6 +248,26 @@ TEST(ForestFitZeroWeights, TheRowsLeftOutAreCounted) {
   EXPECT_LE(fitted_peak(call, checked), estimate(checked));
 }
 
+// The cumulative weights, and each stream's draws against them.
+TEST(ForestFitWeightedDraws, TheyAreCounted) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr int32_t shallow = 3;
+  const resources res;
+  fit_call<float> call(res, {.n = 100'000, .d = 2, .k = 2});
+  call.weigh(dyadic_weights<float>(call.shape.n));
+  call.options.n_bins = 8;
+  call.options.max_batch_size = 1;
+  call.options.max_depth = shallow;
+  for (const int32_t streams : {1, 3}) {
+    call.options.n_streams = streams;
+    call.options.n_estimators = streams;
+    const auto checked = call.checked();
+    const int64_t fitted = fitted_peak(call, checked);
+    EXPECT_LE(fitted, estimate(checked));
+    EXPECT_GT(fitted, estimate(checked) * 9 / 10);
+  }
+}
+
 // With many columns and few nodes the quantiles need more than the trees.
 TEST(ForestFitQuantiles, TheirScratchIsCounted) {
   CUMLRKT_REQUIRE_GPU();

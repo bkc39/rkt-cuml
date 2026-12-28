@@ -4365,3 +4365,56 @@ can lower it.
 | E1b-e | A tree over 2²⁴ nodes in a float32 forest | Leaf ids refused, as nvForest writes them as floats. The value and the per-tree values are refused too where they do not fit shared memory, as the shim then finds the leaves by their ids; else they are answered. No such forest is built in a test: the refusal's function is tested alone. | |
 | E1b-g | The leaves that the shim sums | One table on the device for each model, uploaded by the first prediction that needs it and freed by the release. Threads that need it at once wait for one upload, and a failed one is tried again by the next prediction. The collector's size for a model is fixed when it is built, so a forest whose outputs do not fit counts the table from its load. | Upload it at every call: 800 MB for 100 trees of 2,000 leaves and 1,000 float32 classes. Or grow the collector's size after the first prediction, which every family's models would have to report. |
 | E1b-f | +inf in X | Refused by a forest that splits at +inf under `<=` or `>`, wherever in X it is, and taken by every other. The owner has not ruled on this yet; the check is a commit of its own. | Answer as nvForest does, wrongly; or look only at the columns that are split there. |
+
+## Decisions recorded in leg E2 (#198): the random forest classifier
+
+The first PR is the fit in C++, `cuml_ensemble_random_forest_classifier_fit`.
+libcuml grows the trees in an OpenMP region that catches nothing
+(`randomforest.cuh:518`), so an exception there ends the process. Everything
+that can fail is therefore settled before it:
+
+| Step | File in `shim/ensemble/src/` |
+|---|---|
+| options, and what cuML makes of them | `forest_options.cpp` |
+| shapes, codes, X, weights, sizes; the result is a `training` | `forest_fit_checks.cpp`, `forest_weights.cu` |
+| the blocks that the fit will allocate, and the message when they do not fit | `forest_fit_footprint.hpp` |
+| allocating them all at once, then freeing them | `forest_fit_trial.hpp` |
+| the stream pool, the device's lock, the trial and the fit | `forest_fit.hpp` (`grow`) |
+
+What still ends the process: device or pinned memory that another thread or
+process takes between the trial and the end of the fit, a host `bad_alloc`, and
+a CUDA launch or driver error.
+
+| id | question | taken | alternative |
+|---|---|---|---|
+| E2-a | `max-features` as a count | Exactly that many columns: `max_features_ratio` finds the ratio. The owner has not ruled on this yet; Python's count is that function without its loop. | Python's m / d, which samples one column fewer for 4,608 of the 131,328 pairs up to 512 columns. |
+| E2-b | `max-samples` below 1 without bootstrap | Refused, in `require_max_samples` alone. The owner has not ruled on this yet. | Ignore it with a logged warning, as cuML does. |
+| E2-c | A fit that does not fit | Refused, naming what to lower. The batch is already lowered to the rows over `min-samples-split`, which changes no forest. The owner has not ruled on more. | Halve the batch until it fits. |
+| E2-d | Weights without bootstrap | Their sum, the least of them and the quotient of the two must be normal in X's dtype. Past that the gains are 0 or NaN and the trees have no splits, silently. | |
+| E2-e | Class weights that are all 1 | No weights, as in Python: with bootstrap, weights that are all equal draw other rows than none. | |
+| E2-f | Another device than 0 | One stream. OpenMP's threads start on device 0 and cuML does not move them. Read, not measured: there is one GPU here. | |
+| E2-g | A CUDA error that another call left on the thread | Nothing to do. cuML checks for one, and clearing it beforehand changed nothing: Thrust clears it in the quantile step. `RandomForestFitRegion` pins that. | |
+
+### Probes
+
+- **The formula.** 29 fits, 1 to 10⁶ rows and 1 to 2,000 columns, at most
+  807 MiB each. While the trees grow, libcuml held at most 99.8% of the
+  estimate; Thrust's scratch was at most a quarter of what is allowed for it.
+  Finding the quantiles needs three copies of min(n, 4 × bins) rows of X, up to
+  12.7 times the rest for 2,000 columns and few nodes, so the list has a block
+  for what they need beyond it.
+- **A full pool.** In a CUDA pool with a hard limit just above the estimate, 240
+  of 240 fits ran. In one of 512 MiB cut up by random live blocks, 1,094 random
+  fits ran and 106 were refused; none ended the process.
+- **The trial's time.** 2 to 6 ms at 2,000 rows, 34 ms at 10⁷ rows with 16
+  streams, where one tree for each stream took 950 ms. Most of it is the pinned
+  blocks. It is never skipped.
+- **Weights.** In float32, equal weights still split from 2⁻¹²⁷ up to a sum of
+  2¹²⁷; one step below, the trees change, and further down they are stumps.
+  Beside a sum of 2⁶⁴, weights of 2⁻⁸⁷ or less gave stumps for gini, and other
+  trees and then stumps for entropy.
+- **Threads.** cuML asks `omp_get_max_threads()`: 16 here from any thread, 1
+  under `OMP_NUM_THREADS=1`. `ML::set_rf_params` applies it, so the trial reads
+  the streams from its result.
+- **The forests.** E1's `forest` takes stumps, 1,000 classes and float64 with no
+  change.

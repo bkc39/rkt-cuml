@@ -290,6 +290,16 @@ TEST(RandomForestChecks, WeightsThatXsDtypeCannotDivideByAreRefused) {
        "class-weight: weights from 1.1479437019748901e-41 that add up to "
        "2.938735877055719e-39 lose their "
        "impurities in float32; rescale them"},
+      {"a weight whose reciprocal is past float32",
+       [](call& c) {
+         std::vector<float> w(256, 0x1p-120F);
+         w[7] = 0x1p-130F;
+         c.weigh(w);
+         c.options.bootstrap = false;
+       },
+       "sample-weight: weights from 7.346839692639297e-40 that add up to "
+       "1.9184141273816659e-34 lose their impurities in float32; rescale "
+       "them"},
       {"a weight below float32 beside the sum",
        [](call& c) {
          std::vector<float> w(256, 0x1p60F);
@@ -298,7 +308,7 @@ TEST(RandomForestChecks, WeightsThatXsDtypeCannotDivideByAreRefused) {
          c.options.bootstrap = false;
        },
        "sample-weight: weights from 8.271806125530277e-25 that add up to "
-       "2.9399498367474598e+20 lose their impurities in float32; rescale them"},
+       "293994983674745978880 lose their impurities in float32; rescale them"},
   });
 }
 

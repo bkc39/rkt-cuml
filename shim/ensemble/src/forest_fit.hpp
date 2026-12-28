@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cuda_runtime_api.h>
 #include <treelite/c_api.h>
 #include <treelite/tree.h>
 
@@ -57,8 +56,6 @@ void run_region(const raft::handle_t& handle, const training<T, L>& t,
   const auto n = static_cast<int>(t.size.n);
   const auto d = static_cast<int>(t.size.d);
   constexpr auto level = rapids_logger::level_enum::warn;
-  // It takes an error that another call left on this thread for its own.
-  static_cast<void>(cudaGetLastError());
   if constexpr (std::is_integral_v<L>) {
     ML::fit_treelite(handle, model, x, n, d, targets,
                      static_cast<int>(t.size.outputs), t.params, nullptr,
