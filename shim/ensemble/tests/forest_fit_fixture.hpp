@@ -40,8 +40,15 @@ inline ensemble::forest_options default_options() {
           .max_batch_size = 4096};
 }
 
+constexpr int64_t default_rows = 256;
+
+template <typename T>
+std::vector<T> every_row(T value) {
+  return std::vector<T>(static_cast<std::size_t>(default_rows), value);
+}
+
 struct fit_shape {
-  int64_t n = 256;
+  int64_t n = default_rows;
   int64_t d = 4;
   int32_t k = 3;
   bool learnable = true;

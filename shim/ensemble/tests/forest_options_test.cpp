@@ -62,23 +62,25 @@ TEST(ForestOptions, OnlyDevice0TakesMoreThanOneStream) {
 }
 
 TEST(ForestOptions, TheStreamsThatRunAreAtMostTheTrees) {
-  forest_options options{.criterion = CUML_ENSEMBLE_CRITERION_ENTROPY,
-                         .n_estimators = 1,
-                         .max_depth = no_limit,
-                         .max_leaf_nodes = no_limit,
-                         .max_features_mode = CUML_ENSEMBLE_MAX_FEATURES_RATIO,
-                         .max_features = 1,
-                         .n_bins = 128,
-                         .min_samples_leaf = 3,
-                         .min_samples_split = 5,
-                         .min_impurity_decrease = 0.5,
-                         .bootstrap = true,
-                         .max_samples = 0.5,
-                         .seed = 7,
-                         .n_streams = 1'000'000,
-                         .max_batch_size = 4096};
+  constexpr int32_t many = 1'000'000;
+  const forest_options one_tree{
+      .criterion = CUML_ENSEMBLE_CRITERION_ENTROPY,
+      .n_estimators = 1,
+      .max_depth = no_limit,
+      .max_leaf_nodes = no_limit,
+      .max_features_mode = CUML_ENSEMBLE_MAX_FEATURES_RATIO,
+      .max_features = 1,
+      .n_bins = 128,
+      .min_samples_leaf = 3,
+      .min_samples_split = 5,
+      .min_impurity_decrease = 0.5,
+      .bootstrap = true,
+      .max_samples = 0.5,
+      .seed = 7,
+      .n_streams = many,
+      .max_batch_size = 4096};
   const tree_grid grid{.bins = 32, .batch = 9, .columns_ratio = 0.25F};
-  const ML::RF_params p = forest_params(options, grid, 0);
+  const ML::RF_params p = forest_params(one_tree, grid, 0);
   EXPECT_EQ(p.n_streams, 1);
   EXPECT_EQ(p.tree_params.max_depth, 2147483647);
   EXPECT_EQ(p.tree_params.max_leaves, -1);
@@ -91,8 +93,9 @@ TEST(ForestOptions, TheStreamsThatRunAreAtMostTheTrees) {
   EXPECT_EQ(p.tree_params.split_criterion, ML::ENTROPY);
   EXPECT_EQ(p.max_samples, 0.5F);
   EXPECT_EQ(p.seed, 7U);
-  options.n_estimators = 1'000'000;
-  EXPECT_LE(forest_params(options, grid, 0).n_streams, 4096);
+  forest_options many_trees = one_tree;
+  many_trees.n_estimators = many;
+  EXPECT_LE(forest_params(many_trees, grid, 0).n_streams, 4096);
 }
 
 }  // namespace

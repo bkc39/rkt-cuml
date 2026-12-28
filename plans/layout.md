@@ -4391,9 +4391,9 @@ a CUDA launch or driver error.
 | E2-b | `max-samples` below 1 without bootstrap | Refused, in `require_max_samples` alone. The owner has not ruled on this yet. | Ignore it with a logged warning, as cuML does. |
 | E2-c | A fit that does not fit | Refused, naming what to lower. The batch is already lowered to the rows over `min-samples-split`, which changes no forest. The owner has not ruled on more. | Halve the batch until it fits. |
 | E2-d | Weights without bootstrap | Their sum, the least of them and the quotient of the two must be normal in X's dtype. Past that the gains are 0 or NaN and the trees have no splits, silently. | |
-| E2-e | Class weights that are all 1 | No weights, as in Python: with bootstrap, weights that are all equal draw other rows than none. | |
+| E2-e | Class weights that are all 1 | No weights, as in Python. Weights of 1 grow the same forest, byte for byte (100 pairs, 256 to 1,000,003 rows, both dtypes, with bootstrap and without), and take more memory. | |
 | E2-f | Another device than 0 | One stream. OpenMP's threads start on device 0 and cuML does not move them. Read, not measured: there is one GPU here. | |
-| E2-g | A CUDA error that another call left on the thread | Nothing to do. cuML checks for one, and clearing it beforehand changed nothing: Thrust clears it in the quantile step. `RandomForestFitRegion` pins that. | |
+| E2-g | A CUDA error that another call left on the thread | Nothing to do. Every library here links a CUDA runtime of its own, so libcuml sees only its own errors: a fit after a failed `cudaSetDevice` of ours works [measured]. One that libcuml left raises in the quantile step, before the region [read]. | |
 
 ### Probes
 

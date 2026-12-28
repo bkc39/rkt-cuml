@@ -124,7 +124,7 @@ void require_folded(const double* w, int64_t n, cuda::stream_ref stream) {
 }
 
 // The weights that cuML gets. A class weight of 1 for every class is none, as
-// in Python: with bootstrap, equal weights draw other rows than no weights.
+// in Python: the forest is the same and the fit takes less memory.
 template <typename T>
 buffer<double> weights_for(const T* own, const int32_t* codes,
                            const std::vector<double>& by_class, int64_t n,

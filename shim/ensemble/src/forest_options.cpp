@@ -78,7 +78,7 @@ float max_features_ratio(int64_t m, int64_t d) {
   auto ratio =
       static_cast<float>(static_cast<double>(m) / static_cast<double>(d));
   while (sampled_columns(ratio, d) < m) {
-    ratio = std::nextafter(ratio, 2.0F);
+    ratio = std::nextafter(ratio, std::numeric_limits<float>::infinity());
   }
   return ratio;
 }
@@ -88,7 +88,7 @@ float columns_ratio(const forest_options& options, int64_t d) {
     return static_cast<float>(options.max_features);
   }
   const double m = options.max_features;
-  if (!(m >= 1 && m <= static_cast<double>(d)) || m != std::floor(m)) {
+  if (m != std::floor(m) || m < 1 || m > static_cast<double>(d)) {
     throw logic_error(
         std::format("max-features: expected a whole number from 1 to the {} "
                     "columns of X, got {}",

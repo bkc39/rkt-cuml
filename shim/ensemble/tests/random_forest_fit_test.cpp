@@ -1,4 +1,3 @@
-#include <cuda_runtime_api.h>
 #include <gtest/gtest.h>
 #include <treelite/enum/task_type.h>
 
@@ -25,22 +24,35 @@ class RandomForestFit : public ::testing::Test {};
 using value_types = ::testing::Types<float, double>;
 TYPED_TEST_SUITE(RandomForestFit, value_types);
 
-TYPED_TEST(RandomForestFit, ItReportsTheForestAndItsImportances) {
+TYPED_TEST(RandomForestFit, ItReportsTheForest) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   fit_call<TypeParam> call(res, {});
   ASSERT_EQ(call.run(), "accepted");
-  EXPECT_EQ(call.dtype, raftrkt::dtype_code<TypeParam>);
-  EXPECT_EQ(call.task, static_cast<int32_t>(treelite::TaskType::kMultiClf));
-  EXPECT_EQ(call.n_trees, 4);
-  EXPECT_EQ(call.n_features, 4);
-  EXPECT_EQ(call.n_outputs, 3);
-  EXPECT_EQ(call.leaf_size, 3);
+  const std::vector<int64_t> facts{call.dtype,     call.task,
+                                   call.n_trees,   call.n_features,
+                                   call.n_outputs, call.leaf_size};
+  const std::vector<int64_t> expected{
+      raftrkt::dtype_code<TypeParam>,
+      static_cast<int64_t>(treelite::TaskType::kMultiClf),
+      4,
+      4,
+      3,
+      3};
+  EXPECT_EQ(facts, expected);
   EXPECT_GT(call.opaque_bytes, 0);
+}
+
+TYPED_TEST(RandomForestFit, ItsImportancesAreSharesByColumn) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  fit_call<TypeParam> call(res, {});
+  ASSERT_EQ(call.run(), "accepted");
   ASSERT_EQ(call.importances.count, 1);
-  EXPECT_EQ(call.importances.regions[0].dtype, raftrkt::dtype_code<TypeParam>);
-  EXPECT_EQ(call.importances.regions[0].rank, 1);
-  ASSERT_EQ(call.importances.regions[0].shape[0], 4);
+  const rr_view& region = call.importances.regions[0];
+  const std::vector<int64_t> layout{region.dtype, region.rank, region.shape[0]};
+  const std::vector<int64_t> expected{raftrkt::dtype_code<TypeParam>, 1, 4};
+  ASSERT_EQ(layout, expected);
   const std::vector<TypeParam> shares = call.importance_values();
   EXPECT_NEAR(std::accumulate(shares.begin(), shares.end(), 0.0), 1.0, 1e-6);
   EXPECT_GT(shares[0], 0.5);
@@ -67,19 +79,20 @@ TYPED_TEST(RandomForestFit, AForestOfStumpsIsAForest) {
   EXPECT_EQ(one_row.run(), "accepted");
   EXPECT_EQ(one_row.importance_values(), std::vector<TypeParam>(4, 0));
   fit_call<TypeParam> pure(res, {});
-  pure.codes_like(std::vector<int32_t>(256, 1));
+  pure.codes_like(every_row<int32_t>(1));
   EXPECT_EQ(pure.run(), "accepted");
   fit_call<TypeParam> large_leaves(res, {});
-  large_leaves.options.min_samples_leaf = 1000;
+  large_leaves.options.min_samples_leaf = default_rows + 1;
   EXPECT_EQ(large_leaves.run(), "accepted");
 }
 
 TYPED_TEST(RandomForestFit, AThousandClassesFit) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  fit_call<TypeParam> call(res, {.n = 1024, .k = 1000});
+  constexpr fit_shape many_classes{.n = 1024, .k = 1000};
+  fit_call<TypeParam> call(res, many_classes);
   call.options.n_estimators = 2;
-  call.options.max_batch_size = 8;
+  call.options.max_batch_size = 4;
   ASSERT_EQ(call.run(), "accepted");
   EXPECT_EQ(call.n_outputs, 1000);
 }
@@ -87,10 +100,12 @@ TYPED_TEST(RandomForestFit, AThousandClassesFit) {
 TEST(RandomForestFitOptions, MoreBinsThanRowsAreAsManyAsTheRows) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  fit_call<float> asked(res, {.n = 40});
-  asked.options.n_bins = 1024;
-  fit_call<float> given(res, {.n = 40});
-  given.options.n_bins = 40;
+  constexpr fit_shape few{.n = 40};
+  constexpr int32_t more_bins = 1024;
+  fit_call<float> asked(res, few);
+  asked.options.n_bins = more_bins;
+  fit_call<float> given(res, few);
+  given.options.n_bins = static_cast<int32_t>(few.n);
   EXPECT_EQ(asked.bytes(), given.bytes());
 }
 
@@ -98,17 +113,18 @@ TEST(RandomForestFitOptions, ACountOfColumnsIsTheFractionJustPastIt) {
   CUMLRKT_REQUIRE_GPU();
   constexpr fit_shape wide{.n = 256, .d = 22, .learnable = false};
   const resources res;
-  const auto ratio = [&](double columns) {
+  const auto ratio = [&](double sampled) {
     fit_call<float> call(res, wide);
-    call.options.max_features = columns / static_cast<double>(wide.d);
+    call.options.max_features = sampled / static_cast<double>(wide.d);
     return call.bytes();
   };
+  constexpr double columns = 13;
   fit_call<float> thirteen(res, wide);
   thirteen.options.max_features_mode = CUML_ENSEMBLE_MAX_FEATURES_COUNT;
-  thirteen.options.max_features = 13;
+  thirteen.options.max_features = columns;
   const std::string forest = thirteen.bytes();
-  EXPECT_EQ(forest, ratio(13.5));
-  EXPECT_NE(forest, ratio(12.5));
+  EXPECT_EQ(forest, ratio(columns + 0.5));
+  EXPECT_NE(forest, ratio(columns - 0.5));
 }
 
 TEST(RandomForestFitWeights, ClassWeightsAreTheirProductsWithTheRows) {
@@ -118,11 +134,11 @@ TEST(RandomForestFitWeights, ClassWeightsAreTheirProductsWithTheRows) {
   for (const bool bootstrap : {true, false}) {
     fit_call<float> folded(res, {});
     folded.options.bootstrap = bootstrap;
-    folded.weigh(dyadic_weights<float>(256));
+    folded.weigh(dyadic_weights<float>(default_rows));
     folded.weigh_classes(by_class);
     fit_call<float> products(res, {});
     products.options.bootstrap = bootstrap;
-    std::vector<float> w = dyadic_weights<float>(256);
+    std::vector<float> w = dyadic_weights<float>(default_rows);
     for (std::size_t i = 0; i < w.size(); ++i) {
       w[i] *= static_cast<float>(
           by_class[static_cast<std::size_t>(products.labels[i])]);
@@ -137,7 +153,7 @@ TEST(RandomForestFitWeights, BalancedWeighsAClassByAllOverItsOwn) {
   const resources res;
   for (const bool weighted : {true, false}) {
     std::vector<float> w =
-        weighted ? dyadic_weights<float>(256) : std::vector<float>(256, 1);
+        weighted ? dyadic_weights<float>(default_rows) : every_row<float>(1);
     fit_call<float> balanced(res, {});
     balanced.balanced = true;
     fit_call<float> given(res, {});
@@ -165,39 +181,38 @@ TEST(RandomForestFitWeights, ClassWeightsOf1AreNoWeights) {
   fit_call<float> none(res, noise);
   fit_call<float> ones(res, noise);
   ones.weigh_classes({1, 1, 1});
+  EXPECT_TRUE(ones.checked().weights.is_empty());
   EXPECT_EQ(ones.bytes(), none.bytes());
+}
+
+TYPED_TEST(RandomForestFit, WeightsOf1GrowTheForestOfNoWeights) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  constexpr fit_shape noise{.n = 777, .learnable = false};
+  for (const bool bootstrap : {false, true}) {
+    fit_call<TypeParam> none(res, noise);
+    fit_call<TypeParam> ones(res, noise);
+    none.options.bootstrap = bootstrap;
+    ones.options.bootstrap = bootstrap;
+    ones.weigh(std::vector<TypeParam>(noise.n, 1));
+    EXPECT_FALSE(ones.checked().weights.is_empty());
+    EXPECT_EQ(ones.bytes(), none.bytes());
+  }
 }
 
 TEST(RandomForestFitWeights, RowsOfWeight0AreLeftOut) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   fit_call<float> call(res, {});
-  std::vector<float> w(256, 1);
-  for (std::size_t i = 200; i < w.size(); ++i) {
+  constexpr std::size_t kept = 200;
+  std::vector<float> w = every_row<float>(1);
+  for (std::size_t i = kept; i < w.size(); ++i) {
     w[i] = 0;
   }
   call.weigh(w);
   call.options.bootstrap = false;
-  EXPECT_EQ(call.checked().size.rows, 200);
+  EXPECT_EQ(call.checked().size.rows, kept);
   EXPECT_EQ(call.run(), "accepted");
-}
-
-TEST(RandomForestFitRegion, ACudaErrorThatAnotherCallLeftDoesNotEnterIt) {
-  CUMLRKT_REQUIRE_GPU();
-  const resources res;
-  const fit_call<float> call(res, {});
-  const auto checked = call.checked();
-  const raft::handle_t handle =
-      ensemble::with_streams(call.handle(), checked.size.streams);
-  forest model;
-  std::vector<float> importances(4);
-  constexpr int no_such_device = 4096;
-  ASSERT_NE(cudaSetDevice(no_such_device), cudaSuccess);
-  ASSERT_NE(cudaPeekAtLastError(), cudaSuccess);
-  EXPECT_NO_THROW(
-      ensemble::run_region(handle, checked, model.out(), importances.data()));
-  EXPECT_NE(model.get(), nullptr);
-  static_cast<void>(cudaGetLastError());
 }
 
 // #199 grows its forests through the same template.

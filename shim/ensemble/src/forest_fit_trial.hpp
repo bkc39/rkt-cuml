@@ -12,7 +12,6 @@
 #include <rmm/error.hpp>
 #include <rmm/mr/pinned_host_memory_resource.hpp>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "cumlrkt/support.hpp"
@@ -46,7 +45,7 @@ inline int64_t device_memory() {
 // Holds every block of a fit at once, then frees them all. The handle has the
 // fit's stream pool.
 inline void try_blocks(const raft::handle_t& handle, const forest_size& size,
-                       host_resource pinned) {
+                       const host_resource& pinned) {
   const std::vector<block> blocks = fit_blocks(size);
   if (total(blocks, memory::device) > device_memory()) {
     throw no_room(shortfall(size, memory::device));
@@ -86,9 +85,9 @@ inline void settle_streams(const raft::handle_t& handle, int64_t streams) {
 
 inline void require_room(
     const raft::handle_t& handle, const forest_size& size,
-    host_resource pinned = rmm::mr::pinned_host_memory_resource{}) {
+    const host_resource& pinned = rmm::mr::pinned_host_memory_resource{}) {
   settle(handle);
-  try_blocks(handle, size, std::move(pinned));
+  try_blocks(handle, size, pinned);
   settle_streams(handle, size.streams);
 }
 

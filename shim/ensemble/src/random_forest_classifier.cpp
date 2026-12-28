@@ -24,8 +24,8 @@ using namespace cumlrkt::ensemble;
 
 template <typename T>
 void publish_fitted(const raft::handle_t& handle, fitted<T>&& grown,
-                    rr_deposit* model, rr_deposit* importances,
-                    const forest_facts& facts) {
+                    rr_deposit* model, const forest_facts& facts,
+                    rr_deposit* importances) {
   auto made = std::make_unique<forest>(handle, std::move(grown.model));
   auto held =
       std::make_unique<buffer<T>>(copied(grown.importances, stream_of(handle)));
@@ -86,9 +86,10 @@ int cuml_ensemble_random_forest_classifier_fit(
               h,
               grow(h, checked_classification<T>(h, views, n_classes,
                                                 balanced != 0, options)),
-              forest_out, importances_out,
+              forest_out,
               {dtype, task, n_trees, n_features, n_outputs, leaf_size,
-               opaque_bytes});
+               opaque_bytes},
+              importances_out);
         });
       });
 }

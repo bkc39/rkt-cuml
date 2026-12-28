@@ -114,7 +114,7 @@ inline std::vector<block> fit_blocks(const forest_size& s) {
   constexpr int64_t range_bytes = 16;
   constexpr int64_t node_header_bytes = 24;
   constexpr int64_t rows_per_scratch_byte = 4;
-  constexpr int64_t least_scratch = 64 * 1024;
+  constexpr int64_t least_scratch = int64_t{64} * 1024;
 
   const int64_t workload =
       aligned(product({workload_bytes, 1 + s.batch + (s.rows / threads)}));

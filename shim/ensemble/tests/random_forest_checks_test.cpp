@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <vector>
@@ -18,6 +19,7 @@ namespace cumlrkt::test {
 namespace {
 
 constexpr double infinity = std::numeric_limits<double>::infinity();
+constexpr float weight_2_60 = 0x1p60F;
 constexpr double nan = std::numeric_limits<double>::quiet_NaN();
 
 template <typename T>
@@ -27,18 +29,23 @@ struct spoiled {
   std::string message;
 };
 
+template <typename T>
+void expect_a_refusal(const resources& res, const spoiled<T>& row) {
+  fit_call<T> call(res, {});
+  row.spoil(call);
+  EXPECT_EQ(call.run(), row.message);
+  EXPECT_EQ(call.kind, RR_ERROR_LOGIC);
+  EXPECT_EQ(call.model.state, RR_DEPOSIT_OPEN);
+  EXPECT_EQ(call.importances.state, RR_DEPOSIT_OPEN);
+}
+
 // Each is a logic error with this message, and the next fit works.
 template <typename T>
 void expect_refusals(const std::vector<spoiled<T>>& table) {
   const resources res;
   for (const spoiled<T>& row : table) {
     SCOPED_TRACE(row.name);
-    fit_call<T> call(res, {});
-    row.spoil(call);
-    EXPECT_EQ(call.run(), row.message);
-    EXPECT_EQ(call.kind, RR_ERROR_LOGIC);
-    EXPECT_EQ(call.model.state, RR_DEPOSIT_OPEN);
-    EXPECT_EQ(call.importances.state, RR_DEPOSIT_OPEN);
+    expect_a_refusal(res, row);
   }
   fit_call<T> call(res, {});
   EXPECT_EQ(call.run(), "accepted");
@@ -67,22 +74,24 @@ TEST(RandomForestChecks, AShapeOrADtypeOutOfRangeIsRefused) {
       {"int32 X", [](call& c) { c.x.dtype = RR_DTYPE_INT32; },
        "X: expected float32 or float64, got int32"},
       {"no rows", reshaped(0, 4), "X: expected at least 1 row, got 0"},
-      {"no columns", reshaped(256, 0), "X: expected at least 1 column, got 0"},
+      {"no columns", reshaped(default_rows, 0),
+       "X: expected at least 1 column, got 0"},
       {"too many rows", reshaped(too_many_rows, 1),
        "X: 2147483648 rows do not fit the index type"},
       {"too many columns", reshaped(1, too_many_columns),
        "X: expected at most 16777216 columns, got 16777217"},
-      {"a stride", [](call& c) { c.x.strides[0] = 5; },
+      {"a stride", [](call& c) { ++c.x.strides[0]; },
        "X: expected row-major, got strided 256x4"},
-      {"too few codes", [](call& c) { c.codes.shape[0] = 255; },
+      {"too few codes", [](call& c) { --c.codes.shape[0]; },
        "y: expected 256 elements, got 255"},
       {"float codes", [](call& c) { c.codes.dtype = RR_DTYPE_FLOAT32; },
        "y: expected int32, got float32"},
-      {"too few weights", [](call& c) { c.weigh(std::vector<float>(255, 1)); },
+      {"too few weights",
+       [](call& c) { c.weigh(std::vector<float>(default_rows - 1, 1)); },
        "sample-weight: expected 256 elements, got 255"},
       {"weights of the other dtype",
        [](call& c) {
-         c.weigh(std::vector<float>(256, 1));
+         c.weigh(every_row<float>(1));
          c.weights->dtype = RR_DTYPE_FLOAT64;
        },
        "sample-weight: expected float32, got float64"},
@@ -109,6 +118,11 @@ TEST(RandomForestChecks, AnOptionOutOfRangeIsRefused) {
   using o = ensemble::forest_options;
   using call = fit_call<float>;
   constexpr int32_t mse = 2;
+  constexpr double zero_in_float32 = 1e-60;
+  constexpr double past_float32 = 1e39;
+  constexpr double half = 0.5;
+  constexpr int32_t too_many_bins = 1025;
+  constexpr double less_than_a_row = 0.001;
   const auto count = [](double m) {
     return [=](call& c) {
       c.options.max_features_mode = CUML_ENSEMBLE_MAX_FEATURES_COUNT;
@@ -132,23 +146,23 @@ TEST(RandomForestChecks, AnOptionOutOfRangeIsRefused) {
        "max-features: unknown mode 2"},
       {"a ratio of 0", with(&o::max_features, 0.0),
        "max-features: expected greater than 0, got 0"},
-      {"a ratio that is 0 in float32", with(&o::max_features, 1e-60),
+      {"a ratio that is 0 in float32", with(&o::max_features, zero_in_float32),
        "max-features: expected greater than 0, got 1e-60"},
-      {"a ratio past 1", with(&o::max_features, 1.5),
+      {"a ratio past 1", with(&o::max_features, 1 + half),
        "max-features: expected at most 1, got 1.5"},
       {"a NaN ratio", with(&o::max_features, nan),
        "max-features: expected greater than 0, got nan"},
       {"0 columns", count(0),
        "max-features: expected a whole number from 1 to the 4 columns of X, "
        "got 0"},
-      {"5 columns of 4", count(5),
+      {"5 columns of 4", count(4 + 1),
        "max-features: expected a whole number from 1 to the 4 columns of X, "
        "got 5"},
-      {"half a column", count(1.5),
+      {"half a column", count(1 + half),
        "max-features: expected a whole number from 1 to the 4 columns of X, "
        "got 1.5"},
       {"no bins", with(&o::n_bins, 0), "n-bins: expected at least 1, got 0"},
-      {"1025 bins", with(&o::n_bins, 1025),
+      {"1025 bins", with(&o::n_bins, too_many_bins),
        "n-bins: expected at most 1024, got 1025"},
       {"leaves of 0 rows", with(&o::min_samples_leaf, 0),
        "min-samples-leaf: expected at least 1, got 0"},
@@ -158,19 +172,20 @@ TEST(RandomForestChecks, AnOptionOutOfRangeIsRefused) {
        "min-impurity-decrease: expected a finite value of at least 0, got -1"},
       {"a NaN decrease", with(&o::min_impurity_decrease, nan),
        "min-impurity-decrease: expected a finite value of at least 0, got nan"},
-      {"a decrease past float32", with(&o::min_impurity_decrease, 1e39),
+      {"a decrease past float32", with(&o::min_impurity_decrease, past_float32),
        "min-impurity-decrease: expected at most 3.4028234663852886e+38, got "
        "1e+39"},
       {"max-samples 0", with(&o::max_samples, 0.0),
        "max-samples: expected greater than 0, got 0"},
-      {"max-samples 2", with(&o::max_samples, 2.0),
+      {"max-samples 2", with(&o::max_samples, 1.0 + 1),
        "max-samples: expected at most 1, got 2"},
-      {"a sample that rounds to no rows", with(&o::max_samples, 0.001),
+      {"a sample that rounds to no rows",
+       with(&o::max_samples, less_than_a_row),
        "max-samples: 0.001 of 256 rows is none"},
       {"max-samples without bootstrap",
        [](call& c) {
          c.options.bootstrap = false;
-         c.options.max_samples = 0.5;
+         c.options.max_samples = half;
        },
        "max-samples: given without bootstrap; expected 1.0"},
       {"no streams", with(&o::n_streams, 0),
@@ -188,9 +203,12 @@ TEST(RandomForestChecks, ACodeOutsideTheClassesIsRefused) {
   const auto code = [](std::size_t row, int32_t c) {
     return [=](call& k) { k.codes_like(but(k.labels, row, c)); };
   };
+  constexpr std::size_t some_row = 5;
+  constexpr std::size_t last_row = default_rows - 1;
   expect_refusals<double>({
-      {"k", code(5, 3), "y: row 5: expected a class code from 0 to 2, got 3"},
-      {"negative", code(255, -1),
+      {"k", code(some_row, 3),
+       "y: row 5: expected a class code from 0 to 2, got 3"},
+      {"negative", code(last_row, -1),
        "y: row 255: expected a class code from 0 to 2, got -1"},
   });
 }
@@ -222,12 +240,14 @@ TEST(RandomForestChecks, AWeightThatCannotCountIsRefused) {
   CUMLRKT_REQUIRE_GPU();
   using call = fit_call<double>;
   constexpr double huge = 1e300;
+  constexpr double most_of_float64 = 1e308;
+  constexpr std::size_t some_row = 9;
   const auto weight = [](double w) {
-    return [=](call& c) { c.weigh(but(std::vector<double>(256, 1), 9, w)); };
+    return [=](call& c) { c.weigh(but(every_row<double>(1), some_row, w)); };
   };
   const auto every = [](double w, bool balanced) {
     return [=](call& c) {
-      c.weigh(std::vector<double>(256, w));
+      c.weigh(every_row(w));
       c.balanced = balanced;
     };
   };
@@ -245,7 +265,7 @@ TEST(RandomForestChecks, AWeightThatCannotCountIsRefused) {
        "class-weight: class 2: expected a finite positive value, got inf"},
       {"a product past float64",
        [](call& c) {
-         c.weigh(but(std::vector<double>(256, 1), 4, huge));
+         c.weigh(but(every_row<double>(1), 4, huge));
          c.codes_like(but(c.labels, 4, 2));
          c.weigh_classes({1, 1, huge});
        },
@@ -258,9 +278,9 @@ TEST(RandomForestChecks, AWeightThatCannotCountIsRefused) {
          c.balanced = true;
        },
        "y: class 1 has no weight"},
-      {"balanced weights past float64", every(1e308, true),
+      {"balanced weights past float64", every(most_of_float64, true),
        "sample-weight: the weights' sum overflows float64; rescale them"},
-      {"a sum past float64", every(1e308, false),
+      {"a sum past float64", every(most_of_float64, false),
        "sample-weight: the weights add up to inf; rescale them"},
       {"a subnormal sum",
        every(std::numeric_limits<double>::denorm_min(), false),
@@ -277,84 +297,101 @@ TEST(RandomForestChecks, WeightsThatXsDtypeCannotDivideByAreRefused) {
       c.options.bootstrap = false;
     };
   };
+  const auto one_of = [](float w, float others) {
+    return [=](call& c) {
+      constexpr std::size_t some_row = 7;
+      c.weigh(but(every_row(others), some_row, w));
+      c.options.bootstrap = false;
+    };
+  };
+  constexpr double large_sum = 0x1p123;
+  constexpr double large_reciprocal = 0x1p119;
+  constexpr double small_sum = 0x1p-136;
+  constexpr float small = 0x1p-130F;
+  constexpr float small_others = 0x1p-120F;
+  constexpr float small_share = 0x1p-80F;
   expect_refusals<float>({
-      {"a sum past float32", classes(0x1p123),
+      {"a sum past float32", classes(large_sum),
        "class-weight: weights from 1.0633823966279327e+37 that add up to "
        "2.722258935367508e+39 lose their "
        "impurities in float32; rescale them"},
-      {"a sum whose reciprocal is subnormal", classes(0x1p119),
+      {"a sum whose reciprocal is subnormal", classes(large_reciprocal),
        "class-weight: weights from 6.64613997892458e+35 that add up to "
        "1.7014118346046923e+38 lose their "
        "impurities in float32; rescale them"},
-      {"a weight below float32", classes(0x1p-136),
+      {"a weight below float32", classes(small_sum),
        "class-weight: weights from 1.1479437019748901e-41 that add up to "
        "2.938735877055719e-39 lose their "
        "impurities in float32; rescale them"},
-      {"a weight whose reciprocal is past float32",
-       [](call& c) {
-         std::vector<float> w(256, 0x1p-120F);
-         w[7] = 0x1p-130F;
-         c.weigh(w);
-         c.options.bootstrap = false;
-       },
+      {"a weight whose reciprocal is past float32", one_of(small, small_others),
        "sample-weight: weights from 7.346839692639297e-40 that add up to "
        "1.9184141273816659e-34 lose their impurities in float32; rescale "
        "them"},
       {"a weight below float32 beside the sum",
-       [](call& c) {
-         std::vector<float> w(256, 0x1p60F);
-         w[7] = 0x1p-80F;
-         c.weigh(w);
-         c.options.bootstrap = false;
-       },
+       one_of(small_share, weight_2_60),
        "sample-weight: weights from 8.271806125530277e-25 that add up to "
        "293994983674745978880 lose their impurities in float32; rescale them"},
   });
 }
 
-// The bootstrap spends its weights on the draws, and those within the limits
-// still split without it.
-TEST(RandomForestChecks, WeightsJustWithinTheLimitsSplit) {
+void expect_a_split(fit_call<float>& call, int32_t criterion) {
+  call.options.criterion = criterion;
+  call.options.bootstrap = false;
+  ASSERT_EQ(call.run(), "accepted");
+  EXPECT_GT(call.importance_values()[0], 0);
+}
+
+class RandomForestCriteria : public ::testing::TestWithParam<int32_t> {};
+INSTANTIATE_TEST_SUITE_P(Both, RandomForestCriteria,
+                         ::testing::Values(CUML_ENSEMBLE_CRITERION_GINI,
+                                           CUML_ENSEMBLE_CRITERION_ENTROPY));
+
+TEST_P(RandomForestCriteria, WeightsJustWithinTheLimitsSplit) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  for (const int32_t criterion :
-       {CUML_ENSEMBLE_CRITERION_GINI, CUML_ENSEMBLE_CRITERION_ENTROPY}) {
-    for (const double w : {0x1p-126, 0x1p118}) {
-      fit_call<float> call(res, {});
-      call.weigh_classes({w, w, w});
-      call.options.criterion = criterion;
-      call.options.bootstrap = false;
-      ASSERT_EQ(call.run(), "accepted") << w;
-      EXPECT_GT(call.importance_values()[0], 0) << w;
-    }
-    fit_call<float> least(res, {});
-    std::vector<float> weights(256, 0x1p60F);
-    for (std::size_t i = 0; i < weights.size(); ++i) {
-      if (least.labels[i] == 1) {
-        weights[i] = 0x1p-58F;
-      }
-    }
-    least.weigh(weights);
-    least.options.criterion = criterion;
-    least.options.bootstrap = false;
-    ASSERT_EQ(least.run(), "accepted");
-    EXPECT_GT(least.importance_values()[0], 0);
+  for (const double w : {0x1p-126, 0x1p118}) {
+    SCOPED_TRACE(w);
+    fit_call<float> call(res, {});
+    call.weigh_classes({w, w, w});
+    expect_a_split(call, GetParam());
   }
+}
+
+TEST_P(RandomForestCriteria, AWeightJustWithinTheSumsReachSplits) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr float least = 0x1p-58F;
+  const resources res;
+  fit_call<float> call(res, {});
+  std::vector<float> weights;
+  std::ranges::transform(
+      call.labels, std::back_inserter(weights),
+      [](int32_t c) { return c == 1 ? least : weight_2_60; });
+  call.weigh(weights);
+  expect_a_split(call, GetParam());
+}
+
+// Its weights are spent on the draws.
+TEST(RandomForestChecks, ABootstrapTakesWeightsBelowXsDtype) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr double small = 0x1p-136;
+  const resources res;
   fit_call<float> drawn(res, {});
-  drawn.weigh_classes({0x1p-136, 0x1p-136, 0x1p-136});
+  drawn.weigh_classes({small, small, small});
   EXPECT_EQ(drawn.run(), "accepted");
 }
 
 TEST(RandomForestChecks, ProductsThatCumlIndexesByIntAreRefused) {
   CUMLRKT_REQUIRE_GPU();
   using call = fit_call<float>;
+  constexpr int32_t many = 5'000'000;
+  constexpr int32_t more = 20'000'000;
   expect_refusals<float>({
-      {"leaf values", [](call& c) { c.n_classes = 5'000'000; },
+      {"leaf values", [](call& c) { c.n_classes = many; },
        "max-batch-size: 511 nodes of 5000000 classes at once are more than "
        "2147483647 values"},
       {"counts",
        [](call& c) {
-         c.n_classes = 20'000'000;
+         c.n_classes = more;
          c.options.max_leaf_nodes = 2;
        },
        "n-bins: 128 bins of 20000000 classes are more than 2147483647 counts"},
