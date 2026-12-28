@@ -100,7 +100,7 @@
 (define (small-forest [dtype 'float32])
   (make-host-forest small-trees #:dtype dtype #:n-features 2 #:averages? #t))
 
-;; What XGBoost and LightGBM write for two classes: one output, their margin.
+;; What a boosted forest of two classes is: one output, their margin.
 (define (binary-forest postprocessor [dtype 'float32])
   (make-host-forest small-trees
                     #:dtype dtype
