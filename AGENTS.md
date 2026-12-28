@@ -100,7 +100,8 @@ config needs Treelite and nvForest configs the prefix lacks). Shared C++
 lives in `shim/common/include/cumlrkt/` (`common.hpp`: the error slot,
 `check_abi`, `libcuml_release`, `on_floats`; `api.h`: `CUMLRKT_API`;
 `support.hpp`: `guarded`, `on_device`, `settle`, `with_cuda_errors` (in the
-`in_device_scope` every device entry but the probe's runs in: a CUDA error that
+`in_device_scope` every device entry runs in, except the probe's and
+`cuml_cluster_make_blobs`, which set up their own scope: a CUDA error that
 cuVS's linked kernels throw as a plain `std::runtime_error` gets kind
 `'out-of-memory` when it names `cudaErrorMemoryAllocation`, else `'cuda`, U-N31),
 the shape and bound checks,

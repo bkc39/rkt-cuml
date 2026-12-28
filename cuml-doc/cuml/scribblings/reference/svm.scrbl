@@ -90,7 +90,10 @@ device, so the default takes 1 GiB. A smaller cache can take another path to ano
 @racket[tol]. A cache whose index overflows int32 for X's rows is refused, naming the largest that
 fits. @racket[C], @racket[tol] and a numeric @racket[gamma] are refused unless their flonums, and for
 a float32 X their float32 values, are finite and positive (@racket[gamma]: at least 0);
-@racket[coef0] likewise must be finite, and so must a @racket['scale] γ in X's dtype. A row
+@racket[coef0] likewise must be finite, and so must a @racket['scale] γ in X's dtype. A fit may not
+reach a very small @racket[tol]: on float32 data at 1e-8, one of 300 rows raised, asking for a larger
+@racket[tol], and one of 2000 returned short of it, after @racket[nochange-steps] steps without
+progress. A row
 whose penalty C·wᵢ overflows X's dtype is refused. The
 sigmoid kernel is not positive semidefinite, so its fit is one stationary point among several.
 The fit repeats bitwise.

@@ -4213,3 +4213,5 @@ The probes ran on a 3090 Ti against libcuml 26.8.0, cuVS 26.8.1, Python cuML 26.
 - **k-means weights and transform.** `kmeans-transform` still gives squared distances and the inertia
   and score still rescale the weights to sum to n. Python cuML 26.12 now gives distances and uses the
   weights as given, as scikit-learn; the owner decides whether to follow.
+- **Re-pinned values.** The guide's values, the 23 HDBSCAN clusters and the spectral labels that this
+  bump changed were compared with Python cuML 26.12 on the same data, and match.
