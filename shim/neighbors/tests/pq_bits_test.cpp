@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <format>
 #include <string>
@@ -68,19 +69,26 @@ struct least_row {
   int64_t least;
 };
 
-std::vector<least_row> least_rows() {
-  return {{4, 8, 31, 32},         {4, 8, 32, 0},        {five, 8, 63, 64},
-          {five, 8, 64, 0},       {eight, 8, 511, 512}, {eight, 8, 512, 0},
-          {eight, 128, 511, 512}, {eight, 128, 512, 0}, {eight, 129, 255, 256},
-          {eight, 129, 256, 0},   {eight, 129, 257, 0}, {eight, 129, 258, 512},
-          {eight, 129, 511, 512}, {eight, 129, 512, 0}};
-}
+constexpr std::array<least_row, 14> least_rows{{{4, 8, 31, 32},
+                                                {4, 8, 32, 0},
+                                                {5, 8, 63, 64},
+                                                {5, 8, 64, 0},
+                                                {8, 8, 511, 512},
+                                                {8, 8, 512, 0},
+                                                {8, 128, 511, 512},
+                                                {8, 128, 512, 0},
+                                                {8, 129, 255, 256},
+                                                {8, 129, 256, 0},
+                                                {8, 129, 257, 0},
+                                                {8, 129, 258, 512},
+                                                {8, 129, 511, 512},
+                                                {8, 129, 512, 0}}};
 
 TEST(IvfPqRows, TooFewForTheCodebooksIsRefusedBeforeTheBuild) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   constexpr int32_t d = 8;
-  for (const least_row& row : least_rows()) {
+  for (const least_row& row : least_rows) {
     auto x = on_device(lcg_rows(row.n, d, seed));
     neighbors::index_options o =
         ivf_options(CUML_NEIGHBORS_ALGORITHM_IVFPQ, row.nlist, 1);
