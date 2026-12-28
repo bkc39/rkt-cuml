@@ -4335,8 +4335,9 @@ approved list it refuses what nvForest reads past, misreads or multiplies:
   reader and nvForest's importer, each in its own process, segfault or run past
   3 s; `plans/upstream-bugs.md` has the counts. With it, all are refused or
   usable, also under ASAN and UBSAN (`forest_scan_test.cpp`).
-- **Open: a full pool.** Whether a forest loads while raft's pool caches nearly
-  all device memory, and whether a load that runs out says so, are laws in
-  `forest-model-exhausted-test.rkt` that have not run: they fill the GPU, so they
-  run only under `CUML_TEST_EXHAUST_GPU=1`, and it was never free. If the first
-  fails, trim raft's pool and retry once in `cuml_ensemble_forest_load`.
+- **A full pool.** A 256 MiB forest loads while raft's pool caches so much that
+  less than that is free: CUDA takes the cached memory back from the other pool,
+  so the load needs no trim and no retry. With the memory allocated rather than
+  cached, the load fails with the kind `'out-of-memory`, and the next one
+  succeeds. `forest-model-exhausted-test.rkt` has both laws; they fill the GPU, so
+  they run only under `CUML_TEST_EXHAUST_GPU=1`.
