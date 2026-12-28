@@ -98,6 +98,32 @@ TYPED_TEST(ForestPredict, OutputsTooWideForSharedMemoryAreStillRight) {
   }
 }
 
+TYPED_TEST(ForestPredict, BaseScoresPastTheOutputsAreNotRead) {
+  CUMLRKT_REQUIRE_GPU();
+  using T = TypeParam;
+  const resources res;
+  const raft::handle_t handle = with_stream_pool(res);
+  grower random;
+  for (const int32_t classes : {4, 1000}) {
+    auto spec = grown<T>(random, {.trees = few_trees,
+                                  .depth = 2,
+                                  .outputs = classes,
+                                  .vector_leaves = true});
+    const std::vector<T> x = random.rows<T>(few_rows);
+    const std::vector<T> expected =
+        subject<T>(handle, spec, x)
+            .by_treelite(PredictKind::kPredictDefault, classes);
+    spec.base_scores.insert(spec.base_scores.end(), {2, 3, 4});
+    subject<T> f(handle, spec, x);
+    dirty_default_pool(handle);
+    EXPECT_EQ(on_host(handle, f.by().values()), expected) << classes;
+    EXPECT_EQ(
+        on_host(handle, f.by().per_tree()),
+        f.by_treelite(PredictKind::kPredictPerTree, f.by().per_tree_columns()))
+        << classes;
+  }
+}
+
 TYPED_TEST(ForestPredict, ARowOfXWiderThanSharedMemoryIsStillRight) {
   CUMLRKT_REQUIRE_GPU();
   using T = TypeParam;

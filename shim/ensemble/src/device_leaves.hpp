@@ -57,7 +57,7 @@ class device_leaves {
   }
   [[nodiscard]] aggregation<T> how() const {
     return {.base_scores = base_scores_.data(),
-            .outputs = static_cast<int64_t>(base_scores_.size()),
+            .outputs = outputs_,
             .average_factor = average_factor_,
             .constant = static_cast<T>(postprocessor_.constant),
             .row = postprocessor_.row,
@@ -72,20 +72,24 @@ class device_leaves {
       : roots_(copied(table.roots, stream)),
         leaves_(copied(table.leaves, stream)),
         values_(copied(table.values, stream)),
-        base_scores_(copied(base_scores_of(model), stream)),
+        base_scores_(copied(base_scores_of(model, shape), stream)),
+        outputs_(shape.n_outputs),
         leaf_size_(shape.leaf_size),
         average_factor_(static_cast<T>(importer{}.get_average_factor(model))),
         postprocessor_(importer{}.get_postproc_params(model)) {}
 
-  static std::vector<T> base_scores_of(const treelite::Model& model) {
+  // Treelite may write more base scores than the forest has outputs.
+  static std::vector<T> base_scores_of(const treelite::Model& model,
+                                       const forest_shape& shape) {
     const std::vector<double> bias = importer{}.get_bias(model);
-    return {bias.begin(), bias.end()};
+    return {bias.begin(), bias.begin() + shape.n_outputs};
   }
 
   buffer<int64_t> roots_;
   buffer<int64_t> leaves_;
   buffer<T> values_;
   buffer<T> base_scores_;
+  int64_t outputs_;
   int64_t leaf_size_;
   T average_factor_;
   nvforest::detail::postproc_params_t postprocessor_;
