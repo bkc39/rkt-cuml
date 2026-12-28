@@ -17,7 +17,7 @@
          racket/runtime-path
          (only-in rackunit check-equal? check-true test-case)
          (only-in "private/forest-answers.rkt" answers forest-dtype forest-features predicted)
-         (only-in "private/forest-data.rkt" random-host-forest random-rows)
+         (only-in "private/forest-data.rkt" binary-forest random-host-forest random-rows)
          (only-in "private/forest-referee.rkt"
                   bytes->host-forest
                   host-forest
@@ -102,17 +102,13 @@
                            [stump? (in-cycle (in-list stumps))])
                   (if stump? 0 id))))
 
-(test-twin "predictions, per-tree values and leaf ids are Python's, bit for bit"
-  (define bytes-of-forests
-    (append (map bytes-in (force fit-results))
-            (for/list ([seed (in-range 16)])
-              (host-forest->bytes (random-host-forest seed)))))
+(define (check-answers-are-pythons bytes-of-forests #:special [special '(+nan.0 +inf.0 -inf.0)])
   (define forests (map bytes->host-forest bytes-of-forests))
   (define predict-rows 60)
   (define Xs
     (for/list ([f (in-list forests)]
                [seed (in-naturals)])
-      (random-rows predict-rows (forest-features f) seed)))
+      (random-rows predict-rows (forest-features f) seed #:special special)))
   (define results
     (twin-of (for/list ([bytes (in-list bytes-of-forests)]
                         [f (in-list forests)]
@@ -133,6 +129,14 @@
       (check-equal? (matrix->bits dtype values) (hash-ref result 'values_bits))
       (check-equal? (matrix->bits dtype per-tree) (hash-ref result 'per_tree_bits))
       (check-leaf-ids f (append* leaf-ids) (hash-ref result 'leaf_ids)))))
+
+(test-twin "predictions, per-tree values and leaf ids are Python's, bit for bit"
+  (check-answers-are-pythons (append (map bytes-in (force fit-results))
+                                     (for*/list ([postprocessor (in-list '("sigmoid" "identity"))]
+                                                 [dtype (in-list '(float32 float64))])
+                                       (host-forest->bytes (binary-forest postprocessor dtype)))
+                                     (for/list ([seed (in-range 16)])
+                                       (host-forest->bytes (random-host-forest seed))))))
 
 (define estimators '("RandomForestClassifier" "RandomForestRegressor"))
 
@@ -155,16 +159,22 @@
            [threshold (in-list (hash-ref tree 'threshold))])
     (and (= op (hash-ref op-codes '<=)) (= threshold +inf.0))))
 
+(define missing-results
+  (delay
+    (twin-of (map missing-case estimators) #:expected-sklearn python-sklearn-version)))
+
 (test-twin "scikit-learn forests that split off missing values at +inf load and keep their bytes"
   (for ([estimator (in-list estimators)]
-        [result (in-list (twin-of (map missing-case estimators)
-                                  #:expected-sklearn python-sklearn-version))])
+        [result (in-list (force missing-results))])
     (test-case estimator
       (define bytes (bytes-in result))
       (check-true (ormap infinite-split? (host-forest-trees (bytes->host-forest bytes))))
       (define m (bytes->forest-model bytes))
       (check-equal? (forest-model->bytes m) bytes)
       (native-model-release! m))))
+
+(test-twin "scikit-learn forests that split off missing values predict as Python does without +inf"
+  (check-answers-are-pythons (map bytes-in (force missing-results)) #:special '(+nan.0 -inf.0)))
 
 (test-twin "Python's Treelite reads and rewrites our bytes unchanged"
   (define ours

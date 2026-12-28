@@ -57,9 +57,11 @@ with the same predictions, bit for bit.
 
 The forest's output for each row of @racket[X]: a matrix of
 @racket[(forest-model-n-outputs model)] columns in the forest's dtype. A
-classifier's columns are its classes' probabilities, a regressor's its
-predictions. @racket[X] is row-major, of the forest's dtype and columns. A NaN
-is a missing value and follows each split's default branch.
+regressor's columns are its predictions, a classifier's its classes'
+probabilities. A binary forest of XGBoost or LightGBM has one column, the
+positive class's probability. A forest that was saved without its transform
+gives raw margins instead. @racket[X] is row-major, of the forest's dtype and
+columns. A NaN is a missing value and follows each split's default branch.
 
 @examples[#:eval ev #:label #f
 (define X (list*->device-matrix '((0 0) (1 0) (+nan.0 3)) #:dtype 'float32))
@@ -86,7 +88,10 @@ per leaf give @math{k} adjacent columns each, so tree @math{t}'s value
          device-matrix?]{
 
 The leaf each row reaches in each tree: an int32 matrix, one column per tree.
-Nodes are numbered within a tree, from 0 at the root.
+Nodes are numbered within a tree, from 0 at the root. A @racket['float32]
+forest with a tree of more than 16,777,217 nodes is refused, as nvForest cannot
+tell all of its leaves apart. The other two functions refuse it only when its
+outputs are too wide for a GPU's shared memory, near 800 classes.
 
 @examples[#:eval ev #:label #f
 (device-matrix->list* (forest-model-leaf-ids m X))
@@ -99,7 +104,8 @@ Nodes are numbered within a tree, from 0 at the root.
               @defproc[(forest-model-n-outputs [model forest-model?]) exact-positive-integer?])]{
 
 Whether @racket[v] is a forest model, and a model's dtype and sizes: a
-classifier has an output for each class, a regressor one for each target. They
+classifier has an output for each class, or a single one if it is a binary
+forest of XGBoost or LightGBM, and a regressor one for each target. They
 can be read after the model is released.
 
 @examples[#:eval ev #:label #f

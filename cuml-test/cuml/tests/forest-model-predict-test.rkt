@@ -20,7 +20,12 @@
                   forest-features
                   model-matrix
                   predicted)
-         (only-in "private/forest-data.rkt" chain-tree random-host-forest random-rows small-forest)
+         (only-in "private/forest-data.rkt"
+                  binary-forest
+                  chain-tree
+                  random-host-forest
+                  random-rows
+                  small-forest)
          (only-in "private/forest-predict-referee.rkt"
                   referee-average-factor
                   referee-leaf-ids
@@ -73,13 +78,14 @@
     (if (identity? f)
         0
         (* 16 (unit-of f))))
+  (define wanted (referee-sums f X))
+  (check-equal? (map length got) (map length wanted))
   (for ([row (in-list got)]
-        [sums (in-list (referee-sums f X))]
+        [sums (in-list wanted)]
         [slack (in-list slacks)]
         [i (in-naturals)])
     (define least (referee-transform f sums (- slack)))
     (define most (referee-transform f sums slack))
-    (check-equal? (length row) (length sums))
     (check-true (for/and ([v (in-list row)]
                           [low (in-list least)]
                           [high (in-list most)])
@@ -100,6 +106,7 @@
       (check f X (predicted f X)))))
 
 (define (check-rows= got want)
+  (check-equal? (map length got) (map length want))
   (check-true (for/and ([g (in-list got)]
                         [w (in-list want)])
                 (andmap = g w))
@@ -135,6 +142,15 @@
   (define X (rows-for f 7))
   (check-values f X (answers-values (predicted f X))))
 
+(test-gpu "a binary forest has one column, a probability under a sigmoid and a margin without"
+  (for* ([postprocessor (in-list '("sigmoid" "identity"))]
+         [dtype (in-list '(float32 float64))])
+    (define f (stored (binary-forest postprocessor dtype)))
+    (define X (rows-for f 11))
+    (define got (answers-values (predicted f X)))
+    (check-equal? (map length got) (map (lambda (_) 1) X))
+    (check-values f X got #:slacks (no-slack X))))
+
 (test-gpu "answers have a row for each row of X, and leaf ids are int32"
   (for ([seed (in-range 4)])
     (define f (random-host-forest seed))
@@ -161,6 +177,7 @@
       (define f (random-host-forest seed))
       (define X (rows-for f seed))
       (match-define (answers values per-tree ids) (predicted f X))
+      (check-equal? (map length (list values per-tree ids)) (list rows rows rows))
       (for ([row (in-list X)]
             [v (in-list values)]
             [p (in-list per-tree)]
