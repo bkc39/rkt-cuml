@@ -10,17 +10,23 @@
                   forest-model-n-trees)
          (only-in cuml/ensemble/private/native libcuml-version)
          (only-in net/base64 base64-decode base64-encode)
+         (only-in racket/list append*)
+         (only-in racket/match match-define)
+         (only-in racket/promise delay force)
          ;; whole-module: define-runtime-path needs bindings only-in strips
          racket/runtime-path
          (only-in rackunit check-equal? check-true test-case)
-         (only-in "private/forest-data.rkt" random-host-forest)
+         (only-in "private/forest-answers.rkt" answers forest-dtype forest-features predicted)
+         (only-in "private/forest-data.rkt" random-host-forest random-rows)
          (only-in "private/forest-referee.rkt"
                   bytes->host-forest
+                  host-forest
                   host-forest->bytes
                   host-forest-trees
                   op-codes)
          (only-in "private/python-env.rkt"
                   floats->bits
+                  matrix->bits
                   python-sklearn-version
                   test-twin
                   twin-results))
@@ -62,9 +68,13 @@
 (define (bytes-in result)
   (base64-decode (string->bytes/latin-1 (hash-ref result 'bytes))))
 
+(define fit-results
+  (delay
+    (twin-of (map fit-case fits))))
+
 (test-twin "a forest fitted in Python loads, keeps its bytes and reads the same to the referee"
   (for ([f (in-list fits)]
-        [result (in-list (twin-of (map fit-case fits)))])
+        [result (in-list (force fit-results))])
     (test-case (format "~a" f)
       (define bytes (bytes-in result))
       (define m (bytes->forest-model bytes))
@@ -79,6 +89,50 @@
                           (hash-ref result 'features)
                           (or (fitted-classes f) 1)))
       (native-model-release! m))))
+
+;; nvForest splits a tree of one node in two and numbers the halves, so Python
+;; names its leaf 1 or 2.
+(define (check-leaf-ids f ours theirs)
+  (match-define (host-forest _ trees) f)
+  (define stumps
+    (for/list ([tree (in-list trees)])
+      (= (hash-ref tree 'n-nodes) 1)))
+  (check-equal? ours
+                (for/list ([id (in-list theirs)]
+                           [stump? (in-cycle (in-list stumps))])
+                  (if stump? 0 id))))
+
+(test-twin "predictions, per-tree values and leaf ids are Python's, bit for bit"
+  (define bytes-of-forests
+    (append (map bytes-in (force fit-results))
+            (for/list ([seed (in-range 16)])
+              (host-forest->bytes (random-host-forest seed)))))
+  (define forests (map bytes->host-forest bytes-of-forests))
+  (define predict-rows 60)
+  (define Xs
+    (for/list ([f (in-list forests)]
+               [seed (in-naturals)])
+      (random-rows predict-rows (forest-features f) seed)))
+  (define results
+    (twin-of (for/list ([bytes (in-list bytes-of-forests)]
+                        [f (in-list forests)]
+                        [X (in-list Xs)])
+               (define dtype (forest-dtype f))
+               (hasheq 'op "predict_bytes"
+                       'bytes (bytes->string/latin-1 (base64-encode bytes #""))
+                       'dtype (symbol->string dtype)
+                       'rows predict-rows
+                       'X (matrix->bits dtype X)))))
+  (for ([f (in-list forests)]
+        [X (in-list Xs)]
+        [result (in-list results)]
+        [i (in-naturals)])
+    (test-case (format "forest ~a" i)
+      (match-define (answers values per-tree leaf-ids) (predicted f X))
+      (define dtype (forest-dtype f))
+      (check-equal? (matrix->bits dtype values) (hash-ref result 'values_bits))
+      (check-equal? (matrix->bits dtype per-tree) (hash-ref result 'per_tree_bits))
+      (check-leaf-ids f (append* leaf-ids) (hash-ref result 'leaf_ids)))))
 
 (define estimators '("RandomForestClassifier" "RandomForestRegressor"))
 

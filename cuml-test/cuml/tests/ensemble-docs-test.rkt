@@ -5,10 +5,14 @@
                   bytes->forest-model
                   forest-model->bytes
                   forest-model-dtype
+                  forest-model-leaf-ids
                   forest-model-n-outputs
-                  forest-model-n-trees)
+                  forest-model-n-trees
+                  forest-model-predict
+                  forest-model-predict-per-tree)
          (only-in racket/file file->bytes)
-         (only-in rackunit check-equal? check-true test-case)
+         (only-in rackunit check-equal? check-true check-within test-case)
+         (only-in raft device-matrix->list* list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" check-cuml-error)
          (only-in "private/forest-data.rkt" documented-forest)
@@ -33,3 +37,14 @@
   (check-equal? (with-native-models ([held copy]) (forest-model-n-trees held)) 3)
   (check-true (native-model-released? copy))
   (check-equal? (format "~a" copy) "#<forest-model float32 3 trees released>"))
+
+(test-gpu "the manual: predict with a forest, tree by tree and by leaf"
+  (define m (bytes->forest-model (file->bytes forest.tl)))
+  (define X (list*->device-matrix '((0 0) (1 0) (+nan.0 3)) #:dtype 'float32))
+  (check-within (device-matrix->list* (forest-model-predict m X))
+                '((3/4 1/4) (7/12 5/12) (5/12 7/12))
+                1e-7)
+  (check-equal? (device-matrix->list* (forest-model-predict-per-tree m X))
+                '((0.75 0.25 1.0 0.0 0.5 0.5) (0.25 0.75 1.0 0.0 0.5 0.5)
+                                              (0.75 0.25 0.0 1.0 0.5 0.5)))
+  (check-equal? (device-matrix->list* (forest-model-leaf-ids m X)) '((1 1 0) (2 1 0) (1 3 0))))

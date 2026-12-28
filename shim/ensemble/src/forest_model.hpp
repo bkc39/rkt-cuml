@@ -60,10 +60,12 @@ class forest final : public model {
         opaque_bytes_(footprint(*host, shape_)),
         refuses_infinity_(splits_at_infinity(*host)),
         trim_(raft::resource::get_device_id(handle), stream_of(handle)),
-        device_(nvforest::import_from_treelite_model(
-            *host, nvforest::preferred_tree_layout, 0, std::nullopt,
-            nvforest::device_type::gpu, raft::resource::get_device_id(handle),
-            stream_of(handle).get())),
+        device_(std::make_unique<nvforest::forest_model>(
+            nvforest::import_from_treelite_model(
+                *host, nvforest::preferred_tree_layout, 0, std::nullopt,
+                nvforest::device_type::gpu,
+                raft::resource::get_device_id(handle),
+                stream_of(handle).get()))),
         host_(std::move(host)) {
     settle(handle);
   }
@@ -78,6 +80,16 @@ class forest final : public model {
   // way.
   [[nodiscard]] bool refuses_infinity() const {
     return refuses_infinity_;
+  }
+
+  // Predictions share it: nvForest only reads the forest.
+  [[nodiscard]] nvforest::forest_model& device() {
+    return *device_;
+  }
+  template <typename Read>
+  auto read_host(Read&& read) {
+    const std::shared_lock<std::shared_mutex> shared{host_guard_};
+    return std::forward<Read>(read)(std::as_const(*host_));
   }
 
   // Treelite's serializer writes into the model that it reads, so it takes the
@@ -99,7 +111,7 @@ class forest final : public model {
   int64_t opaque_bytes_;
   bool refuses_infinity_;
   default_pool_trim trim_;
-  std::optional<nvforest::forest_model> device_;
+  std::unique_ptr<nvforest::forest_model> device_;
   std::unique_ptr<treelite::Model> host_;
   std::shared_mutex host_guard_;
 };

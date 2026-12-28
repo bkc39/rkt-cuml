@@ -161,6 +161,11 @@ not run.
 | E1a #197 | the average divides by trees / targets unless the task is multi-class, so a binary classifier of n > 1 classes with scalar leaves is off by n (read) | `nvforest/treelite_importer.hpp` `get_average_factor` | a binary classifier of more than 1 class refused |
 | E1a #197 | tree i adds to output i mod n whatever its target and class ids say (read) | `nvforest/detail/infer_kernel/{cpu.hpp,gpu.cuh}` | other orders refused |
 | E1a #197 | `max_index` writes one output per row and leaves the others uninitialised (read) | `nvforest/detail/postprocessor.hpp` | refused |
+| E1b #197 | wide outputs are garbage on the GPU. Sums that do not fit a block's shared memory go to a buffer that is never cleared, though the kernel adds to it: 4 trees of 793 float32 classes and 100 rows gave 79,300 wrong numbers of 79,300 with a used CUDA pool, and 792 classes none. The limit is `outputs × 32 × itemsize` against the block's 101,376 bytes (RTX 3090 Ti); for values per tree and leaf ids `outputs × itemsize`, so 25,345 trees. In those two the buffer also holds one row for each block while a block runs 32 | `nvforest/detail/infer/gpu.cuh`, `global_workspace` | `fits_shared_memory`: past the limit the shim asks for leaf ids a row at a time, which are assigned and not added, and sums the leaves itself. `ForestPredict.OutputsTooWide...` and `MoreTrees...` compare with Treelite's own prediction |
+| E1b #197 | a row of X larger than a block's shared memory wraps an unsigned subtraction, and the block keeps up to 256 threads, each with its copy of the outputs, so the limit above falls eightfold (read) | the same file | `fits_shared_memory` counts 256 copies then |
+| E1b #197 | rows × columns is a uint32 that nothing checks: a matrix of 4,097 rows and 2²⁰ columns gives row 4,096 the answer of row 0 | `nvforest/detail/infer_kernel/gpu.cuh` | `most_rows` batches; `ForestRows.ARowPastTheThirtyTwoBitIndex...` |
+| E1b #197 | `apply` gives leaf 1 or 2 for a tree of one node, which the importer splits in two | `nvforest/treelite_importer.hpp` | the shim answers 0 |
+| E1b #197 | a categorical value loses its fraction first, so -0.5 is category 0 on the GPU and no category to Treelite's own prediction (read, and pinned by our referee) | `nvforest/detail/evaluate_tree.hpp` | kept, as Python's |
 
 ## raft
 

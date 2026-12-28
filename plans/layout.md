@@ -4348,3 +4348,18 @@ approved list it refuses what nvForest reads past, misreads or multiplies:
   cached, the load fails with the kind `'out-of-memory`, and the next one
   succeeds. `forest-model-exhausted-test.rkt` has both laws; they fill the GPU, so
   they run only under `CUML_TEST_EXHAUST_GPU=1`.
+
+## Decisions recorded in leg E1b (#197): prediction from a forest model
+
+One C entry, `cuml_ensemble_forest_predict`, answers the value, the value of
+each tree or the leaf of each tree. `predictor<T>` (`forest_predict.hpp`) cuts
+X into batches and asks nvForest; its row limit is an argument, so that a gtest
+can lower it.
+
+| id | question | taken | alternative |
+|---|---|---|---|
+| E1b-a | Outputs that do not fit a block's shared memory, about 800 float32 classes or 25,000 trees | Answered, by summing the leaves in the shim (`forest_leaves.cu`): nvForest returns garbage there and Python does too (`plans/upstream-bugs.md`). Its leaf ids are right a row at a time. | Refuse such a forest, though libcuml can fit one. |
+| E1b-b | Transforms on that path | nvForest's own `postprocessor`, with the parameters its importer reads. | A second copy of ten transforms. |
+| E1b-c | The limit's size | The device's own `MaxSharedMemoryPerBlockOptin`, asked at each call. | The 3090 Ti's number. |
+| E1b-d | Batches | The largest that keep rows × columns, and rows + 3 times outputs × 256 threads, below 2³². A row is always a batch. | nvForest checks the second itself, for a smaller product, and raises. |
+| E1b-e | A tree over 2²⁴ nodes in a float32 forest | Leaf ids refused, as nvForest writes them as floats. No such forest is built in a test: the refusal's function is tested alone. | |

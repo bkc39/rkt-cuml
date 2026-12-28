@@ -22,6 +22,7 @@
          cuml-ensemble-bytes-write
          cuml-ensemble-forest-dump-job
          cuml-ensemble-forest-load-job
+         cuml-ensemble-forest-predict-job
          cuml-ensemble-model-release-job
          libcuml-version)
 
@@ -70,6 +71,12 @@
             library
             "cuml_ensemble_forest_dump_job"
             (handle view _uint64)
+            #:exn exn:fail:cuml)
+
+(define-job cuml-ensemble-forest-predict-job
+            library
+            "cuml_ensemble_forest_predict_job"
+            (handle view view deposit _int32)
             #:exn exn:fail:cuml)
 
 (define-job cuml-ensemble-model-release-job

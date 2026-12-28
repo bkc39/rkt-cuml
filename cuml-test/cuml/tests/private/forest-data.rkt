@@ -6,6 +6,7 @@
          documented-forest
          many-class-forest
          random-host-forest
+         random-rows
          small-forest)
 
 (define (dyadic most)
@@ -75,6 +76,19 @@
                       #:averages? averages?
                       #:postprocessor (pick-one '("identity" "softmax" "sigmoid"))
                       #:statistics? (even? (quotient seed 2)))))
+
+;; Values on and between the thresholds, categories in and past the lists, and
+;; all that is not a number.
+(define (random-rows n n-features seed #:special [special '(+nan.0 +inf.0 -inf.0)])
+  (parameterize ([current-pseudo-random-generator (make-pseudo-random-generator)])
+    (random-seed seed)
+    (for/list ([_ (in-range n)])
+      (for/list ([_ (in-range n-features)])
+        (case (random 8)
+          [(0) (pick-one special)]
+          [(1 2) (exact->inexact (random 45))]
+          [(3) (pick-one '(-0.0 -0.5 -1.0 1e10 -1e10))]
+          [else (exact->inexact (dyadic 4))])))))
 
 (define (small-forest [dtype 'float32])
   (make-host-forest

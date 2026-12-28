@@ -69,7 +69,7 @@ forest_spec<float> classifier() {
           .n_features = 3,
           .num_class = {2},
           .leaf_shape = {1, 2},
-          .output_id = -1,
+          .output_ids = {-1},
           .base_scores = {0, 0},
           .statistics = true,
           .trees = {{split(0, Operator::kLE, 1.0F, 1, 2), leaf(list{1, 3}),

@@ -18,9 +18,9 @@
 
 @defmodule[cuml/ensemble]
 
-A @deftech{forest model} is a fitted set of decision trees, held on the GPU. It
-is a @tech{native model}: release it with @racket[with-native-models] or
-@racket[native-model-release!].
+A @deftech{forest model} is a fitted set of decision trees, held on the GPU for
+prediction. It is a @tech{native model}: release it with
+@racket[with-native-models] or @racket[native-model-release!].
 
 @defproc[(bytes->forest-model [bytes bytes?]
                               [#:resources resources device-resources? (current-device-resources)])
@@ -42,12 +42,54 @@ m
                               [#:resources resources device-resources? (current-device-resources)])
          bytes?]{
 
-@racket[model] in Treelite's binary format. Loading the result gives the same
-forest.
+@racket[model] in Treelite's binary format. Loading the result gives a forest
+with the same predictions, bit for bit.
 
 @examples[#:eval ev #:label #f
 (define copy (bytes->forest-model (forest-model->bytes m)))
 (equal? (forest-model->bytes copy) (forest-model->bytes m))
+]}
+
+@defproc[(forest-model-predict [model forest-model?]
+                               [X device-matrix?]
+                               [#:resources resources device-resources? (current-device-resources)])
+         device-matrix?]{
+
+The forest's output for each row of @racket[X]: a matrix of
+@racket[(forest-model-n-outputs model)] columns in the forest's dtype. A
+classifier's columns are its classes' probabilities, a regressor's its
+predictions. @racket[X] is row-major, of the forest's dtype and columns. A NaN
+is a missing value and follows each split's default branch.
+
+@examples[#:eval ev #:label #f
+(define X (list*->device-matrix '((0 0) (1 0) (+nan.0 3)) #:dtype 'float32))
+(device-matrix->list* (forest-model-predict m X))
+]}
+
+@defproc[(forest-model-predict-per-tree [model forest-model?]
+                                        [X device-matrix?]
+                                        [#:resources resources device-resources? (current-device-resources)])
+         device-matrix?]{
+
+Each tree's own output, before the forest averages, shifts or transforms it.
+Trees with one value per leaf give one column each. Trees with @math{k} values
+per leaf give @math{k} adjacent columns each, so tree @math{t}'s value
+@math{j} is column @math{tk+j}.
+
+@examples[#:eval ev #:label #f
+(device-matrix->list* (forest-model-predict-per-tree m X))
+]}
+
+@defproc[(forest-model-leaf-ids [model forest-model?]
+                                [X device-matrix?]
+                                [#:resources resources device-resources? (current-device-resources)])
+         device-matrix?]{
+
+The leaf each row reaches in each tree: an int32 matrix, one column per tree.
+Nodes are numbered within a tree, from 0 at the root.
+
+@examples[#:eval ev #:label #f
+(device-matrix->list* (forest-model-leaf-ids m X))
 ]}
 
 @deftogether[(@defproc[(forest-model? [v any/c]) boolean?]
