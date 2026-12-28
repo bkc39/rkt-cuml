@@ -38,9 +38,9 @@ inline std::mutex& fit_lock(int device) {
 inline raft::handle_t with_streams(const raft::handle_t& handle,
                                    int64_t streams) {
   raft::handle_t own(handle);
-  raft::resource::set_cuda_stream_pool(
-      own, std::make_shared<rmm::cuda_stream_pool>(
-               static_cast<std::size_t>(streams)));
+  raft::resource::set_cuda_stream_pool(own,
+                                       std::make_shared<rmm::cuda_stream_pool>(
+                                           static_cast<std::size_t>(streams)));
   return own;
 }
 
@@ -52,8 +52,8 @@ void run_region(const raft::handle_t& handle, const training<T, L>& t,
   // cuML declares its inputs mutable and reads them alone.
   T* const x = const_cast<T*>(t.x);
   L* const targets = const_cast<L*>(t.targets);
-  const double* const weights = t.weights.is_empty() ? nullptr
-                                                     : t.weights.data();
+  const double* const weights =
+      t.weights.is_empty() ? nullptr : t.weights.data();
   const auto n = static_cast<int>(t.size.n);
   const auto d = static_cast<int>(t.size.d);
   constexpr auto level = rapids_logger::level_enum::warn;
@@ -72,8 +72,7 @@ void run_region(const raft::handle_t& handle, const training<T, L>& t,
 template <typename T, typename L>
 fitted<T> grow(const raft::handle_t& handle, const training<T, L>& t) {
   const raft::handle_t own = with_streams(handle, t.size.streams);
-  fitted<T> out{nullptr,
-                std::vector<T>(static_cast<std::size_t>(t.size.d))};
+  fitted<T> out{nullptr, std::vector<T>(static_cast<std::size_t>(t.size.d))};
   TreeliteModelHandle model = nullptr;
   const std::lock_guard<std::mutex> alone{fit_lock(raftrkt::device_of(handle))};
   require_room(own, t.size);

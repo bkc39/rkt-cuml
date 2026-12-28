@@ -91,9 +91,9 @@ struct problem_kind {
 };
 
 void PrintTo(const problem_kind& p, std::ostream* out) {
-  *out << (p.wide ? "float64" : "float32")
-       << (p.weighted ? ", weighted" : "") << (p.bootstrap ? ", bootstrap" : "")
-       << ", " << p.classes << " classes, " << p.bins << " bins";
+  *out << (p.wide ? "float64" : "float32") << (p.weighted ? ", weighted" : "")
+       << (p.bootstrap ? ", bootstrap" : "") << ", " << p.classes
+       << " classes, " << p.bins << " bins";
 }
 
 std::vector<problem_kind> every_kind() {
@@ -129,8 +129,8 @@ class ForestFitMemory : public ::testing::TestWithParam<problem_kind> {
     constexpr int32_t shallow = 6;
     const problem_kind& p = GetParam();
     const resources res;
-    fit_call<T> call(
-        res, {.n = 2000, .d = 8, .k = p.classes, .learnable = false});
+    fit_call<T> call(res,
+                     {.n = 2000, .d = 8, .k = p.classes, .learnable = false});
     if (p.weighted) {
       call.weigh(dyadic_weights<T>(call.shape.n));
     }
@@ -181,8 +181,8 @@ TEST_P(ForestFitMemory, ItFitsInTheEstimateAndIsRefusedOneBlockBelow) {
     const int64_t estimated = estimate(checked);
     {
       const capped cap(static_cast<std::size_t>(estimated));
-      EXPECT_NO_THROW(static_cast<void>(
-          ensemble::grow(call.handle(), checked)));
+      EXPECT_NO_THROW(
+          static_cast<void>(ensemble::grow(call.handle(), checked)));
     }
     const capped cap(static_cast<std::size_t>(estimated - one_block));
     EXPECT_THROW(static_cast<void>(ensemble::grow(call.handle(), checked)),
@@ -319,11 +319,10 @@ TEST(ForestFitRefusal, TooLittlePinnedMemoryIsNamed) {
   const int64_t pinned =
       total(ensemble::fit_blocks(checked.size), memory::pinned);
   const auto within = [&](int64_t bytes) {
-    ensemble::require_room(
-        handle, checked.size,
-        rmm::mr::limiting_resource_adaptor(
-            rmm::mr::pinned_host_memory_resource{},
-            static_cast<std::size_t>(bytes)));
+    ensemble::require_room(handle, checked.size,
+                           rmm::mr::limiting_resource_adaptor(
+                               rmm::mr::pinned_host_memory_resource{},
+                               static_cast<std::size_t>(bytes)));
   };
   EXPECT_NO_THROW(within(pinned));
   try {
@@ -351,8 +350,8 @@ TEST(ForestFitLock, TwoThreadsFitWhereThereIsRoomForOne) {
                         const ensemble::training<float, int32_t>& checked) {
     return [&] {
       for (int i = 0; i < rounds; ++i) {
-        EXPECT_NO_THROW(static_cast<void>(
-            ensemble::grow(call.handle(), checked)));
+        EXPECT_NO_THROW(
+            static_cast<void>(ensemble::grow(call.handle(), checked)));
       }
     };
   };

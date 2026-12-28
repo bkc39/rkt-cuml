@@ -97,8 +97,8 @@ inline int64_t quantile_scratch(const forest_size& s) {
   constexpr int64_t copies = 3;
   constexpr int64_t rows_per_bin = 4;
   constexpr int64_t small_buffers = 2048;
-  return sum({product({copies, s.value_bytes, std::min(s.n, rows_per_bin * s.bins),
-                       s.d}),
+  return sum({product({copies, s.value_bytes,
+                       std::min(s.n, rows_per_bin * s.bins), s.d}),
               small_buffers});
 }
 
@@ -120,12 +120,12 @@ inline std::vector<block> fit_blocks(const forest_size& s) {
       aligned(product({workload_bytes, 1 + s.batch + (s.rows / threads)}));
   const int64_t splits = aligned(product({split_bytes, s.batch}));
   const int64_t work_items = aligned(product({work_item_bytes, s.batch}));
-  const int64_t workspace = sum(
-      {aligned(product(
-           {s.bin_bytes, histogram_columns, s.batch, s.bins, s.outputs})),
-       aligned(product({mutex_bytes, s.batch})), splits, work_items, workload,
-       aligned(product({index_bytes, s.batch, s.columns})),
-       aligned(product({index_bytes, s.rows}))});
+  const int64_t workspace =
+      sum({aligned(product(
+               {s.bin_bytes, histogram_columns, s.batch, s.bins, s.outputs})),
+           aligned(product({mutex_bytes, s.batch})), splits, work_items,
+           workload, aligned(product({index_bytes, s.batch, s.columns})),
+           aligned(product({index_bytes, s.rows}))});
   const int64_t nodes = leaf_batch(s);
 
   std::vector<block> blocks;

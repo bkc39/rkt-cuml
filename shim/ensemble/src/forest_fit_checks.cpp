@@ -148,16 +148,22 @@ bool well_scaled(double w) {
   return std::isnormal(v) && std::isnormal(1 / v);
 }
 
-// cuML draws below the sum, and divides by sums of weights in T.
+// The impurities are quotients of sums of weights, taken in T.
+template <typename T>
+bool keeps_impurities(const weight_profile& w) {
+  return well_scaled<T>(w.sum) && well_scaled<T>(w.least_positive) &&
+         std::isnormal(static_cast<T>(w.least_positive) /
+                       static_cast<T>(w.sum));
+}
+
 template <typename T>
 void require_scale(const weight_profile& w, bool bootstrap, const char* name) {
+  // The bootstrap draws below the sum, which rounds up to it if subnormal.
   if (!std::isnormal(w.sum)) {
-    throw logic_error(
-        std::format("{}: the weights add up to {}; rescale them", name,
-                    printed(w.sum)));
+    throw logic_error(std::format("{}: the weights add up to {}; rescale them",
+                                  name, printed(w.sum)));
   }
-  if (!bootstrap &&
-      !(well_scaled<T>(w.sum) && well_scaled<T>(w.least_positive))) {
+  if (!bootstrap && !keeps_impurities<T>(w)) {
     throw logic_error(std::format(
         "{}: weights from {} that add up to {} lose their impurities in {}; "
         "rescale them",
@@ -202,9 +208,9 @@ int64_t most_leaves(const forest_options& options, int64_t rows) {
 // cuML indexes these products with an int.
 void require_int_offsets(const forest_size& s) {
   if (product({s.bins, s.outputs}) > most_index) {
-    throw logic_error(std::format(
-        "n-bins: {} bins of {} classes are more than {} counts", s.bins,
-        s.outputs, most_index));
+    throw logic_error(
+        std::format("n-bins: {} bins of {} classes are more than {} counts",
+                    s.bins, s.outputs, most_index));
   }
   if (product({leaf_batch(s), s.outputs}) > most_index) {
     throw logic_error(std::format(
@@ -285,9 +291,10 @@ training<T, int32_t> checked_classification(const raft::handle_t& handle,
   return {f.x, codes, f.row_major, std::move(weights), params, size};
 }
 
-template training<float, int32_t> checked_classification(
-    const raft::handle_t&, const fit_views&, int32_t, bool,
-    const forest_options&);
+template training<float, int32_t> checked_classification(const raft::handle_t&,
+                                                         const fit_views&,
+                                                         int32_t, bool,
+                                                         const forest_options&);
 template training<double, int32_t> checked_classification(
     const raft::handle_t&, const fit_views&, int32_t, bool,
     const forest_options&);

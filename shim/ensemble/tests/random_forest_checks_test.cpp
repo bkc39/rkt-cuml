@@ -78,8 +78,7 @@ TEST(RandomForestChecks, AShapeOrADtypeOutOfRangeIsRefused) {
        "y: expected 256 elements, got 255"},
       {"float codes", [](call& c) { c.codes.dtype = RR_DTYPE_FLOAT32; },
        "y: expected int32, got float32"},
-      {"too few weights",
-       [](call& c) { c.weigh(std::vector<float>(255, 1)); },
+      {"too few weights", [](call& c) { c.weigh(std::vector<float>(255, 1)); },
        "sample-weight: expected 256 elements, got 255"},
       {"weights of the other dtype",
        [](call& c) {
@@ -283,21 +282,64 @@ TEST(RandomForestChecks, WeightsThatXsDtypeCannotDivideByAreRefused) {
        "class-weight: weights from 1.0633823966279327e+37 that add up to "
        "2.722258935367508e+39 lose their "
        "impurities in float32; rescale them"},
+      {"a sum whose reciprocal is subnormal", classes(0x1p119),
+       "class-weight: weights from 6.64613997892458e+35 that add up to "
+       "1.7014118346046923e+38 lose their "
+       "impurities in float32; rescale them"},
       {"a weight below float32", classes(0x1p-136),
        "class-weight: weights from 1.1479437019748901e-41 that add up to "
        "2.938735877055719e-39 lose their "
        "impurities in float32; rescale them"},
+      {"a weight below float32 beside the sum",
+       [](call& c) {
+         std::vector<float> w(256, 0x1p60F);
+         w[7] = 0x1p-80F;
+         c.weigh(w);
+         c.options.bootstrap = false;
+       },
+       "sample-weight: weights from 8.271806125530277e-25 that add up to "
+       "2.9399498367474598e+20 lose their impurities in float32; rescale them"},
   });
+}
+
+// The bootstrap spends its weights on the draws, and those within the limits
+// still split without it.
+TEST(RandomForestChecks, WeightsJustWithinTheLimitsSplit) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  for (const int32_t criterion :
+       {CUML_ENSEMBLE_CRITERION_GINI, CUML_ENSEMBLE_CRITERION_ENTROPY}) {
+    for (const double w : {0x1p-126, 0x1p118}) {
+      fit_call<float> call(res, {});
+      call.weigh_classes({w, w, w});
+      call.options.criterion = criterion;
+      call.options.bootstrap = false;
+      ASSERT_EQ(call.run(), "accepted") << w;
+      EXPECT_GT(call.importance_values()[0], 0) << w;
+    }
+    fit_call<float> least(res, {});
+    std::vector<float> weights(256, 0x1p60F);
+    for (std::size_t i = 0; i < weights.size(); ++i) {
+      if (least.labels[i] == 1) {
+        weights[i] = 0x1p-58F;
+      }
+    }
+    least.weigh(weights);
+    least.options.criterion = criterion;
+    least.options.bootstrap = false;
+    ASSERT_EQ(least.run(), "accepted");
+    EXPECT_GT(least.importance_values()[0], 0);
+  }
+  fit_call<float> drawn(res, {});
+  drawn.weigh_classes({0x1p-136, 0x1p-136, 0x1p-136});
+  EXPECT_EQ(drawn.run(), "accepted");
 }
 
 TEST(RandomForestChecks, ProductsThatCumlIndexesByIntAreRefused) {
   CUMLRKT_REQUIRE_GPU();
   using call = fit_call<float>;
   expect_refusals<float>({
-      {"leaf values",
-       [](call& c) {
-         c.n_classes = 5'000'000;
-       },
+      {"leaf values", [](call& c) { c.n_classes = 5'000'000; },
        "max-batch-size: 511 nodes of 5000000 classes at once are more than "
        "2147483647 values"},
       {"counts",

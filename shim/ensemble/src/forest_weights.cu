@@ -1,5 +1,3 @@
-#include "forest_weights.hpp"
-
 #include <cuda_runtime_api.h>
 #include <thrust/find.h>
 #include <thrust/iterator/counting_iterator.h>
@@ -14,6 +12,7 @@
 #include <rmm/exec_policy.hpp>
 #include <vector>
 
+#include "forest_weights.hpp"
 #include "raftrkt/error.hpp"
 
 namespace cumlrkt::ensemble {

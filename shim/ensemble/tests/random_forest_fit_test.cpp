@@ -193,8 +193,8 @@ TEST(RandomForestFitRegion, ACudaErrorThatAnotherCallLeftDoesNotEnterIt) {
   constexpr int no_such_device = 4096;
   ASSERT_NE(cudaSetDevice(no_such_device), cudaSuccess);
   ASSERT_NE(cudaPeekAtLastError(), cudaSuccess);
-  EXPECT_NO_THROW(ensemble::run_region(handle, checked, model.out(),
-                                       importances.data()));
+  EXPECT_NO_THROW(
+      ensemble::run_region(handle, checked, model.out(), importances.data()));
   EXPECT_NE(model.get(), nullptr);
   static_cast<void>(cudaGetLastError());
 }
@@ -211,8 +211,9 @@ TYPED_TEST(RandomForestFit, ARegressionGrowsThroughTheSameTemplate) {
   checked.size.outputs = 1;
   checked.size.bin_bytes = ensemble::count_and_weight_bytes;
   const ensemble::training<TypeParam, TypeParam> regression{
-      checked.x,         targets.data(), checked.row_major,
-      std::move(checked.weights), checked.params, checked.size};
+      checked.x,         targets.data(),
+      checked.row_major, std::move(checked.weights),
+      checked.params,    checked.size};
   ensemble::fitted<TypeParam> grown = ensemble::grow(call.handle(), regression);
   const ensemble::forest held(call.handle(), std::move(grown.model));
   EXPECT_EQ(held.shape().task,

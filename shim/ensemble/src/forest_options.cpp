@@ -45,8 +45,8 @@ void require_max_features(const forest_options& options) {
   if (options.max_features_mode == CUML_ENSEMBLE_MAX_FEATURES_RATIO) {
     require_share(name, options.max_features);
   } else if (options.max_features_mode != CUML_ENSEMBLE_MAX_FEATURES_COUNT) {
-    throw logic_error(std::format("{}: unknown mode {}", name,
-                                  options.max_features_mode));
+    throw logic_error(
+        std::format("{}: unknown mode {}", name, options.max_features_mode));
   }
 }
 
@@ -55,8 +55,8 @@ void require_max_features(const forest_options& options) {
 void require_options(const forest_options& options) {
   if (options.criterion != CUML_ENSEMBLE_CRITERION_GINI &&
       options.criterion != CUML_ENSEMBLE_CRITERION_ENTROPY) {
-    throw logic_error(std::format("split-criterion: unknown code {}",
-                                  options.criterion));
+    throw logic_error(
+        std::format("split-criterion: unknown code {}", options.criterion));
   }
   require_at_least("n-estimators", options.n_estimators, 1);
   require_limit("max-depth", options.max_depth, 1);
@@ -75,8 +75,8 @@ void require_options(const forest_options& options) {
 }
 
 float max_features_ratio(int64_t m, int64_t d) {
-  auto ratio = static_cast<float>(static_cast<double>(m) /
-                                  static_cast<double>(d));
+  auto ratio =
+      static_cast<float>(static_cast<double>(m) / static_cast<double>(d));
   while (sampled_columns(ratio, d) < m) {
     ratio = std::nextafter(ratio, 2.0F);
   }
@@ -103,8 +103,8 @@ int64_t sampled_columns(float ratio, int64_t d) {
 }
 
 int64_t drawn_rows(double max_samples, int64_t n) {
-  return static_cast<int64_t>(std::round(static_cast<float>(max_samples) *
-                                         static_cast<float>(n)));
+  return static_cast<int64_t>(
+      std::round(static_cast<float>(max_samples) * static_cast<float>(n)));
 }
 
 int32_t streams_on(int device, int32_t n_streams) {

@@ -27,8 +27,8 @@ void publish_fitted(const raft::handle_t& handle, fitted<T>&& grown,
                     rr_deposit* model, rr_deposit* importances,
                     const forest_facts& facts) {
   auto made = std::make_unique<forest>(handle, std::move(grown.model));
-  auto held = std::make_unique<buffer<T>>(
-      copied(grown.importances, stream_of(handle)));
+  auto held =
+      std::make_unique<buffer<T>>(copied(grown.importances, stream_of(handle)));
   const rr_view region = raftrkt::region(*held);
   publish_forest(model, handle, std::move(made), facts);
   raftrkt::deposit(importances, "importances", handle, std::move(held),
