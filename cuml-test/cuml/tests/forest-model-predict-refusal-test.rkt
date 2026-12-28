@@ -14,8 +14,10 @@
          (only-in raft/tests/private/probe probe-pool-used)
          (only-in "private/cuml-error.rkt" check-cuml-error)
          (only-in "private/device-memory.rkt" process-device-bytes)
+         (only-in "private/forest-answers.rkt" answers-leaf-ids predicted)
          (only-in "private/forest-data.rkt" small-forest)
-         (only-in "private/forest-referee.rkt" host-forest->bytes)
+         (only-in "private/forest-predict-referee.rkt" referee-leaf-ids)
+         (only-in "private/forest-referee.rkt" host-forest->bytes make-host-forest split)
          (only-in "private/process-memory.rkt" test-process-memory))
 
 (define predictions
@@ -57,6 +59,48 @@
   (define m (load-small 'float32))
   (native-model-release! m)
   (check-refused "model: expected a live model, got a released one" m X))
+
+(define (stump op threshold missing)
+  (split 0 op threshold missing 1 2))
+
+(define (infinity-refusal row column)
+  (format (string-append "X: row ~a, column ~a: expected less than +inf, as this forest splits at "
+                         "+inf and nvForest sends +inf the wrong way there; pass NaN for a missing "
+                         "value")
+          row
+          column))
+
+(test-gpu "a forest that splits at +inf refuses an X with +inf and takes every other value"
+  (for* ([dtype (in-list '(float32 float64))]
+         [op (in-list '(<= >))])
+    (define f
+      (make-host-forest (list (stump op +inf.0 'left) (stump op +inf.0 'right))
+                        #:dtype dtype
+                        #:n-features 2))
+    (define m (bytes->forest-model (host-forest->bytes f)))
+    (define X '((0.0 -inf.0) (-inf.0 +nan.0) (+nan.0 0.0) (1e30 0.0)))
+    (check-equal? (answers-leaf-ids (predicted f X)) (referee-leaf-ids f X))
+    (define infinite (append X '((0.0 +inf.0) (+inf.0 0.0))))
+    (check-refused (infinity-refusal 4 1) m (list*->device-matrix infinite #:dtype dtype))
+    (native-model-release! m)))
+
+(test-gpu "a double that would narrow to +inf is refused by its dtype"
+  (define f (make-host-forest (list (stump '<= +inf.0 'left)) #:dtype 'float32))
+  (define m (bytes->forest-model (host-forest->bytes f)))
+  (define X (list*->device-matrix '((1e300)) #:dtype 'float64))
+  (check-refused (format "X: expected a device-matrix of float32, got ~e" X) m X)
+  (native-model-release! m))
+
+(test-gpu "a forest that sends +inf the right way takes it"
+  (for ([dtype (in-list '(float32 float64))])
+    (define f
+      (make-host-forest (list (stump '< +inf.0 'left)
+                              (stump '>= +inf.0 'right)
+                              (stump '<= -inf.0 'left)
+                              (stump '> 1 'right))
+                        #:dtype dtype))
+    (define X '((+inf.0) (-inf.0) (+nan.0) (2.0)))
+    (check-equal? (answers-leaf-ids (predicted f X)) (referee-leaf-ids f X))))
 
 (test-process-memory "a refused prediction leaves this process's device memory as it was"
   (define m (load-small 'float32))

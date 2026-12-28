@@ -84,8 +84,7 @@ class forest final : public model {
   [[nodiscard]] int64_t opaque_bytes() const {
     return opaque_bytes_;
   }
-  // Whether a prediction must refuse +inf in X: nvForest sends it the wrong
-  // way.
+  // nvForest sends +inf the wrong way, so a prediction refuses it.
   [[nodiscard]] bool refuses_infinity() const {
     return refuses_infinity_;
   }

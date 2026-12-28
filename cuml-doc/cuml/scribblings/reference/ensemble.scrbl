@@ -63,6 +63,8 @@ probability, or 0 or 1 for a hinge objective. A forest that was saved without
 its transform gives raw margins instead. @racket[X] is row-major, of the
 forest's dtype and columns. A NaN is a missing value and follows each split's
 default branch.
+A forest that sets missing values apart with a threshold of @racket[+inf.0]
+refuses an @racket[X] that holds @racket[+inf.0]; any other forest takes it.
 
 @examples[#:eval ev #:label #f
 (define X (list*->device-matrix '((0 0) (1 0) (+nan.0 3)) #:dtype 'float32))
