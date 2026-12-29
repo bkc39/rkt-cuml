@@ -40,6 +40,16 @@ struct folded {
   }
 };
 
+template <typename T>
+struct vanished {
+  const T* w;
+  const double* folded;
+
+  __device__ bool operator()(int64_t i) const {
+    return folded[i] == 0 && (w == nullptr || w[i] > 0);
+  }
+};
+
 struct profiled {
   __device__ weight_profile operator()(double w) const {
     return w > 0
@@ -58,6 +68,14 @@ struct merged {
   }
 };
 
+template <typename Predicate>
+int64_t first_row(int64_t n, const Predicate& is, cuda::stream_ref stream) {
+  const auto first = thrust::counting_iterator<int64_t>(0);
+  const auto found =
+      thrust::find_if(rmm::exec_policy(stream), first, first + n, is);
+  return found == first + n ? -1 : *found;
+}
+
 template <typename T>
 void to_host(std::vector<T>& into, const T* from, int64_t count,
              cuda::stream_ref stream) {
@@ -72,10 +90,13 @@ void to_host(std::vector<T>& into, const T* from, int64_t count,
 
 int64_t first_code_outside(const int32_t* codes, int64_t n, int64_t k,
                            cuda::stream_ref stream) {
-  const auto first = thrust::counting_iterator<int64_t>(0);
-  const auto found = thrust::find_if(rmm::exec_policy(stream), first, first + n,
-                                     outside{codes, k});
-  return found == first + n ? -1 : *found;
+  return first_row(n, outside{codes, k}, stream);
+}
+
+template <typename T>
+int64_t first_vanished(const T* w, const double* folded_weights, int64_t n,
+                       cuda::stream_ref stream) {
+  return first_row(n, vanished<T>{w, folded_weights}, stream);
 }
 
 template <typename T>
@@ -120,6 +141,10 @@ template void fold_weights<float>(const float*, const int32_t*, const double*,
                                   int64_t, double*, cuda::stream_ref);
 template void fold_weights<double>(const double*, const int32_t*, const double*,
                                    int64_t, double*, cuda::stream_ref);
+template int64_t first_vanished<float>(const float*, const double*, int64_t,
+                                       cuda::stream_ref);
+template int64_t first_vanished<double>(const double*, const double*, int64_t,
+                                        cuda::stream_ref);
 template std::vector<double> class_totals<float>(const float*, const int32_t*,
                                                  int64_t, int64_t,
                                                  cuda::stream_ref);

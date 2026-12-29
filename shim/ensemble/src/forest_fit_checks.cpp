@@ -108,12 +108,24 @@ std::vector<double> balanced_class_weights(const T* w, const int32_t* codes,
     if (!(weights[c] > 0)) {
       throw logic_error(std::format("y: class {} has no weight", c));
     }
-    weights[c] = all / (static_cast<double>(k) * weights[c]);
+    const auto classes = static_cast<double>(k);
+    const double share = classes * weights[c];
+    weights[c] =
+        std::isfinite(share) ? all / share : all / classes / weights[c];
   }
   return weights;
 }
 
-void require_folded(const double* w, int64_t n, cuda::stream_ref stream) {
+template <typename T>
+void require_folded(const T* own, const double* w, int64_t n,
+                    cuda::stream_ref stream) {
+  const int64_t vanished = first_vanished(own, w, n, stream);
+  if (vanished >= 0) {
+    throw logic_error(
+        std::format("class-weight: row {}: the weight times its class weight "
+                    "is 0 in float64; rescale the class weights",
+                    vanished));
+  }
   const int64_t i = first_non_finite(w, n, stream);
   if (i >= 0) {
     throw logic_error(
@@ -138,7 +150,7 @@ buffer<double> weights_for(const T* own, const int32_t* codes,
   const buffer<double> on_gpu = copied(by_class, stream);
   fold_weights(own, codes, folds ? on_gpu.data() : nullptr, n, weights.data(),
                stream);
-  require_folded(weights.data(), n, stream);
+  require_folded(own, weights.data(), n, stream);
   return weights;
 }
 
@@ -158,8 +170,10 @@ bool keeps_impurities(const weight_profile& w) {
 
 template <typename T>
 void require_scale(const weight_profile& w, bool bootstrap, const char* name) {
-  // The bootstrap draws below the sum, which rounds up to it if subnormal.
-  if (!std::isnormal(w.sum)) {
+  // The bootstrap draws below the sum, which rounds up to it if subnormal, and
+  // cuML adds the weights in another order, which may round up past ours.
+  constexpr double most_sum = std::numeric_limits<double>::max() / 2;
+  if (!std::isnormal(w.sum) || w.sum > most_sum) {
     throw logic_error(std::format("{}: the weights add up to {}; rescale them",
                                   name, printed(w.sum)));
   }
@@ -172,12 +186,12 @@ void require_scale(const weight_profile& w, bool bootstrap, const char* name) {
   }
 }
 
-int64_t rows_for(const forest_options& options, int64_t n,
+int64_t rows_for(const forest_options& options, float ratio, int64_t n,
                  const weight_profile& w, bool weighted) {
   if (!options.bootstrap) {
     return weighted ? w.positive : n;
   }
-  const int64_t rows = drawn_rows(options.max_samples, n);
+  const int64_t rows = drawn_rows(ratio, n);
   if (rows < 1) {
     throw logic_error(std::format("max-samples: {} of {} rows is none",
                                   printed(options.max_samples), n));
@@ -266,10 +280,12 @@ training<T, int32_t> checked_classification(const raft::handle_t& handle,
                      own == nullptr ? "class-weight" : "sample-weight");
   }
 
-  const int64_t rows = rows_for(options, f.n, profile, weighted);
+  const float drawn = rows_ratio(static_cast<float>(options.max_samples), f.n);
+  const int64_t rows = rows_for(options, drawn, f.n, profile, weighted);
   const tree_grid grid{.bins = std::min(int64_t{options.n_bins}, f.n),
                        .batch = nodes_at_once(options, rows),
-                       .columns_ratio = ratio};
+                       .columns_ratio = ratio,
+                       .rows_ratio = options.bootstrap ? drawn : 1};
   const ML::RF_params params =
       forest_params(options, grid, raftrkt::device_of(handle));
   const bool sums_weights = weighted && !options.bootstrap;

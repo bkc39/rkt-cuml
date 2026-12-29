@@ -35,7 +35,11 @@ float columns_ratio(const forest_options& options, int64_t d);
 // As cuML counts them (builder.cuh), from a float32 ratio.
 int64_t sampled_columns(float ratio, int64_t d);
 
-int64_t drawn_rows(double max_samples, int64_t n);
+// max-samples as cuML gets it: lowered where the rows that it draws from n
+// would round past the index type.
+float rows_ratio(float ratio, int64_t n);
+
+int64_t drawn_rows(float ratio, int64_t n);
 
 // cuML's OpenMP region leaves its threads on device 0, so on another device it
 // may run only on the thread that called it.
@@ -45,6 +49,7 @@ struct tree_grid {
   int64_t bins;
   int64_t batch;
   float columns_ratio;
+  float rows_ratio;
 };
 
 // Its n_streams is what will run: at most the trees and the OpenMP threads.

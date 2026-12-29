@@ -8,6 +8,7 @@
 #include <iterator>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "cumlrkt/ensemble.h"
@@ -240,6 +241,8 @@ TEST(RandomForestChecks, AWeightThatCannotCountIsRefused) {
   CUMLRKT_REQUIRE_GPU();
   using call = fit_call<double>;
   constexpr double huge = 1e300;
+  constexpr double tiny = 1e-200;
+  constexpr double half_of_float64 = 0x1p1015;
   constexpr double most_of_float64 = 1e308;
   constexpr std::size_t some_row = 9;
   const auto weight = [](double w) {
@@ -271,6 +274,14 @@ TEST(RandomForestChecks, AWeightThatCannotCountIsRefused) {
        },
        "class-weight: row 4: the weight times its class weight overflows "
        "float64; rescale the class weights"},
+      {"a product below float64",
+       [](call& c) {
+         c.weigh(but(every_row<double>(1), 4, tiny));
+         c.codes_like(but(c.labels, 4, 2));
+         c.weigh_classes({1, 1, tiny});
+       },
+       "class-weight: row 4: the weight times its class weight is 0 in "
+       "float64; rescale the class weights"},
       {"a balanced class of no rows",
        [](call& c) {
          std::ranges::replace(c.labels, 1, 2);
@@ -282,6 +293,9 @@ TEST(RandomForestChecks, AWeightThatCannotCountIsRefused) {
        "sample-weight: the weights' sum overflows float64; rescale them"},
       {"a sum past float64", every(most_of_float64, false),
        "sample-weight: the weights add up to inf; rescale them"},
+      {"a sum past half of float64", every(half_of_float64, false),
+       "sample-weight: the weights add up to 8.98846567431158e+307; rescale "
+       "them"},
       {"a subnormal sum",
        every(std::numeric_limits<double>::denorm_min(), false),
        "sample-weight: the weights add up to 1.265e-321; rescale them"},
@@ -368,6 +382,40 @@ TEST_P(RandomForestCriteria, AWeightJustWithinTheSumsReachSplits) {
       [](int32_t c) { return c == 1 ? least : weight_2_60; });
   call.weigh(weights);
   expect_a_split(call, GetParam());
+}
+
+// Three times its own weight is past float64, and its balanced weight is not.
+TEST(RandomForestChecks, AClassOfMostOfTheWeightIsBalanced) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr double most = 7e307;
+  constexpr double others = 1e290;
+  constexpr std::size_t some_row = 9;
+  const resources res;
+  fit_call<double> call(res, {});
+  call.weigh(but(every_row(others), some_row, most));
+  call.balanced = true;
+  EXPECT_EQ(call.run(), "accepted");
+}
+
+TEST(RandomForestChecks, TheOptionsBoundATreesLeavesAndItsBatch) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const auto size = [&](int32_t depth, int32_t leaves) {
+    fit_call<float> call(res, {});
+    call.options.max_depth = depth;
+    call.options.max_leaf_nodes = leaves;
+    const ensemble::forest_size s = call.checked().size;
+    return std::pair{s.leaves, s.batch};
+  };
+  using bounds = std::pair<int64_t, int64_t>;
+  constexpr int64_t every_batch = default_rows / 2;
+  EXPECT_EQ(size(-1, -1), bounds(default_rows, every_batch));
+  EXPECT_EQ(size(3, -1), bounds(8, every_batch));
+  EXPECT_EQ(size(3, 6), bounds(6, 2));
+  // Past the bits of an int64.
+  for (const int32_t deep : {31, 64, 100}) {
+    EXPECT_EQ(size(deep, -1), bounds(default_rows, every_batch)) << deep;
+  }
 }
 
 // Its weights are spent on the draws.
