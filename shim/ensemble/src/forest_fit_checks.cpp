@@ -17,6 +17,7 @@
 #include "cumlrkt/vectors.hpp"
 #include "device_leaves.hpp"
 #include "forest_fit_footprint.hpp"
+#include "forest_fit_host.hpp"
 #include "forest_options.hpp"
 #include "forest_weights.hpp"
 #include "raftrkt/view.hpp"
@@ -259,6 +260,7 @@ training<T, int32_t> checked_classification(const raft::handle_t& handle,
   }
   require_options(options);
   const float ratio = columns_ratio(options, f.d);
+  require_host_room<T, int32_t>({.trees = options.n_estimators, .outputs = k});
 
   require_codes(codes, f.n, k, stream);
   require_finite_features(f, stream);

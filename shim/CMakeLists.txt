@@ -269,6 +269,7 @@ cumlrkt_family(ensemble
         ensemble/tests/forest_agreement_test.cpp
         ensemble/tests/forest_fit_alone_test.cpp
         ensemble/tests/forest_fit_footprint_test.cpp
+        ensemble/tests/forest_fit_host_test.cpp
         ensemble/tests/forest_fit_memory_test.cpp
         ensemble/tests/forest_fit_pool_test.cpp
         ensemble/tests/forest_leaves_test.cpp

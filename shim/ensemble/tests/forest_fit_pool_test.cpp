@@ -14,6 +14,7 @@
 #include <rmm/mr/pinned_host_memory_resource.hpp>
 #include <stdexcept>
 #include <thread>
+#include <vector>
 
 #include "ensemble_fixture.hpp"
 #include "forest_fit.hpp"
@@ -42,9 +43,13 @@ int64_t reserved() {
 // A fit of two streams, from an empty pool.
 class pooled_fit {
  public:
-  pooled_fit() {
+  explicit pooled_fit(const fit_shape& shape = {.n = 2000, .d = 12, .k = 20})
+      : call(res_, shape) {
     constexpr int32_t batch = 1000;
     call.options.max_batch_size = batch;
+    drain();
+  }
+  void drain() {
     ensemble::settle_streams(own, 2);
     ensemble::trim_pool();
     before_ = reserved();
@@ -54,12 +59,11 @@ class pooled_fit {
   }
 
  private:
-  static constexpr fit_shape histograms{.n = 2000, .d = 12, .k = 20};
   resources res_;
   int64_t before_ = 0;
 
  public:
-  fit_call<float> call{res_, histograms};
+  fit_call<float> call;
   raft::handle_t own = ensemble::with_streams(call.handle(), 2);
 };
 
@@ -105,18 +109,58 @@ bool is_refused(const pooled_fit& fit, const ensemble::forest_size& size,
   }
 }
 
-TEST(ForestFitPool, ARefusedTrialGivesItsMemoryBack) {
+struct aftermath {
+  bool refused;
+  int64_t left;
+};
+
+// What a fit leaves in the pool when it publishes, or once it is refused.
+aftermath run_alone(const pooled_fit& fit,
+                    const ensemble::host_resource& pinned) {
+  int64_t left = -1;
+  try {
+    ensemble::fit_alone(
+        fit.call.handle(), [&] { return fit.call.checked(); },
+        [&](ensemble::fitted<float>&& /*forest*/) { left = fit.grown(); },
+        pinned);
+    return {false, left};
+  } catch (const ensemble::no_room&) {
+    return {true, fit.grown()};
+  }
+}
+
+void expect_an_empty_pool(const pooled_fit& fit, int64_t held) {
+  // One byte short, all but the last stream's blocks are held.
+  const int64_t pinned = ensemble::total(
+      ensemble::fit_blocks(fit.call.checked().size), ensemble::memory::pinned);
+  for (const int64_t bytes : {pinned, pinned - 1}) {
+    const auto [refused, left] =
+        run_alone(fit, rmm::mr::limiting_resource_adaptor(
+                           rmm::mr::pinned_host_memory_resource{},
+                           static_cast<std::size_t>(bytes)));
+    EXPECT_EQ(refused, bytes < pinned);
+    EXPECT_GE(left, 0) << refused;
+    EXPECT_LT(left, held / 4) << refused;
+  }
+}
+
+TEST(ForestFitPool, AFitAndARefusalGiveTheirMemoryBack) {
   CUMLRKT_REQUIRE_GPU();
   const pooled_fit fit;
-  const auto checked = fit.call.checked();
-  // One byte short, so that all but the last stream's blocks are held.
-  const int64_t pinned = ensemble::total(ensemble::fit_blocks(checked.size),
-                                         ensemble::memory::pinned);
-  const rmm::mr::limiting_resource_adaptor too_little(
-      rmm::mr::pinned_host_memory_resource{},
-      static_cast<std::size_t>(pinned - 1));
-  EXPECT_TRUE(is_refused(fit, checked.size, too_little));
-  EXPECT_LT(fit.grown(), estimate(checked) / 4);
+  expect_an_empty_pool(fit, estimate(fit.call.checked()));
+}
+
+// The checks make a buffer of weights, which outlives the trees.
+TEST(ForestFitPool, AFitAndARefusalGiveTheirWeightsBack) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr fit_shape many_rows{.n = 8'000'000, .d = 1, .k = 2};
+  pooled_fit fit(many_rows);
+  fit.call.weigh(std::vector<float>(many_rows.n, 1));
+  fit.call.options.max_batch_size = 1;
+  fit.call.options.n_bins = 2;
+  fit.call.options.max_depth = 1;
+  fit.drain();
+  expect_an_empty_pool(fit, many_rows.n * int64_t{sizeof(double)});
 }
 
 TEST(ForestFitPool, ATrialThatSucceedsKeepsItsMemoryForTheFit) {
@@ -125,18 +169,6 @@ TEST(ForestFitPool, ATrialThatSucceedsKeepsItsMemoryForTheFit) {
   const auto checked = fit.call.checked();
   ensemble::require_room(fit.own, checked.size);
   EXPECT_GE(reserved(), estimate(checked));
-}
-
-TEST(ForestFitPool, AFitGivesItsMemoryBackBeforeItsForestIsPublished) {
-  CUMLRKT_REQUIRE_GPU();
-  const pooled_fit fit;
-  const auto checked = fit.call.checked();
-  int64_t at_publish = -1;
-  ensemble::fit_alone(
-      fit.call.handle(), [&] { return fit.call.checked(); },
-      [&](ensemble::fitted<float>&& /*forest*/) { at_publish = fit.grown(); });
-  EXPECT_GE(at_publish, 0);
-  EXPECT_LT(at_publish, estimate(checked) / 4);
 }
 
 // Memory is free only when its stream reaches the release.

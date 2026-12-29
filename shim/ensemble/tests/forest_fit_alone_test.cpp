@@ -10,13 +10,16 @@
 #include <cuda/stream>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "ensemble_fixture.hpp"
+#include "forest_fit.hpp"
 #include "forest_fit_fixture.hpp"
 #include "forest_memory_fixture.hpp"
+#include "raftrkt/view.hpp"
 
 namespace cumlrkt::test {
 namespace {
@@ -156,6 +159,29 @@ class meeting {
             << "; the first: " << of_first << "; the second: " << of_second
             << '\n';
   _exit(0);
+}
+
+TEST(ForestFitAlone, TheForestIsPublishedUnderTheLock) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const fit_call<float> call(res, {});
+  std::mutex& lock = ensemble::fit_lock(raftrkt::device_of(call.handle()));
+  const auto another_thread_gets_it = [&] {
+    bool got = false;
+    std::thread([&] {
+      const std::unique_lock<std::mutex> tried(lock, std::try_to_lock);
+      got = tried.owns_lock();
+    }).join();
+    return got;
+  };
+  std::vector<bool> got;
+  ensemble::fit_alone(
+      call.handle(), [&] { return call.checked(); },
+      [&](ensemble::fitted<float>&& /*forest*/) {
+        got.push_back(another_thread_gets_it());
+      });
+  got.push_back(another_thread_gets_it());
+  EXPECT_EQ(got, (std::vector<bool>{false, true}));
 }
 
 // In a process of its own, as an allocation that fails in cuML's region ends
