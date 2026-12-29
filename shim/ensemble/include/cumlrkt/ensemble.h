@@ -91,6 +91,21 @@ CUMLRKT_API int cuml_ensemble_random_forest_classifier_fit(
 CUMLRKT_API void cuml_ensemble_random_forest_classifier_fit_job(
     void* args, size_t args_len, rr_job_outcome* outcome);
 
+#define CUML_ENSEMBLE_CLASSIFY_LABELS 0
+#define CUML_ENSEMBLE_CLASSIFY_PROBA 1
+#define CUML_ENSEMBLE_CLASSIFY_LOG_PROBA 2
+
+/* X: finite, else as forest_predict takes it. classes: a label for each of the
+   model's outputs, or null for int32 codes; read for labels only. out regions:
+   a vector of labels, or a row-major matrix of X's dtype. */
+CUMLRKT_API int cuml_ensemble_forest_classify(void* handle,
+                                              const rr_view* model,
+                                              const rr_view* X,
+                                              const rr_view* classes,
+                                              int32_t mode, rr_deposit* out);
+CUMLRKT_API void cuml_ensemble_forest_classify_job(void* args, size_t args_len,
+                                                   rr_job_outcome* outcome);
+
 CUMLRKT_API int cuml_ensemble_label_classes(void* handle, const rr_view* y,
                                             rr_deposit* out);
 CUMLRKT_API void cuml_ensemble_label_classes_job(void* args, size_t args_len,

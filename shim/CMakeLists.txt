@@ -259,6 +259,7 @@ endif()
 
 cumlrkt_family(ensemble
   SOURCES ensemble/src/ensemble.cpp ensemble/src/forest_bytes.cpp
+          ensemble/src/forest_classes.cu ensemble/src/forest_classify.cpp
           ensemble/src/forest_fit_checks.cpp ensemble/src/forest_leaves.cu
           ensemble/src/forest_options.cpp ensemble/src/forest_predict.cpp
           ensemble/src/forest_scan.cpp ensemble/src/forest_structure.cpp
@@ -267,6 +268,7 @@ cumlrkt_family(ensemble
           ensemble/src/random_forest_classifier.cpp
   TESTS ensemble/tests/ensemble_test.cpp
         ensemble/tests/forest_agreement_test.cpp
+        ensemble/tests/forest_classify_test.cpp
         ensemble/tests/forest_fit_footprint_test.cpp
         ensemble/tests/forest_fit_memory_test.cpp
         ensemble/tests/forest_leaves_test.cpp

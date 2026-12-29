@@ -2,9 +2,7 @@
 
 #include <cstdint>
 #include <format>
-#include <memory>
 #include <raft/core/handle.hpp>
-#include <utility>
 
 #include "cumlrkt/ensemble.h"
 #include "cumlrkt/model.hpp"
@@ -12,19 +10,20 @@
 #include "ensemble_kinds.hpp"
 #include "forest_model.hpp"
 #include "infinite_input.hpp"
+#include "publish_rows.hpp"
 #include "raftrkt/array.h"
 #include "raftrkt/deposit.hpp"
 #include "raftrkt/view.hpp"
 
 namespace {
 
-using cumlrkt::buffer;
 using cumlrkt::guarded;
 using cumlrkt::logic_error;
 using cumlrkt::stream_of;
 using cumlrkt::ensemble::forest;
 using cumlrkt::ensemble::forest_kind;
 using cumlrkt::ensemble::predictor;
+using cumlrkt::ensemble::publish_rows;
 
 void require_output(int32_t output) {
   if (output < CUML_ENSEMBLE_OUTPUT_VALUE ||
@@ -48,16 +47,6 @@ void require_no_infinity(const raft::handle_t& handle,
 }
 
 template <typename T>
-void publish(const raft::handle_t& handle, buffer<T>&& values, int64_t rows,
-             int64_t columns, rr_deposit* out) {
-  auto owner = std::make_unique<buffer<T>>(std::move(values));
-  const rr_view region =
-      raftrkt::region(owner->data(), rows, columns, raftrkt::layout::row_major);
-  cumlrkt::settle(handle);
-  raftrkt::deposit(out, "out", handle, std::move(owner), {region});
-}
-
-template <typename T>
 void predict(const raft::handle_t& handle, forest& f, const rr_view* view,
              rr_deposit* out, int32_t output) {
   const auto x = cumlrkt::rows_of<T, int64_t>(view, "X", raftrkt::any_extent,
@@ -68,11 +57,11 @@ void predict(const raft::handle_t& handle, forest& f, const rr_view* view,
   }
   const predictor<T> by(handle, f, x);
   if (output == CUML_ENSEMBLE_OUTPUT_VALUE) {
-    publish(handle, by.values(), x.n, f.shape().n_outputs, out);
+    publish_rows(handle, by.values(), x.n, f.shape().n_outputs, out);
   } else if (output == CUML_ENSEMBLE_OUTPUT_PER_TREE) {
-    publish(handle, by.per_tree(), x.n, by.per_tree_columns(), out);
+    publish_rows(handle, by.per_tree(), x.n, by.per_tree_columns(), out);
   } else {
-    publish(handle, by.leaf_ids(), x.n, f.shape().n_trees, out);
+    publish_rows(handle, by.leaf_ids(), x.n, f.shape().n_trees, out);
   }
 }
 
