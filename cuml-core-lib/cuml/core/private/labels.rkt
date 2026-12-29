@@ -2,7 +2,7 @@
 
 (require (for-syntax racket/base
                      (only-in syntax/parse/pre expr id))
-         (only-in racket/list filter-not remove-duplicates)
+         (only-in racket/list remove-duplicates)
          (only-in racket/match match match-define)
          (only-in raft device-vector->list device-vector? dtype list->device-vector shape)
          (only-in raft/unsafe deposit->list)
@@ -22,6 +22,7 @@
          device-kind
          device-kind?
          fit-labels/who
+         increasing-classes?
          label-codes/who
          label-dtypes
          label-kind?
@@ -40,7 +41,7 @@
     (define jobs (label-jobs (lambda args (apply (parameter) args)) encode-job))))
 
 (struct label-kind ())
-(struct list-kind label-kind (member? <? =? key unified?))
+(struct list-kind label-kind (member? <? key unified?))
 (struct device-kind label-kind (dtype))
 
 (define (label-member? kind v)
@@ -53,6 +54,18 @@
   (and (list? classes)
        (for/and ([c (in-list classes)])
          (label-member? kind c))))
+
+(define (increasing-classes? kind classes)
+  (match classes
+    [(cons _ rest)
+     (define <?
+       (if (device-kind? kind)
+           <
+           (list-kind-<? kind)))
+     (for/and ([a (in-list classes)]
+               [b (in-list rest)])
+       (<? a b))]
+    [_ #t]))
 
 (define (key-of kind v #:unify? [unify? #f])
   ((list-kind-key kind) unify? v))
@@ -67,12 +80,11 @@
 (define real-labels
   (list-kind real?
              <
-             =
              (lambda (unify? v) (and (real? v) (real-key unify? v)))
              (lambda (vs) (ormap inexact? vs))))
 
 (define (named-labels member? <?)
-  (list-kind member? <? equal? (lambda (_unify? v) v) (lambda (_vs) #f)))
+  (list-kind member? <? (lambda (_unify? v) v) (lambda (_vs) #f)))
 
 (define label-kinds
   (list real-labels (named-labels string? string<?) (named-labels symbol? symbol<?)))
@@ -93,7 +105,7 @@
      (if (memq (dtype y) label-dtypes)
          (device-kind (dtype y))
          (y-refusal who y))]
-    [(cons (and first (app list-kind-of (? values kind))) _)
+    [(? list? (cons (and first (app list-kind-of (? values kind))) _))
      (for ([v (in-list y)]
            #:unless ((list-kind-member? kind) v))
        (logic-error "~a: y: expected labels of one kind (reals, strings or symbols), got ~e and ~e"
@@ -141,21 +153,29 @@
   (host-weights who (if (device-kind? kind) real-labels kind) classes cw))
 
 (define (host-weights who kind classes cw)
-  (define (weight-key c)
-    (match (for/list ([k (in-hash-keys cw)]
-                      #:when (and ((list-kind-member? kind) k) ((list-kind-=? kind) k c)))
-             k)
+  (define named
+    (for*/fold ([named (hash)])
+               ([(k w) (in-hash cw)]
+                #:when ((list-kind-member? kind) k)
+                [key (in-value (key-of kind k))]
+                #:when key)
+      (hash-update named key (lambda (entries) (cons (cons k w) entries)) '())))
+  (define (weight-of c)
+    (match (hash-ref named (key-of kind c) '())
       [(list) #f]
-      [(list k) k]
-      [(list* a b _) (logic-error "~a: class-weight: keys ~e and ~e both name class ~e" who a b c)]))
-  (define missing (filter-not weight-key classes))
+      [(list (cons _ w)) w]
+      [(list* (cons a _) (cons b _) _)
+       (logic-error "~a: class-weight: keys ~e and ~e both name class ~e" who a b c)]))
+  (define weights (map weight-of classes))
+  (define missing
+    (for/list ([c (in-list classes)]
+               [w (in-list weights)]
+               #:unless w)
+      c))
   (when (and (pair? missing) (not (= (- (length classes) (length missing)) (hash-count cw))))
     (logic-error "~a: class-weight: classes ~s are not in class-weight" who missing))
-  (for/list ([c (in-list classes)])
-    (define k (weight-key c))
-    (if k
-        (real->double-flonum (hash-ref cw k))
-        1.0)))
+  (for/list ([w (in-list weights)])
+    (real->double-flonum (or w 1.0))))
 
 (define (device-classes who jobs y resources)
   (define out (deposit-for/who who resources))

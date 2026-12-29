@@ -6,6 +6,7 @@
          (only-in cuml/core/private/label-codes prop:label-codes)
          (only-in cuml/core/private/labels
                   class-view
+                  class-weight-value/who
                   decode-labels
                   device-kind?
                   fit-labels/who
@@ -86,18 +87,10 @@
     [else 0.0]))
 
 (define (class-weight-mode who cw)
-  (match cw
+  (match (class-weight-value/who who cw)
     [#f (class-weight-code 'none)]
     ['balanced (class-weight-code 'balanced)]
-    [(? hash?)
-     #:when (for/and ([v (in-hash-values cw)])
-              (and (real? v) (positive? v) (< v +inf.0)))
-     (class-weight-code 'given)]
-    [_
-     (logic-error
-      "~a: class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got ~e"
-      who
-      cw)]))
+    [_ (class-weight-code 'given)]))
 
 (struct qn-settings
         (penalty C

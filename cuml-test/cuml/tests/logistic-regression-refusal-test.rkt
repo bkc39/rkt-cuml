@@ -113,6 +113,14 @@
     "negative class weight"
     "class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got '#hash((0 . -1))"
     (lambda () (go X y #:class-weight (hash 0 -1))))
+   (row
+    "an exact class weight that rounds to 0.0"
+    #rx"^class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got "
+    (lambda () (go X y #:class-weight (hash 0 (expt 10 -400)))))
+   (row
+    "an exact class weight that rounds to +inf.0"
+    #rx"^class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got "
+    (lambda () (go X y #:class-weight (hash 0 (expt 10 400)))))
    (row "sample-weight kind"
         "sample-weight: expected a device-vector or #f, got '(1 1)"
         (lambda () (go X y #:sample-weight '(1 1))))))
