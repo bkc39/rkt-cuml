@@ -315,8 +315,8 @@ rf
 ]
 
 A fitted estimator holds its forest on the GPU until it is collected. To free it
-sooner, release the forest of its model; the estimator can then only be fitted
-again.
+sooner, release the forest of its model: the predictions and @racket[score] then
+refuse the estimator, and fitting it again grows a new forest.
 
 @examples[#:eval ev #:label #f
 (with-native-models ([forest (random-forest-classifier-result-forest
