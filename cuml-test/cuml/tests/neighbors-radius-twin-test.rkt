@@ -6,8 +6,9 @@
          (only-in rackunit check-true)
          (only-in raft list*->device-matrix)
          (only-in threading ~>)
+         (only-in "private/common-data.rkt" seeded)
          (only-in "private/cuml-error.rkt" check-cuml-error prefixed)
-         (only-in "private/neighbors-data.rkt" kind-rows offset-clustered-rows seeded uniform-rows)
+         (only-in "private/neighbors-data.rkt" kind-rows offset-clustered-rows uniform-rows)
          (only-in "private/neighbors-radius-oracle.rkt"
                   check-radius-referee
                   radius-rows

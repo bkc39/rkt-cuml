@@ -6,9 +6,10 @@
          (only-in racket/match match-define)
          (only-in rackunit check-equal? check-true)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in "private/common-data.rkt" seeded)
          (only-in "private/linear-data.rkt" law-case)
          (only-in "private/neighbors-calls.rkt" fit-search on)
-         (only-in "private/neighbors-data.rkt" kind-rows seeded uniform-rows)
+         (only-in "private/neighbors-data.rkt" kind-rows uniform-rows)
          (only-in "private/neighbors-oracle.rkt"
                   check-rows
                   distance-violations

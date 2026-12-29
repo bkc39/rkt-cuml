@@ -5,8 +5,9 @@
                   nearest-neighbors-kneighbors
                   nearest-neighbors-kneighbors-graph
                   nearest-neighbors-radius-neighbors-graph)
+         (only-in "private/common-data.rkt" seeded)
          (only-in "private/linear-data.rkt" on-matrix)
-         (only-in "private/neighbors-data.rkt" seeded uniform-rows)
+         (only-in "private/neighbors-data.rkt" uniform-rows)
          (only-in "private/process-memory.rkt" test-fit-memory))
 
 (define (setup)

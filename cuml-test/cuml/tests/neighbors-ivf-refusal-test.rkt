@@ -14,6 +14,7 @@
          (only-in raft device-matrix)
          (only-in raft/tests/private/collect drain-finalizers!)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in "private/common-data.rkt" seeded)
          (only-in "private/cuml-error.rkt" check-cuml-error prefixed raised)
          (only-in "private/linear-data.rkt" dtypes)
          (only-in "private/neighbors-calls.rkt"
@@ -23,7 +24,7 @@
                   refused
                   search-prefix
                   searches)
-         (only-in "private/neighbors-data.rkt" seeded uniform-rows))
+         (only-in "private/neighbors-data.rkt" uniform-rows))
 
 (define base-rows (seeded 31 (lambda () (uniform-rows 40 3))))
 

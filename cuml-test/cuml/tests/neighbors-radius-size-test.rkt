@@ -5,9 +5,10 @@
                   nearest-neighbors-radius-neighbors-graph
                   nearest-neighbors-result-n-samples-fit)
          (only-in rackunit check-equal?)
+         (only-in "private/common-data.rkt" seeded)
          (only-in "private/cuml-error.rkt" check-cuml-error)
          (only-in "private/linear-data.rkt" on-matrix)
-         (only-in "private/neighbors-data.rkt" seeded uniform-rows)
+         (only-in "private/neighbors-data.rkt" uniform-rows)
          (only-in "private/process-memory.rkt"
                   baseline-sample
                   pool-sample

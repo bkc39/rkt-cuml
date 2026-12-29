@@ -9,7 +9,7 @@
          (only-in racket/match match-define)
          (only-in rackunit check-equal?)
          (only-in raft device-vector->list list*->device-matrix)
-         (only-in "common-data.rkt" on-vector)
+         (only-in "common-data.rkt" on-vector seeded)
          (only-in "estimator-data.rkt" apply-options)
          (only-in "forest-referee.rkt" bytes->host-forest))
 
@@ -34,11 +34,6 @@
 
 (define (problem-rows p)
   (length (problem-codes p)))
-
-(define (seeded seed make)
-  (parameterize ([current-pseudo-random-generator (make-pseudo-random-generator)])
-    (random-seed seed)
-    (make)))
 
 (define (eighths i)
   (/ i 8.0))

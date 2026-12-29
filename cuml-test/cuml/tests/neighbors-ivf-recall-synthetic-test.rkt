@@ -3,7 +3,8 @@
 (require (only-in racket/list split-at)
          (only-in racket/match match-define)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/neighbors-data.rkt" kind-rows seeded)
+         (only-in "private/common-data.rkt" seeded)
+         (only-in "private/neighbors-data.rkt" kind-rows)
          (only-in "private/neighbors-recall.rkt" check-recall-bars))
 
 (define (rows-of kind d seed)

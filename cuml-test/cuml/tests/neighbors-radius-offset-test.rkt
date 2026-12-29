@@ -2,7 +2,8 @@
 
 (require (only-in racket/list split-at take)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/neighbors-data.rkt" offset-clustered-rows seeded uniform-rows)
+         (only-in "private/common-data.rkt" seeded)
+         (only-in "private/neighbors-data.rkt" offset-clustered-rows uniform-rows)
          (only-in "private/neighbors-radius-oracle.rkt" check-radius-referee radius-searched))
 
 (define (check-offset d offset radius seed)
