@@ -274,4 +274,63 @@ The probabilities' natural logarithms; @racket[-inf.0] where one is 0.
 (device-matrix->list* (random-forest-classifier-predict-log-proba r Xt))
 ]}
 
+@section[#:tag "random-forest-classifier-estimator"]{Random forest classifier estimator}
+
+@declare-exporting[cuml]
+
+@defproc[(random-forest-classifier
+          [params (or/c #f hash?) #f]
+          [#:n-estimators n-estimators #,int32-count 100]
+          [#:split-criterion split-criterion (or/c 'gini 'entropy) 'gini]
+          [#:max-depth max-depth (or/c #f #,int32-count) #f]
+          [#:max-leaf-nodes max-leaf-nodes (or/c #f (integer-in 2 2147483647)) #f]
+          [#:max-features max-features
+                          (or/c 'sqrt 'log2 #f #,int32-count #,share)
+                          'sqrt]
+          [#:n-bins n-bins (integer-in 1 1024) 128]
+          [#:min-samples-leaf min-samples-leaf (or/c #,int32-count #,share) 1]
+          [#:min-samples-split min-samples-split
+                               (or/c (integer-in 2 2147483647) #,share)
+                               2]
+          [#:min-impurity-decrease min-impurity-decrease (and/c rational? (>=/c 0)) 0.0]
+          [#:bootstrap bootstrap boolean? #t]
+          [#:max-samples max-samples #,share 1.0]
+          [#:class-weight class-weight (or/c #f 'balanced hash?) #f]
+          [#:random-state random-state (or/c #f (integer-in 0 18446744073709551615)) 0]
+          [#:n-streams n-streams #,int32-count 4]
+          [#:max-batch-size max-batch-size #,int32-count 4096]
+          [#:resources resources (or/c #f device-resources?) #f])
+         random-forest-classifier?]{
+
+The estimator: @racket[fit] is @racket[random-forest-classifier-fit] with
+@racket[#:sample-weight] and needs @racket[y]; @racket[predict],
+@racket[predict-proba] and @racket[predict-log-proba] are the
+@racket[random-forest-classifier-] functions; and @racket[score] is the weighted
+@racket[accuracy-score], labels outside @racket[classes] counting as wrong.
+
+@examples[#:eval ev #:label #f
+(define rf (fit (random-forest-classifier #:n-estimators 10 #:bootstrap #f) Xt yt))
+rf
+(score rf Xt yt)
+]
+
+A fitted estimator holds its forest on the GPU until it is collected. To free it
+sooner, release the forest of its model; the estimator can then only be fitted
+again.
+
+@examples[#:eval ev #:label #f
+(with-native-models ([forest (random-forest-classifier-result-forest
+                              (random-forest-classifier-model rf))])
+  (predict rf Xt))
+(eval:error (predict rf Xt))
+(fitted? (fit rf Xt yt))
+]}
+
+@defproc[(random-forest-classifier? [v any/c]) boolean?]{Whether @racket[v] is a random forest classifier estimator.}
+
+@defproc[(random-forest-classifier-model [estimator random-forest-classifier?])
+         (or/c #f random-forest-classifier-result?)]{
+The @racket[random-forest-classifier-result] of the fit that made @racket[estimator], or
+@racket[#f].}
+
 @(close-eval ev)

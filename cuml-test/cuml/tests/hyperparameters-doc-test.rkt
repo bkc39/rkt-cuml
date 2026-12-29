@@ -9,6 +9,7 @@
                   lasso
                   linear-regression
                   pca
+                  random-forest-classifier
                   ridge
                   spectral-clustering
                   spectral-embedding
@@ -35,6 +36,7 @@
                   tsvd-fit
                   tsvd-fit-transform
                   tsvd-params)
+         (only-in cuml/ensemble random-forest-classifier-fit random-forest-classifier-params)
          (only-in cuml/linear-model
                   elastic-net-fit
                   elastic-net-params
@@ -89,6 +91,7 @@
                                                "linear-model.scrbl"
                                                "svm.scrbl"
                                                "neighbors.scrbl"
+                                               "ensemble.scrbl"
                                                "estimators.scrbl"
                                                "pca-estimator.scrbl"
                                                "truncated-svd-estimator.scrbl"))))
@@ -185,7 +188,23 @@
 (define spectral-embedding-keys
   '(n-components n-neighbors norm-laplacian drop-first random-state affinity))
 
-(define (linear-table-bindings name table keys fit-proc estimator)
+(define random-forest-classifier-keys
+  '(n-estimators split-criterion
+                 max-depth
+                 max-leaf-nodes
+                 max-features
+                 n-bins
+                 min-samples-leaf
+                 min-samples-split
+                 min-impurity-decrease
+                 bootstrap
+                 max-samples
+                 class-weight
+                 random-state
+                 n-streams
+                 max-batch-size))
+
+(define (supervised-table-bindings name table keys fit-proc estimator)
   (define (named suffix)
     (string->symbol (format "~a~a" name suffix)))
   (table-bindings table
@@ -379,18 +398,23 @@
                                      (argument '#:resources 'resources '(current-device-resources)))
                                '(affinity))
                          (estimator-entry 'spectral-embedding spectral-embedding)))
-   (linear-table-bindings 'linear-regression
+   (supervised-table-bindings 'linear-regression
                           linear-regression-params
                           linear-regression-keys
                           linear-regression-fit
                           linear-regression)
-   (linear-table-bindings 'ridge ridge-params ridge-keys ridge-fit ridge)
-   (linear-table-bindings 'elastic-net
+   (supervised-table-bindings 'ridge ridge-params ridge-keys ridge-fit ridge)
+   (supervised-table-bindings 'elastic-net
                           elastic-net-params
                           elastic-net-keys
                           elastic-net-fit
                           elastic-net)
-   (linear-table-bindings 'lasso lasso-params lasso-keys lasso-fit lasso)))
+   (supervised-table-bindings 'lasso lasso-params lasso-keys lasso-fit lasso)
+   (supervised-table-bindings 'random-forest-classifier
+                              random-forest-classifier-params
+                              random-forest-classifier-keys
+                              random-forest-classifier-fit
+                              random-forest-classifier)))
 
 (define-namespace-anchor anchor)
 

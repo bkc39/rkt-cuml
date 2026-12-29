@@ -43,6 +43,9 @@
                              nearest-neighbors-model
                              nearest-neighbors?
                              pca
+                             random-forest-classifier
+                             random-forest-classifier-model
+                             random-forest-classifier?
                              ridge
                              ridge-model
                              ridge?
