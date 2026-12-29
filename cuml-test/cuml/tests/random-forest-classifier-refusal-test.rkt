@@ -11,7 +11,7 @@
          (only-in ffi/unsafe void/reference-sink)
          (only-in racket/dict in-dict)
          (only-in racket/hash hash-union)
-         (only-in racket/list drop make-list take)
+         (only-in racket/list drop index-of list-set make-list take)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? test-case)
          (only-in raft device-matrix device-vector list*->device-matrix list->device-vector)
@@ -43,6 +43,17 @@
 (define (weightless c)
   (for/list ([code (in-list codes)])
     (if (= code c) 0.0 1.0)))
+
+(define (weights-by-class first-of-0 of-0 of-others)
+  (define weights
+    (for/list ([code (in-list codes)])
+      (if (= code 0) of-0 of-others)))
+  (list-set weights (index-of codes 0) first-of-0))
+
+(define vanished
+  (format "class-weight: row ~a: the weight times its class weight is 0 in float64; ~a"
+          (index-of codes 0)
+          "rescale the class weights"))
 
 (define count-most "an exact integer from 1 to 2147483647")
 
@@ -106,7 +117,17 @@
      (weights float32 ,@(weightless 1))
      (class-weight . balanced)
      (y . ,(for/list ([c (in-list codes)])
-             (vector-ref #("a" "b" "c") c)))]))
+             (vector-ref #("a" "b" "c") c)))]
+    [,vanished
+     (weights float32 ,@(weights-by-class 1e-30 1.0 1.0))
+     (class-weight . ,(hash 0 1e-300 1 1.0 2 1.0))]
+    [,vanished
+     (dtype . float64)
+     (weights float64 ,@(weights-by-class 5e-324 1.0 0.001))
+     (class-weight . balanced)]
+    ["sample-weight: the weights add up to 1.1235582092889474e+308; rescale them"
+     (dtype . float64)
+     (weights float64 ,@(make-list rows (expt 2.0 1018)))]))
 
 (define data-rows
   `(["y: expected 40 elements, got 2" (y . (0 1))]
@@ -132,22 +153,22 @@
      (class-weight . auto)
      (y . (0 1))]))
 
-(define data-keys '(X on-gpu y weights))
+(define data-keys '(X dtype on-gpu y weights))
 
 (define (fit-of changes)
-  (match-define (hash-table ['X X] ['on-gpu on-gpu] ['y y] ['weights weights])
-    (hash-union (hasheq 'X features 'on-gpu #f 'y codes 'weights #f)
+  (match-define (hash-table ['X X] ['dtype dt] ['on-gpu on-gpu] ['y y] ['weights weights])
+    (hash-union (hasheq 'X features 'dtype 'float32 'on-gpu #f 'y codes 'weights #f)
                 changes
                 #:combine (lambda (_ given) given)))
   (define w
     (match weights
       [#f #f]
-      [(cons dt ws) (list->device-vector ws #:dtype dt)]))
+      [(cons weight-dtype ws) (list->device-vector ws #:dtype weight-dtype)]))
   (apply-options random-forest-classifier-fit
                  (hash-union (hasheq 'sample-weight w)
                              (hash-remove* changes data-keys)
                              #:combine (lambda (_ given) given))
-                 (or on-gpu (list*->device-matrix X #:dtype 'float32))
+                 (or on-gpu (list*->device-matrix X #:dtype dt))
                  y))
 
 (define base-options (hasheq 'n-estimators 3 'n-streams 1))
@@ -274,7 +295,7 @@
       (modulo i many-classes)))
   (define (refused)
     (check-cuml-error 'out-of-memory
-                      (string-append "random-forest-classifier-fit: needs about 1250.2 GiB of GPU "
+                      (string-append "random-forest-classifier-fit: needs about 1250.3 GiB of GPU "
                                      "memory for 4 streams, batches of 4096 nodes, 1000 classes "
                                      "and 1024 bins; lower #:n-streams, #:max-batch-size below "
                                      "4096, or #:n-bins")
