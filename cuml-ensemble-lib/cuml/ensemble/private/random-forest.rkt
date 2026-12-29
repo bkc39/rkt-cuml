@@ -1,6 +1,7 @@
 #lang racket/base
 
 (require (only-in cuml/core/private/define-who define/who)
+         (only-in cuml/core/private/hyperparameters define-codes)
          (only-in cuml/core/private/logic-error logic-error)
          (only-in cuml/core/private/scalars
                   bounded-count/who
@@ -18,8 +19,7 @@
 (define most-bins 1024)
 (define most-seed (sub1 (expt 2 64)))
 
-(define by-count 0)
-(define by-ratio 1)
+(define-codes max-features-code [count 0] [ratio 1])
 
 (define (share? v)
   (and (real? v) (< 0 v) (<= v 1)))
@@ -35,17 +35,23 @@
                   least
                   v)]))
 
+(define (positive-share who key v)
+  (narrowed/who who key (real->double-flonum v) 'float32 #:positive #t))
+
 (define (max-features-mode who v columns)
+  (define (by-ratio share)
+    (list (max-features-code 'ratio) share))
   (define d (exact->inexact columns))
   (match v
-    [#f (list by-ratio 1.0)]
-    ['sqrt (list by-ratio (/ (sqrt d) d))]
+    [#f (by-ratio 1.0)]
+    ['sqrt (by-ratio (/ (sqrt d) d))]
     ['log2
      #:when (= columns 1)
      (logic-error "~a: max-features: 'log2 of 1 column is 0" who)]
-    ['log2 (list by-ratio (/ (log d 2) d))]
-    [(? exact-integer?) (list by-count (exact->inexact (bounded-count/who who 'max-features v)))]
-    [(? share?) (list by-ratio (real->double-flonum v))]
+    ['log2 (by-ratio (/ (log d 2) d))]
+    [(? exact-integer?)
+     (list (max-features-code 'count) (exact->inexact (bounded-count/who who 'max-features v)))]
+    [(? share?) (by-ratio (positive-share who 'max-features v))]
     [_
      (logic-error
       (string-append "~a: max-features: expected 'sqrt, 'log2, #f, an exact integer of at least 1, "
@@ -55,7 +61,7 @@
 
 (define (max-samples-value who v)
   (if (share? v)
-      (real->double-flonum v)
+      (positive-share who 'max-samples v)
       (logic-error "~a: max-samples: expected a fraction in (0, 1], got ~e" who v)))
 
 (define (impurity-value who v)

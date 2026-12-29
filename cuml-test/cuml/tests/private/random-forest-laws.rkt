@@ -10,13 +10,14 @@
          (only-in math/bigfloat bf bf-precision bflog bigfloat->rational)
          (only-in racket/dict in-dict)
          (only-in racket/flonum flsingle)
-         (only-in racket/list index-of)
+         (only-in racket/list index-of range)
          (only-in racket/match match match-define)
          (only-in racket/math exact-ceiling exact-round)
          (only-in racket/promise delay force)
-         (only-in rackunit check-equal? check-true test-case)
+         (only-in rackunit check-equal? check-not-equal? check-true test-case)
          (only-in raft device-matrix->list* device-vector->list)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in threading ~> ~>>)
          (only-in "common-data.rkt" columns-of unit-roundoff)
          (only-in "forest-sums.rkt" check-values exact-sums? no-slack)
          (only-in "linear-data.rkt" on-matrix)
@@ -71,14 +72,19 @@
       (define p (make rows k seed))
       (check p (fit-problem p dt options)))))
 
+(define unlimited (hasheq 'bootstrap #f 'max-features #f 'n-estimators 3))
+
+(define (training-answers p r dt)
+  (random-forest-classifier-predict r (on-matrix (problem-features p) dt)))
+
 (define (importances-of r)
-  (map inexact->exact (device-vector->list (random-forest-classifier-result-feature-importances r))))
+  (~>> r
+       random-forest-classifier-result-feature-importances
+       device-vector->list
+       (map inexact->exact)))
 
 (define (fresh-rows k seed)
   (problem-features (grid-problem 50 k (+ 100 seed))))
-
-;; ---------------------------------------------------------------------------
-;; answers
 
 (define answer-options
   (list (hasheq 'n-estimators 7) (hasheq 'n-estimators 8 'max-depth 3) (hasheq 'n-estimators 1)))
@@ -125,9 +131,6 @@
     [q
      (define want (exact-log q))
      (<= (abs (- (inexact->exact got) want)) (ulp dt want))]))
-
-;; ---------------------------------------------------------------------------
-;; splits
 
 ;; How far below the best a chosen split's gain may be, by the rounding of the
 ;; two gains that cuML compares.
@@ -182,9 +185,6 @@
       (tree-importances visits classes k columns criterion)))
   (normalised (apply map + trees)))
 
-;; ---------------------------------------------------------------------------
-;; limits
-
 (define limits
   (for*/list ([bootstrap? (in-list '(#t #f))]
               [more (in-list `((min-samples-leaf 5) (min-samples-leaf 0.07)
@@ -227,8 +227,6 @@
     (check-true (<= (apply max (map visit-depth visits)) (hash-ref options 'max-depth +inf.0)))
     (check-true (<= (length counts) (hash-ref options 'max-leaf-nodes +inf.0)))))
 
-;; ---------------------------------------------------------------------------
-
 (define (test-forest-laws dt)
   (define answers
     (delay
@@ -236,10 +234,11 @@
   (test-gpu (format "the probabilities are the referee's walk of the trees, ~a" dt)
     (check-answers (lambda (r rows X proba)
                      (check-values (result->host-forest r) rows proba)
-                     (check-equal? (device-matrix->list*
-                                    (forest-model-predict (random-forest-classifier-result-forest r)
-                                                          X))
-                                   proba))
+                     (~> r
+                         random-forest-classifier-result-forest
+                         (forest-model-predict X)
+                         device-matrix->list*
+                         (check-equal? proba)))
                    answers))
 
   (test-gpu (format "a power of two of pure trees has exact probabilities, ~a" dt)
@@ -278,7 +277,7 @@
 
   (test-gpu (format "a row's probabilities add up to 1, ~a" dt)
     (check-answers (lambda (r _ _X proba)
-                     (define trees (length (tree-visits (result->host-forest r) '())))
+                     (define trees (~> r result->host-forest (tree-visits '()) length))
                      (for ([row (in-list proba)])
                        (define exact (map inexact->exact row))
                        (check-true (andmap (lambda (v) (>= v 0)) exact))
@@ -303,7 +302,8 @@
                       options)))
 
   (test-gpu (format "an exhaustive fit makes a best split wherever one gains, ~a" dt)
-    (for* ([(criterion classes) (in-dict `((gini . ,class-counts) (entropy . (2 3))))]
+    (for* ([(criterion classes) (in-dict (list (cons 'gini class-counts)
+                                               (cons 'entropy class-counts)))]
            [more (in-list '(() (min-samples-leaf 4 min-samples-split 9)
                                (min-impurity-decrease 1/64)))])
       (define options (apply hash-set* exhaustive 'split-criterion criterion more))
@@ -340,15 +340,25 @@
     (for ([options (in-list limits)])
       (check-problems (lambda (p r) (check-limits p r options)) dt options #:rows 100 #:seeds '(0))))
 
-  (test-gpu (format "a forest without limits predicts its training labels, ~a" dt)
-    (check-problems
-     (lambda (p r)
-       (check-equal? (random-forest-classifier-predict r (on-matrix (problem-features p) dt))
-                     (problem-codes p)))
-     dt
-     (hasheq 'bootstrap #f 'max-features #f 'n-estimators 3)
-     #:make distinct-problem
-     #:rows 120))
+  (test-gpu (format "without limits a forest of a bin for every row predicts its training labels, ~a"
+                    dt)
+    (check-problems (lambda (p r) (check-equal? (training-answers p r dt) (problem-codes p)))
+                    dt
+                    unlimited
+                    #:make distinct-problem
+                    #:rows 120))
+
+  (test-gpu (format "rows that share a bin share a leaf, and a bin for each tells them apart, ~a" dt)
+    (define codes
+      (for/list ([i (in-range 200)])
+        (modulo i 2)))
+    (define alternating (problem (map list (range 200.0)) codes 2))
+    (define (answers n-bins)
+      (training-answers alternating
+                        (fit-problem alternating dt (hash-set unlimited 'n-bins n-bins))
+                        dt))
+    (check-not-equal? (answers 128) codes)
+    (check-equal? (answers 1024) codes))
 
   (test-gpu (format "a node whose every split gains nothing stays a leaf, ~a" dt)
     (define corners (problem '((0.0 0.0) (0.0 1.0) (1.0 0.0) (1.0 1.0)) '(0 1 1 0) 2))

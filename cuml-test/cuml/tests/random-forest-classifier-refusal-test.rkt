@@ -92,6 +92,9 @@
     ,@(count-rows 'max-samples '(0 0.0 1.01 -1 +nan.0 +inf.0 #f) #:wanted "a fraction in (0, 1]")
     ["max-samples: given without bootstrap; expected 1.0" (max-samples . 0.5) (bootstrap . #f)]
     ["max-samples: 0.01 of 40 rows is none" (max-samples . 0.01)]
+    ["max-samples: 1e-46 rounds to 0 in float32" (max-samples . 1e-46)]
+    ["max-features: 1e-46 rounds to 0 in float32" (max-features . 1e-46)]
+    ["max-samples: 0.0 rounds to 0 in float32" (max-samples . ,(/ huge))]
     ,@(count-rows 'bootstrap '(1 yes) #:wanted "#t or #f")
     ,@(count-rows 'split-criterion '(mse #f "gini") #:wanted "'gini or 'entropy")))
 
@@ -133,6 +136,9 @@
   `(["y: expected 40 elements, got 2" (y . (0 1))]
     ["y: expected at least two classes, got one (5)" (y . ,(make-list rows 5))]
     ["y: expected integral class labels, got 1.5" (y . ,(cons 1.5 (drop codes 1)))]
+    [,(string-append "y: expected a device-vector of int32, int64, float32 or float64, "
+                     "or a list of reals, strings or symbols, got '(0 1 . 2)")
+     (y . (0 1 . 2))]
     ["y: expected labels of one kind (reals, strings or symbols), got 0 and \"b\"" (y . (0 "b"))]
     ["X: row 3, column 1: expected a finite value, got inf" (X . ,(with-cell features 3 1 +inf.0))]
     ["X: row 0, column 2: expected a finite value, got nan" (X . ,(with-cell features 0 2 +nan.0))]))
@@ -266,10 +272,10 @@
   (native-model-release! forest)
   (check-predictions-refused "model: expected a live model, got a released one" r X))
 
-(test-gpu "a result is built only with a class for each output of its forest"
+(test-gpu "a result is built only from parts that fit its forest"
   (define r (small-fit))
   (match-define (random-forest-classifier-result fitted labels own-kind importances) r)
-  (define (refused message forest classes kind)
+  (define (refused message forest classes kind [importances importances])
     (check-cuml-error 'logic
                       (string-append "random-forest-classifier-result: " message)
                       (lambda () (random-forest-classifier-result forest classes kind importances))))
@@ -280,7 +286,22 @@
            '(0 1 "c")
            own-kind)
   (refused "forest: expected a forest-model, got 'forest" 'forest labels own-kind)
-  (refused "label-kind: expected the label kind of a fitted result, got 'kind" fitted labels 'kind))
+  (refused "label-kind: expected the label kind of a fitted result, got 'kind" fitted labels 'kind)
+  (for ([classes (in-list '((0 0 1) (0 2 1) (2 1 0)))])
+    (refused (format "classes: expected distinct labels in increasing order, got ~e" classes)
+             fitted
+             classes
+             own-kind))
+  (for ([wrong (in-list (list #f
+                              '(0.25 0.25 0.25 0.25)
+                              (device-vector 3 #:dtype 'float32)
+                              (device-vector 4 #:dtype 'float64)
+                              (device-matrix 2 2 #:dtype 'float32)))])
+    (refused (format "feature-importances: expected a device-vector of 4 float32, got ~e" wrong)
+             fitted
+             labels
+             own-kind
+             wrong)))
 
 (define many-classes 1000)
 

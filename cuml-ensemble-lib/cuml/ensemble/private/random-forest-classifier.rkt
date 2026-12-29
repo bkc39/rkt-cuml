@@ -16,6 +16,7 @@
                   class-weights/who
                   classes-of-kind?
                   decode-labels
+                  increasing-classes?
                   label-codes/who
                   label-kind?
                   list-kind?
@@ -27,12 +28,15 @@
          (only-in raft
                   current-device-resources
                   device-matrix?
+                  device-vector?
                   dtype
                   exn:fail:raft-kind
                   list->device-vector
                   shape)
          (only-in raft/unsafe deposit->list)
          (only-in "forest.rkt"
+                  forest-model-dtype
+                  forest-model-n-features
                   forest-model-n-outputs
                   forest-model-of/who
                   forest-model?
@@ -54,6 +58,11 @@
          random-forest-classifier-predict-proba/who
          random-forest-classifier-predict/who)
 
+(define (importances-of? forest v)
+  (and (device-vector? v)
+       (eq? (dtype v) (forest-model-dtype forest))
+       (equal? (shape v) (list (forest-model-n-features forest)))))
+
 (struct random-forest-classifier-result (forest classes label-kind feature-importances)
   #:guard
   (lambda (forest classes kind importances name)
@@ -71,6 +80,14 @@
                     name
                     (forest-model-n-outputs forest)
                     (length classes))]
+      [(not (increasing-classes? kind classes))
+       (logic-error "~a: classes: expected distinct labels in increasing order, got ~e" name classes)]
+      [(not (importances-of? forest importances))
+       (logic-error "~a: feature-importances: expected a device-vector of ~a ~a, got ~e"
+                    name
+                    (forest-model-n-features forest)
+                    (forest-model-dtype forest)
+                    importances)]
       [else (values forest classes kind importances)]))
   #:property prop:label-codes
   (lambda (who result y resources)
@@ -139,28 +156,24 @@
                               #:resources resources)))
   (define model-out (deposit-for/who who resources))
   (define importances-out (deposit-for/who who resources))
-  (define facts
+  (define (fit)
     (with-handlers ([exn:fail:cuml? (naming-class classes)])
-      (call-with-values (lambda ()
-                          (apply cuml-ensemble-random-forest-classifier-fit-job
-                                 who
-                                 resources
-                                 X
-                                 codes
-                                 w
-                                 weights
-                                 model-out
-                                 importances-out
-                                 (length classes)
-                                 (boolean->int (eq? cw 'balanced))
-                                 criterion
-                                 arguments))
-                        list)))
+      (apply cuml-ensemble-random-forest-classifier-fit-job
+             who
+             resources
+             X
+             codes
+             w
+             weights
+             model-out
+             importances-out
+             (length classes)
+             (boolean->int (eq? cw 'balanced))
+             criterion
+             arguments)))
+  (define forest (forest-model-of/who who model-out fit))
   (match-define (list importances) (deposit->list importances-out))
-  (random-forest-classifier-result (forest-model-of/who who model-out facts)
-                                   classes
-                                   kind
-                                   importances))
+  (random-forest-classifier-result forest classes kind importances))
 
 (define (classified who result X mode resources)
   (unless (random-forest-classifier-result? result)

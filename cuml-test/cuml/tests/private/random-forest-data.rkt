@@ -9,6 +9,7 @@
          (only-in racket/match match-define)
          (only-in rackunit check-equal?)
          (only-in raft device-vector->list list*->device-matrix)
+         (only-in threading ~>)
          (only-in "common-data.rkt" on-vector seeded)
          (only-in "estimator-data.rkt" apply-options)
          (only-in "forest-referee.rkt" bytes->host-forest))
@@ -89,7 +90,6 @@
                  (list*->device-matrix (problem-features p) #:dtype dtype #:layout layout)
                  labels))
 
-;; What two fits of one forest share.
 (struct grown (bytes importances) #:transparent)
 
 (define (grown-of r)
@@ -100,4 +100,4 @@
   (check-equal? (length (remove-duplicates forests)) 1))
 
 (define (result->host-forest r)
-  (bytes->host-forest (forest-model->bytes (random-forest-classifier-result-forest r))))
+  (~> r random-forest-classifier-result-forest forest-model->bytes bytes->host-forest))

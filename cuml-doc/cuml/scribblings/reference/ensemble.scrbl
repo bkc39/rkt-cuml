@@ -14,6 +14,7 @@
    (parameterize ([current-directory data])
      (make-base-eval #:lang 'racket/base '(require cuml racket/file raft))))
 @(define int32-count @racket[(integer-in 1 2147483647)])
+@(define share @racket[(and/c (>/c 0) (<=/c 1))])
 
 @title[#:tag "ensemble"]{Tree ensembles}
 
@@ -131,16 +132,16 @@ copy
           [#:max-depth max-depth (or/c #f #,int32-count) #f]
           [#:max-leaf-nodes max-leaf-nodes (or/c #f (integer-in 2 2147483647)) #f]
           [#:max-features max-features
-                          (or/c 'sqrt 'log2 #f exact-positive-integer? (real-in 0 1))
+                          (or/c 'sqrt 'log2 #f #,int32-count #,share)
                           'sqrt]
           [#:n-bins n-bins (integer-in 1 1024) 128]
-          [#:min-samples-leaf min-samples-leaf (or/c exact-positive-integer? (real-in 0 1)) 1]
+          [#:min-samples-leaf min-samples-leaf (or/c #,int32-count #,share) 1]
           [#:min-samples-split min-samples-split
-                               (or/c (integer-in 2 2147483647) (real-in 0 1))
+                               (or/c (integer-in 2 2147483647) #,share)
                                2]
           [#:min-impurity-decrease min-impurity-decrease (and/c rational? (>=/c 0)) 0.0]
           [#:bootstrap bootstrap boolean? #t]
-          [#:max-samples max-samples (real-in 0 1) 1.0]
+          [#:max-samples max-samples #,share 1.0]
           [#:class-weight class-weight (or/c #f 'balanced hash?) #f]
           [#:random-state random-state (or/c #f (integer-in 0 18446744073709551615)) 0]
           [#:n-streams n-streams #,int32-count 4]
@@ -156,18 +157,20 @@ the device, or a list of reals, strings or symbols.
 
 Each split takes the best threshold among @racket[n-bins] quantiles of
 @racket[max-features] sampled columns: a count, a fraction, the square root or
-base-2 logarithm of their number, or all with @racket[#f]. More columns are
-searched while none gives a split. An exact integer @racket[min-samples-leaf] or
+base-2 logarithm of their number, or all with @racket[#f]; the logarithm of one
+column is refused. More columns are searched while none gives a split. An exact integer @racket[min-samples-leaf] or
 @racket[min-samples-split] is a number of rows, any other real a fraction of
-them, above 0. A split must lower the impurity, weighted by its node's share of
+them. A split must lower the impurity, weighted by its node's share of
 the tree, by more than @racket[min-impurity-decrease].
 @racket[max-leaf-nodes] grows the best split first.
 
 With @racket[bootstrap], rows are drawn in proportion to their weights, and
-@racket[max-samples] of them for each tree. Without it, the weights count in the
-splits and leaves, and rows of weight 0 are left out. The minimum sample counts
+@racket[max-samples] of them for each tree. Without it, @racket[max-samples] is
+1, the weights count in the splits and leaves, and rows of weight 0 are left
+out. The minimum sample counts
 always count rows. @racket['balanced] weighs each class by the inverse of its
-total weight; a hash gives labels their weights.
+total weight; a hash gives labels their weights. A class that the hash lacks
+weighs 1, unless the hash also has a label that is no class: that is refused.
 
 The same @racket[random-state] gives the same forest whatever
 @racket[n-streams] and @racket[max-batch-size] are; @racket[#f] draws one.
@@ -195,16 +198,16 @@ the memory meanwhile, ends the process.}
           [#:max-depth max-depth (or/c #f #,int32-count) #f]
           [#:max-leaf-nodes max-leaf-nodes (or/c #f (integer-in 2 2147483647)) #f]
           [#:max-features max-features
-                          (or/c 'sqrt 'log2 #f exact-positive-integer? (real-in 0 1))
+                          (or/c 'sqrt 'log2 #f #,int32-count #,share)
                           'sqrt]
           [#:n-bins n-bins (integer-in 1 1024) 128]
-          [#:min-samples-leaf min-samples-leaf (or/c exact-positive-integer? (real-in 0 1)) 1]
+          [#:min-samples-leaf min-samples-leaf (or/c #,int32-count #,share) 1]
           [#:min-samples-split min-samples-split
-                               (or/c (integer-in 2 2147483647) (real-in 0 1))
+                               (or/c (integer-in 2 2147483647) #,share)
                                2]
           [#:min-impurity-decrease min-impurity-decrease (and/c rational? (>=/c 0)) 0.0]
           [#:bootstrap bootstrap boolean? #t]
-          [#:max-samples max-samples (real-in 0 1) 1.0]
+          [#:max-samples max-samples #,share 1.0]
           [#:class-weight class-weight (or/c #f 'balanced hash?) #f]
           [#:random-state random-state (or/c #f (integer-in 0 18446744073709551615)) 0]
           [#:n-streams n-streams #,int32-count 4]
@@ -251,7 +254,8 @@ the fit's dtype and columns.
          device-matrix?]{
 
 The mean over the trees of each class's share of the row's leaf, a column for
-each class: what @racket[forest-model-predict] gives.
+each class: what @racket[forest-model-predict] gives, but a NaN or an infinity in
+@racket[X] is refused.
 
 @examples[#:eval ev #:label #f
 (device-matrix->list* (random-forest-classifier-predict-proba r Xt))

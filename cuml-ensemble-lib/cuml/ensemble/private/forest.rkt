@@ -52,9 +52,8 @@
              (if (= n 1) "tree" "trees")
              (if (native-model-released? m) " released" ""))))
 
-;; facts are what a load or a fit returns beside the model in out.
-(define/who (forest-model-of who out facts)
-  (match-define (list dtype-code _task n-trees n-features n-outputs _leaf-size opaque-bytes) facts)
+(define/who (forest-model-of who out fill)
+  (define-values (dtype-code _task n-trees n-features n-outputs _leaf-size opaque-bytes) (fill))
   (define dtype (code->dtype dtype-code))
   (define (make kind anchor release state phantom size)
     (forest-model kind anchor release state phantom size dtype n-trees n-features n-outputs))
@@ -71,14 +70,13 @@
   (unless (bytes? bytes)
     (logic-error "~a: bytes: expected a byte string, got ~e" who bytes))
   (define out (deposit-for/who who resources))
-  (define facts
-    (call-with-values
-     (lambda ()
-       (with-host-bytes #:who who ([held (bytes-length bytes)])
-         (host-bytes-fill!/who who held bytes)
-         (cuml-ensemble-forest-load-job who resources (host-bytes->uint64 held) out)))
-     list))
-  (forest-model-of/who who out facts))
+  (forest-model-of/who
+   who
+   out
+   (lambda ()
+     (with-host-bytes #:who who ([held (bytes-length bytes)])
+       (host-bytes-fill!/who who held bytes)
+       (cuml-ensemble-forest-load-job who resources (host-bytes->uint64 held) out)))))
 
 (define/who (forest-anchor who model)
   (unless (forest-model? model)
@@ -93,7 +91,6 @@
 
 (define-codes output-code [value 0] [per-tree 1] [leaf-ids 2])
 
-;; The model's anchor, for a job that asks it about X.
 (define/who (forest-query who model X)
   (define anchor (forest-anchor/who who model))
   (define wanted (forest-model-dtype model))

@@ -67,9 +67,6 @@
       (check-equal? (grow 'balanced) (grow balanced))
       (check-false (equal? (grow 'balanced) (grow #f))))))
 
-;; ---------------------------------------------------------------------------
-;; weights and repeated rows
-
 (define (repeated p counts)
   (match-define (problem features codes k) p)
   (define (repeat xs)
