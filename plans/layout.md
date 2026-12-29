@@ -4445,10 +4445,10 @@ probabilities on the device, so a tie has one rule.
 
 | id | question | taken |
 |---|---|---|
-| E2-k | `'sqrt` and `'log2` | √d / d and log₂(d) / d in float64, as Python has them. `'log2` of one column is 0 and is refused. |
-| E2-l | A NaN or an infinity at prediction | Refused. No row of the fit had one, so no split has a side for it. `forest-model-predict` still takes both. |
-| E2-m | Which settings the regressor will share | All but the criterion and the class weights: `forest-arguments/who` in `random-forest.rkt`. |
-| E2-n | A class without weight under `'balanced` | The shim refuses its code, and Racket puts the label in its place. |
-| E2-o | Predicting the training labels | Holds without bootstrap and limits when a column tells every row from the others and `n-bins` is at least the number of rows: 200 such rows miss some at 128 bins and none at 1,024. Distinct rows are not enough: the four corners of a square with equal classes across give every split a gain of 0. |
-| E2-p | Helpers that a third family needs | Moved to `cuml-core-lib`: `drawn-seed` (from manifold's `support.rkt`), `flag/who` (from `glm.rkt`), `class-weight-value/who` and the refusal of a single class (from the SVC). |
-| E2-q | The memory of a prediction | Labels are taken from 2²² shares at a time, so they need no more for more rows; the probabilities need theirs. A prediction that runs out gives raft's pool back what it took, as a fit does. |
+| E2-l | `'sqrt` and `'log2` | √d / d and log₂(d) / d in float64, as Python has them. `'log2` of one column is 0 and is refused. |
+| E2-m | A NaN or an infinity at prediction | Refused. No row of the fit had one, so no split has a side for it. `forest-model-predict` still takes both. |
+| E2-n | Which settings the regressor will share | All but the criterion and the class weights: `forest-arguments/who` in `random-forest.rkt`. |
+| E2-o | A class without weight under `'balanced` | The fit's job answers its code and fits nothing, as `svc_fit` does, and Racket refuses the label. |
+| E2-p | Predicting the training labels | Holds without bootstrap and limits when a column tells every row from the others and `n-bins` is at least the number of rows: 200 such rows miss some at 128 bins and none at 1,024. Distinct rows are not enough: the four corners of a square with equal classes across give every split a gain of 0. |
+| E2-q | Helpers that a third family needs | Moved to `cuml-core-lib`: `drawn-seed` (from manifold's `support.rkt`), `flag/who` (from `glm.rkt`), `class-weight-value/who` and the refusal of a single class (from the SVC). |
+| E2-r | The memory of a prediction | Labels are taken from 2²² shares at a time, so they need no more for more rows; the probabilities need theirs. A prediction that runs out, `forest_predict`'s too, trims raft's pool as a fit does (`trimmed_when_full.hpp`), but not while a fit holds the device's lock: the fit counts on that memory, and trims the pool itself. |

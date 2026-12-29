@@ -18,7 +18,7 @@
          (only-in raft/tests/private/collect drain-finalizers!)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in raft/tests/private/probe probe-pool-used)
-         (only-in "private/cuml-error.rkt" check-cuml-error)
+         (only-in "private/cuml-error.rkt" check-cuml-error prefixed)
          (only-in "private/device-memory.rkt" process-device-bytes)
          (only-in "private/estimator-data.rkt" apply-options hash-remove*)
          (only-in "private/linear-refusal-rows.rkt" with-cell)
@@ -203,6 +203,14 @@
 
 (test-gpu "of several faults the first argument's is told, the options' in their order"
   (check-fit-refusals before-rows))
+
+;; X has a NaN, so that no fit starts even where this check is lost.
+(test-gpu "more trees than the host's memory holds are refused before X is read"
+  (check-cuml-error
+   'out-of-memory
+   (prefixed "random-forest-classifier-fit: needs at least "
+             #px"^[0-9.]+ GiB of host memory for 2147483647 trees; lower #:n-estimators$")
+   (lambda () (fit-of (hasheq 'n-estimators 2147483647 'X (with-cell features 0 0 +nan.0))))))
 
 (test-gpu "an X that holds no floats is refused before its labels are read"
   (for ([X (in-list (list (device-matrix 40 4 #:dtype 'int32) (device-vector 40 #:dtype 'float32)))])

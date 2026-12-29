@@ -14,6 +14,7 @@
 #include "raftrkt/array.h"
 #include "raftrkt/deposit.hpp"
 #include "raftrkt/view.hpp"
+#include "trimmed_when_full.hpp"
 
 namespace {
 
@@ -78,11 +79,13 @@ int cuml_ensemble_forest_predict(void* handle, const rr_view* model,
                    require_output(output);
                    const auto used = cumlrkt::use_model<forest>(
                        model, "model", forest_kind, stream_of(h));
-                   if (used->shape().dtype == RR_DTYPE_FLOAT32) {
-                     predict<float>(h, *used, X, out, output);
-                   } else {
-                     predict<double>(h, *used, X, out, output);
-                   }
+                   cumlrkt::ensemble::trimmed_when_full(h, [&] {
+                     if (used->shape().dtype == RR_DTYPE_FLOAT32) {
+                       predict<float>(h, *used, X, out, output);
+                     } else {
+                       predict<double>(h, *used, X, out, output);
+                     }
+                   });
                  });
 }
 

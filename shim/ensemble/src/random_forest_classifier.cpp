@@ -51,7 +51,7 @@ int cuml_ensemble_random_forest_classifier_fit(
     double max_samples, uint64_t seed, int32_t n_streams,
     int32_t max_batch_size, int32_t* dtype, int32_t* task, int64_t* n_trees,
     int64_t* n_features, int64_t* n_outputs, int64_t* leaf_size,
-    int64_t* opaque_bytes) {
+    int64_t* opaque_bytes, int32_t* empty) {
   // NOLINTEND(bugprone-easily-swappable-parameters)
   return cumlrkt::guarded(
       handle,
@@ -63,6 +63,8 @@ int cuml_ensemble_random_forest_classifier_fit(
         rr_deposit* const forest_out = raftrkt::require(model, "model");
         rr_deposit* const importances_out =
             raftrkt::require(importances, "importances");
+        int32_t* const empty_out = raftrkt::require(empty, "empty_class");
+        *empty_out = -1;
         const forest_options options{
             .criterion = criterion,
             .n_estimators = n_estimators,
@@ -82,18 +84,22 @@ int cuml_ensemble_random_forest_classifier_fit(
         const fit_views views{X, codes, sample_weight, class_weight};
         cumlrkt::on_floats(X, "X", [&](auto tag) {
           using T = decltype(tag);
-          fit_alone(
-              h,
-              [&] {
-                return checked_classification<T>(h, views, n_classes,
-                                                 balanced != 0, options);
-              },
-              [&](fitted<T>&& grown) {
-                publish_fitted(h, std::move(grown), forest_out,
-                               {dtype, task, n_trees, n_features, n_outputs,
-                                leaf_size, opaque_bytes},
-                               importances_out);
-              });
+          try {
+            fit_alone(
+                h,
+                [&] {
+                  return checked_classification<T>(h, views, n_classes,
+                                                   balanced != 0, options);
+                },
+                [&](fitted<T>&& grown) {
+                  publish_fitted(h, std::move(grown), forest_out,
+                                 {dtype, task, n_trees, n_features, n_outputs,
+                                  leaf_size, opaque_bytes},
+                                 importances_out);
+                });
+          } catch (const empty_class& e) {
+            *empty_out = e.code();
+          }
         });
       });
 }

@@ -282,13 +282,6 @@ TEST(RandomForestChecks, AWeightThatCannotCountIsRefused) {
        },
        "class-weight: row 4: the weight times its class weight is 0 in "
        "float64; rescale the class weights"},
-      {"a balanced class of no rows",
-       [](call& c) {
-         std::ranges::replace(c.labels, 1, 2);
-         c.codes_like(std::vector<int32_t>(c.labels));
-         c.balanced = true;
-       },
-       "y: class 1 has no weight"},
       {"balanced weights past float64", every(most_of_float64, true),
        "sample-weight: the weights' sum overflows float64; rescale them"},
       {"a sum past float64", every(most_of_float64, false),
@@ -395,6 +388,32 @@ TEST(RandomForestChecks, AClassOfMostOfTheWeightIsBalanced) {
   call.weigh(but(every_row(others), some_row, most));
   call.balanced = true;
   EXPECT_EQ(call.run(), "accepted");
+}
+
+// The code is an answer, and no error, for the caller to name the class.
+void expect_no_weight_for(int32_t code, fit_call<float>& call) {
+  EXPECT_EQ(call.run(), "accepted");
+  EXPECT_EQ(call.empty_class, code);
+  EXPECT_EQ(call.model.state, RR_DEPOSIT_OPEN);
+  EXPECT_EQ(call.importances.state, RR_DEPOSIT_OPEN);
+}
+
+TEST(RandomForestChecks, TheFirstBalancedClassOfNoWeightIsAnswered) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  fit_call<float> call(res, {.k = 4});
+  call.balanced = true;
+  std::vector<float> weights;
+  std::ranges::transform(
+      call.labels, std::back_inserter(weights),
+      [](int32_t c) { return c == 1 || c == 2 ? 0.0F : 1.0F; });
+  call.weigh(weights);
+  expect_no_weight_for(1, call);
+
+  std::ranges::replace(call.labels, 3, 0);
+  call.codes_like(std::vector<int32_t>(call.labels));
+  call.weigh(every_row<float>(1));
+  expect_no_weight_for(3, call);
 }
 
 TEST(RandomForestChecks, TheOptionsBoundATreesLeavesAndItsBatch) {

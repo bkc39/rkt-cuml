@@ -140,7 +140,8 @@
                     (out _int64)
                     (out _int64)
                     (out _int64)
-                    (out _int64))
+                    (out _int64)
+                    (out _int32))
             #:exn exn:fail:cuml)
 
 (define-job cuml-ensemble-label-classes-job

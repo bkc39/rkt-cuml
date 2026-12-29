@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cuml/ensemble/randomforest.hpp>
+#include <format>
 #include <raft/core/handle.hpp>
 
 #include "cumlrkt/support.hpp"
@@ -28,6 +29,21 @@ struct training {
   buffer<double> weights;
   ML::RF_params params;
   forest_size size;
+};
+
+// Balanced weights that this class has none to share. Its label is the
+// caller's to name.
+class empty_class : public logic_error {
+ public:
+  explicit empty_class(int32_t code)
+      : logic_error(std::format("y: class {} has no weight", code)),
+        code_(code) {}
+  [[nodiscard]] int32_t code() const noexcept {
+    return code_;
+  }
+
+ private:
+  int32_t code_;
 };
 
 template <typename T>

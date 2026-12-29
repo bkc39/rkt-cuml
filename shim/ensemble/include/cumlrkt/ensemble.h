@@ -75,7 +75,8 @@ CUMLRKT_API void cuml_ensemble_forest_predict_job(void* args, size_t args_len,
    excludes class_weight. max_depth and max_leaf_nodes: -1 for no limit.
    max_features: a count, or a ratio in (0, 1]. min_samples_*: rows.
    model regions: the anchor alone. importances regions: a vector of X's dtype
-   and columns. The last seven are forest_load's. */
+   and columns. dtype to opaque_bytes are forest_load's. empty_class: -1, or the
+   first class that has no weight to balance; then nothing else is filled. */
 CUMLRKT_API int cuml_ensemble_random_forest_classifier_fit(
     void* handle, const rr_view* X, const rr_view* codes,
     const rr_view* sample_weight, const rr_view* class_weight,
@@ -87,7 +88,7 @@ CUMLRKT_API int cuml_ensemble_random_forest_classifier_fit(
     double max_samples, uint64_t seed, int32_t n_streams,
     int32_t max_batch_size, int32_t* dtype, int32_t* task, int64_t* n_trees,
     int64_t* n_features, int64_t* n_outputs, int64_t* leaf_size,
-    int64_t* opaque_bytes);
+    int64_t* opaque_bytes, int32_t* empty_class);
 CUMLRKT_API void cuml_ensemble_random_forest_classifier_fit_job(
     void* args, size_t args_len, rr_job_outcome* outcome);
 

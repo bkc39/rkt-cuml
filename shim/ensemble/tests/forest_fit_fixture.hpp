@@ -166,7 +166,7 @@ class fit_call {
         o.n_bins, o.min_samples_leaf, o.min_samples_split,
         o.min_impurity_decrease, o.bootstrap ? 1 : 0, o.max_samples, o.seed,
         o.n_streams, o.max_batch_size, &dtype, &task, &n_trees, &n_features,
-        &n_outputs, &leaf_size, &opaque_bytes);
+        &n_outputs, &leaf_size, &opaque_bytes, &empty_class);
     kind = cuml_ensemble_last_error_kind();
     return outcome(status);
   }
@@ -227,6 +227,7 @@ class fit_call {
   int64_t n_outputs = 0;
   int64_t leaf_size = 0;
   int64_t opaque_bytes = 0;
+  int32_t empty_class = 0;
 
  private:
   rmm::device_uvector<T> x_;

@@ -2,7 +2,6 @@
 #include <cstdint>
 #include <format>
 #include <raft/core/handle.hpp>
-#include <rmm/error.hpp>
 #include <utility>
 
 #include "cumlrkt/common.hpp"
@@ -12,12 +11,12 @@
 #include "cumlrkt/support.hpp"
 #include "ensemble_kinds.hpp"
 #include "forest_classes.hpp"
-#include "forest_fit_trial.hpp"
 #include "forest_model.hpp"
 #include "forest_predict.hpp"
 #include "publish_rows.hpp"
 #include "raftrkt/array.h"
 #include "raftrkt/view.hpp"
+#include "trimmed_when_full.hpp"
 
 namespace {
 
@@ -89,18 +88,6 @@ void classify(const raft::handle_t& handle, forest& f, const rr_view* view,
   }
 }
 
-// raft's pool would keep what was freed on the way out.
-template <typename Run>
-void trimmed_when_full(const raft::handle_t& handle, Run&& run) {
-  try {
-    std::forward<Run>(run)();
-  } catch (const rmm::bad_alloc&) {
-    cumlrkt::settle(handle);
-    cumlrkt::ensemble::trim_pool();
-    throw;
-  }
-}
-
 }  // namespace
 
 extern "C" {
@@ -114,7 +101,7 @@ int cuml_ensemble_forest_classify(void* handle, const rr_view* model,
         require_mode(mode);
         const auto used = cumlrkt::use_model<forest>(model, "model",
                                                      forest_kind, stream_of(h));
-        trimmed_when_full(h, [&] {
+        cumlrkt::ensemble::trimmed_when_full(h, [&] {
           if (used->shape().dtype == RR_DTYPE_FLOAT32) {
             classify<float>(h, *used, X, mode, classes, out);
           } else {

@@ -1,7 +1,6 @@
 #lang racket/base
 
-(require (only-in cuml/core exn:fail:cuml exn:fail:cuml?)
-         (only-in cuml/core/private/define-who define/who)
+(require (only-in cuml/core/private/define-who define/who)
          (only-in cuml/core/private/deposit deposit-for/who)
          (only-in cuml/core/private/hyperparameters
                   boolean->int
@@ -24,13 +23,13 @@
                   y-kind/who
                   y-rows/who)
          (only-in cuml/core/private/logic-error logic-error)
+         (only-in racket/list drop-right last)
          (only-in racket/match match match-define struct*)
          (only-in raft
                   current-device-resources
                   device-matrix?
                   device-vector?
                   dtype
-                  exn:fail:raft-kind
                   list->device-vector
                   shape)
          (only-in raft/unsafe deposit->list)
@@ -122,15 +121,6 @@
       (shape X)
       (logic-error "~a: X: expected a device-matrix of float32 or float64, got ~e" who X)))
 
-;; The shim knows a class by its code.
-(define ((naming-class classes) e)
-  (raise (match (exn-message e)
-           [(pregexp #px"^(.*?: y: class )(\\d+)( has no weight)$" (list _ before code after))
-            (exn:fail:cuml (format "~a~e~a" before (list-ref classes (string->number code)) after)
-                           (exn-continuation-marks e)
-                           (exn:fail:raft-kind e))]
-           [_ e])))
-
 (define/who (random-forest-classifier-fit who
                                           X
                                           y
@@ -154,21 +144,26 @@
   (define model-out (deposit-for/who who resources))
   (define importances-out (deposit-for/who who resources))
   (define (fit)
-    (with-handlers ([exn:fail:cuml? (naming-class classes)])
-      (apply cuml-ensemble-random-forest-classifier-fit-job
-             who
-             resources
-             X
-             codes
-             w
-             weights
-             model-out
-             importances-out
-             (length classes)
-             (boolean->int (eq? cw 'balanced))
-             criterion
-             arguments)))
-  (define forest (forest-model-of/who who model-out fit))
+    (apply cuml-ensemble-random-forest-classifier-fit-job
+           who
+           resources
+           X
+           codes
+           w
+           weights
+           model-out
+           importances-out
+           (length classes)
+           (boolean->int (eq? cw 'balanced))
+           criterion
+           arguments))
+  (define (checked-fit)
+    (define answers (call-with-values fit list))
+    (define weightless (last answers))
+    (unless (= weightless -1)
+      (logic-error "~a: y: class ~e has no weight" who (list-ref classes weightless)))
+    (apply values (drop-right answers 1)))
+  (define forest (forest-model-of/who who model-out checked-fit))
   (match-define (list importances) (deposit->list importances-out))
   (random-forest-classifier-result forest classes kind importances))
 

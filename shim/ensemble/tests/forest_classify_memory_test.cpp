@@ -2,20 +2,27 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
+#include <raft/core/handle.hpp>
 #include <random>
+#include <rmm/device_buffer.hpp>
 #include <rmm/device_uvector.hpp>
 #include <rmm/error.hpp>
 #include <rmm/mr/per_device_resource.hpp>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "cumlrkt/ensemble.h"
 #include "cumlrkt/support.hpp"
 #include "ensemble_fixture.hpp"
 #include "forest_classify_fixture.hpp"
+#include "forest_fit.hpp"
 #include "forest_fit_fixture.hpp"
 #include "forest_fit_trial.hpp"
 #include "forest_memory_fixture.hpp"
+#include "raftrkt/view.hpp"
+#include "trimmed_when_full.hpp"
 
 namespace cumlrkt::test {
 namespace {
@@ -26,6 +33,18 @@ struct question {
   int64_t rows;
   int32_t classes;
 };
+
+// What the pool has with nothing to spare. It then gets some to spare.
+int64_t reserved_when_idle(const raft::handle_t& handle) {
+  constexpr std::size_t spare = std::size_t{64} << 20;
+  settle(handle);
+  ensemble::trim_pool();
+  const int64_t before = reserved();
+  static_cast<void>(rmm::device_buffer(spare, stream_of(handle)));
+  settle(handle);
+  EXPECT_GT(reserved(), before);
+  return before;
+}
 
 // A forest and an X that it did not see.
 template <typename T>
@@ -46,19 +65,22 @@ class asked {
   std::string ask(int32_t mode, answer& into) {
     return forest_.ask(view_, mode, nullptr, into.out());
   }
-  std::string refusal(int32_t mode) {
+  std::string classified_or(int32_t mode) {
     answer into(res_);
     return ask(mode, into);
+  }
+  std::string predicted_or(int32_t output) {
+    answer into(res_);
+    return outcome(cuml_ensemble_forest_predict(
+        res_.handle, call_.model.regions, &view_, into.out(), output));
   }
   // Puts the leaves on the device, where they stay with the forest.
   void prime() {
     static_cast<void>(
         forest_.template answered<T>(CUML_ENSEMBLE_CLASSIFY_PROBA));
   }
-  [[nodiscard]] int64_t reserved_when_idle() const {
-    settle(call_.handle());
-    ensemble::trim_pool();
-    return reserved();
+  [[nodiscard]] const raft::handle_t& handle() const {
+    return call_.handle();
   }
 
  private:
@@ -102,15 +124,15 @@ TYPED_TEST(ForestClassifyMemory, LabelsTakeLessThanEveryShare) {
   }
 }
 
-// Refuses a block that could hold a batch's shares, as a full GPU would, and
-// leaves raft's pool in place for what follows.
-class full_for_shares {
+// Refuses a block of every row's leaves, as a full GPU would, and leaves raft's
+// pool in place for what follows.
+class full {
  public:
-  explicit full_for_shares(std::size_t bytes)
+  full()
       : pool_(rmm::mr::get_current_device_resource_ref()),
         watch_({.before =
-                    [this, bytes](std::size_t asked_for) {
-                      if (asked_for >= bytes) {
+                    [this](std::size_t asked_for) {
+                      if (asked_for >= leaves) {
                         rmm::mr::set_current_device_resource(pool_);
                         throw rmm::out_of_memory("full");
                       }
@@ -119,27 +141,55 @@ class full_for_shares {
                 .freed = [](std::size_t, cuda::stream_ref) {}}) {}
 
  private:
+  static constexpr std::size_t leaves = 2'000'000;
+
   device_resource pool_;
   watched watch_;
 };
 
+constexpr question many{.rows = 200'000, .classes = 1000};
+
 TYPED_TEST(ForestClassifyMemory, ARefusalGivesThePoolsMemoryBack) {
   CUMLRKT_REQUIRE_GPU();
-  using T = TypeParam;
-  constexpr question many{.rows = 200'000, .classes = 1000};
-  asked<T> rows(many);
+  asked<TypeParam> rows(many);
   rows.prime();
-  for (const int32_t mode : {0, 1, 2}) {
-    SCOPED_TRACE(mode);
-    const int64_t before = rows.reserved_when_idle();
+  const auto gives_back = [&](auto ask) {
+    const int64_t before = reserved_when_idle(rows.handle());
     std::string refused;
     {
-      const full_for_shares full(std::size_t{4'000'000} * sizeof(T));
-      refused = rows.refusal(mode);
+      const full gpu;
+      refused = ask();
     }
     EXPECT_TRUE(refused.ends_with("full")) << refused;
     EXPECT_EQ(reserved(), before);
+  };
+  for (const int32_t what : {0, 1, 2}) {
+    SCOPED_TRACE(what);
+    gives_back([&] { return rows.classified_or(what); });
+    gives_back([&] { return rows.predicted_or(what); });
   }
+}
+
+void refuse(const raft::handle_t& handle) {
+  EXPECT_THROW(ensemble::trimmed_when_full(
+                   handle, [] { throw rmm::out_of_memory("full"); }),
+               rmm::out_of_memory);
+}
+
+TEST(TrimmedWhenFull, AFitThatRunsKeepsThePoolsMemory) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const fit_call<float> call(res, {});
+  const raft::handle_t& handle = call.handle();
+  const int64_t before = reserved_when_idle(handle);
+  {
+    const std::lock_guard<std::mutex> fitting(
+        ensemble::fit_lock(raftrkt::device_of(handle)));
+    std::thread([&] { refuse(handle); }).join();
+  }
+  EXPECT_GT(reserved(), before);
+  refuse(handle);
+  EXPECT_EQ(reserved(), before);
 }
 
 }  // namespace

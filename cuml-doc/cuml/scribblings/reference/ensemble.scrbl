@@ -188,8 +188,9 @@ order that varies, unless every sum is exact.
 Fits on one GPU run one at a time. Each stream holds a histogram for every node
 of its batch, so memory grows with @racket[n-streams], @racket[max-batch-size],
 @racket[n-bins] and the classes. The fit reserves what it needs first, and is
-refused if the GPU has no room. Running out later, because another thread takes
-the memory meanwhile, ends the process.}
+refused if the GPU has no room, or if the host has less memory than so many
+trees need at the least. Running out later, because another thread takes the
+memory meanwhile, ends the process.}
 
 @defproc[(random-forest-classifier-params
           [base (or/c #f hash?) #f]
