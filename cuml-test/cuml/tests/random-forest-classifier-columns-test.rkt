@@ -1,15 +1,16 @@
 #lang racket/base
 
-(require (only-in racket/list remove-duplicates)
-         (only-in racket/match match match-define)
+(require (only-in racket/match match match-define)
          (only-in rackunit check-equal? test-case)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/random-forest-data.rkt" fit-problem grid-problem grown-of problem))
+         (only-in "private/random-forest-data.rkt"
+                  check-one-forest
+                  fit-problem
+                  grid-problem
+                  grown-of
+                  problem))
 
 (define rows 200)
-
-(define (check-one-forest forests)
-  (check-equal? (length (remove-duplicates forests)) 1))
 
 (define wide-columns 22)
 

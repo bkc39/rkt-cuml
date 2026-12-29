@@ -5,8 +5,9 @@
                   random-forest-classifier-fit
                   random-forest-classifier-result-feature-importances
                   random-forest-classifier-result-forest)
-         (only-in racket/list shuffle)
+         (only-in racket/list remove-duplicates shuffle)
          (only-in racket/match match-define)
+         (only-in rackunit check-equal?)
          (only-in raft device-vector->list list*->device-matrix)
          (only-in "common-data.rkt" on-vector)
          (only-in "estimator-data.rkt" apply-options)
@@ -14,6 +15,7 @@
 
 (provide (struct-out grown)
          (struct-out problem)
+         check-one-forest
          class-counts
          distinct-problem
          dyadic-weights
@@ -98,6 +100,9 @@
 (define (grown-of r)
   (grown (forest-model->bytes (random-forest-classifier-result-forest r))
          (device-vector->list (random-forest-classifier-result-feature-importances r))))
+
+(define (check-one-forest forests)
+  (check-equal? (length (remove-duplicates forests)) 1))
 
 (define (result->host-forest r)
   (bytes->host-forest (forest-model->bytes (random-forest-classifier-result-forest r))))

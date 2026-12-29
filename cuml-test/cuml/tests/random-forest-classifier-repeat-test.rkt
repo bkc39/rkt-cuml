@@ -7,6 +7,7 @@
          (only-in raft/tests/private/gpu test-gpu)
 
          (only-in "private/random-forest-data.rkt"
+                  check-one-forest
                   dyadic-weights
                   fit-problem
                   grid-problem
@@ -19,9 +20,6 @@
 (define (real-weights n)
   (for/list ([i (in-range n)])
     (/ 1.0 (+ 1 (modulo (* 7 i) 11)))))
-
-(define (check-one-forest forests)
-  (check-equal? (length (remove-duplicates forests)) 1))
 
 (define schedules
   '((1 1 row-major) (1 4096 col-major) (2 7 row-major) (4 100 col-major) (4 4096 row-major)))
