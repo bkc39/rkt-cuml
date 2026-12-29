@@ -102,9 +102,15 @@ int64_t sampled_columns(float ratio, int64_t d) {
                   static_cast<int64_t>(ratio * static_cast<float>(d)));
 }
 
-int64_t drawn_rows(double max_samples, int64_t n) {
-  return static_cast<int64_t>(
-      std::round(static_cast<float>(max_samples) * static_cast<float>(n)));
+float rows_ratio(float ratio, int64_t n) {
+  while (drawn_rows(ratio, n) > most_index) {
+    ratio = std::nextafter(ratio, 0.0F);
+  }
+  return ratio;
+}
+
+int64_t drawn_rows(float ratio, int64_t n) {
+  return static_cast<int64_t>(std::round(ratio * static_cast<float>(n)));
 }
 
 int32_t streams_on(int device, int32_t n_streams) {
@@ -119,8 +125,7 @@ ML::RF_params forest_params(const forest_options& options,
       options.max_leaf_nodes, grid.columns_ratio, static_cast<int>(grid.bins),
       options.min_samples_leaf, options.min_samples_split,
       static_cast<float>(options.min_impurity_decrease), options.bootstrap,
-      options.n_estimators, static_cast<float>(options.max_samples),
-      options.seed,
+      options.n_estimators, grid.rows_ratio, options.seed,
       options.criterion == CUML_ENSEMBLE_CRITERION_GINI ? ML::GINI
                                                         : ML::ENTROPY,
       streams_on(device, options.n_streams), static_cast<int>(grid.batch));

@@ -4378,8 +4378,9 @@ that can fail is therefore settled before it:
 | options, and what cuML makes of them | `forest_options.cpp` |
 | shapes, codes, X, weights, sizes; the result is a `training` | `forest_fit_checks.cpp`, `forest_weights.cu` |
 | the blocks that the fit will allocate, and the message when they do not fit | `forest_fit_footprint.hpp` |
-| allocating them all at once, then freeing them | `forest_fit_trial.hpp` |
-| the stream pool, the device's lock, the trial and the fit | `forest_fit.hpp` (`grow`) |
+| allocating them all at once, then freeing them; giving the pool's memory back | `forest_fit_trial.hpp` |
+| the stream pool, the trial and the fit | `forest_fit.hpp` (`grow`) |
+| the device's lock, from the first check until the forest is published | `forest_fit.hpp` (`fit_alone`) |
 
 What still ends the process: device or pinned memory that another thread or
 process takes between the trial and the end of the fit, a host `bad_alloc`, and
@@ -4394,15 +4395,29 @@ a CUDA launch or driver error.
 | E2-e | Class weights that are all 1 | No weights, as in Python. Weights of 1 grow the same forest, byte for byte (100 pairs, 256 to 1,000,003 rows, both dtypes, with bootstrap and without), and take more memory. | |
 | E2-f | Another device than 0 | One stream. OpenMP's threads start on device 0 and cuML does not move them. Read, not measured: there is one GPU here. | |
 | E2-g | A CUDA error that another call left on the thread | Nothing to do. Every library here links a CUDA runtime of its own, so libcuml sees only its own errors: a fit after a failed `cudaSetDevice` of ours works [measured]. One that libcuml left raises in the quantile step, before the region [read]. | |
+| E2-h | Two fits at once on a device | The second waits in its job before its checks, so a bad option of its own is refused only after the first fit. Its checks allocate (8 bytes a row for weights), and could take what the first one's trial found. | |
+| E2-i | The largest weights | Their sum is at most half of float64's maximum: cuML adds them in another order. | |
+| E2-j | `max-samples` of nearly 2³¹ rows | At most 2³¹ − 128 are drawn: the next float32 is past cuML's int. | |
 
 ### Probes
 
 - **The formula.** 29 fits, 1 to 10⁶ rows and 1 to 2,000 columns, at most
   807 MiB each. While the trees grow, libcuml held at most 99.8% of the
-  estimate; Thrust's scratch was at most a quarter of what is allowed for it.
-  Finding the quantiles needs three copies of min(n, 4 × bins) rows of X, up to
-  12.7 times the rest for 2,000 columns and few nodes, so the list has a block
-  for what they need beyond it.
+  estimate. Finding the quantiles needs three copies of min(n, 4 × bins) rows of
+  X, up to 12.7 times the rest for 2,000 columns and few nodes, so the list has
+  a block for what they need beyond it.
+- **Thrust's scratch.** Two of its calls count. The row sampler's `copy_if`
+  goes over every row that the fit holds, those of weight 0 included: 0.013
+  bytes a row, 126 KB at 10⁷ rows. The partition's `inclusive_scan_by_key` goes
+  over the rows and up to 128 slots more for each node of the batch: 0.08 bytes
+  a slot, so 161 KB in batches of 1,000 nodes and 1.4 MB in batches of 200,000,
+  both at 2 × 10⁶ rows. The estimate allows 0.25 for each row and slot, and
+  64 KiB.
+- **What the pool keeps.** A refusal of 879 MiB left 576 MiB in raft's pool, and
+  a fit 904 MiB. `trim_pool` gives it back after a refusal, and after the trees
+  are grown, before nvForest loads them. It never runs between a trial that
+  succeeds and its fit. For 785 MiB it takes 45 ms, and the next fit 20 ms more;
+  a fit of 16 MiB pays nothing measurable.
 - **A full pool.** In a CUDA pool with a hard limit just above the estimate, 240
   of 240 fits ran. In one of 512 MiB cut up by random live blocks, 1,094 random
   fits ran and 106 were refused; none ended the process.
@@ -4427,9 +4442,9 @@ probabilities on the device, so a tie has one rule.
 
 | id | question | taken |
 |---|---|---|
-| E2-h | `'sqrt` and `'log2` | √d / d and log₂(d) / d in float64, as Python has them. `'log2` of one column is 0 and is refused. |
-| E2-i | A NaN or an infinity at prediction | Refused. No row of the fit had one, so no split has a side for it. `forest-model-predict` still takes both. |
-| E2-j | Which settings the regressor will share | All but the criterion and the class weights: `forest-arguments/who` in `random-forest.rkt`. |
-| E2-k | A class without weight under `'balanced` | The shim refuses its code, and Racket puts the label in its place. |
-| E2-l | Predicting the training labels | Holds without bootstrap and limits when a column tells every row from the others, not for distinct rows alone: the four corners of a square with equal classes across give every split a gain of 0. |
-| E2-m | Helpers that a third family needs | Moved to `cuml-core-lib`: `drawn-seed` (from manifold's `support.rkt`), `flag/who` (from `glm.rkt`), `class-weight-value/who` and the refusal of a single class (from the SVC). |
+| E2-k | `'sqrt` and `'log2` | √d / d and log₂(d) / d in float64, as Python has them. `'log2` of one column is 0 and is refused. |
+| E2-l | A NaN or an infinity at prediction | Refused. No row of the fit had one, so no split has a side for it. `forest-model-predict` still takes both. |
+| E2-m | Which settings the regressor will share | All but the criterion and the class weights: `forest-arguments/who` in `random-forest.rkt`. |
+| E2-n | A class without weight under `'balanced` | The shim refuses its code, and Racket puts the label in its place. |
+| E2-o | Predicting the training labels | Holds without bootstrap and limits when a column tells every row from the others, not for distinct rows alone: the four corners of a square with equal classes across give every split a gain of 0. |
+| E2-p | Helpers that a third family needs | Moved to `cuml-core-lib`: `drawn-seed` (from manifold's `support.rkt`), `flag/who` (from `glm.rkt`), `class-weight-value/who` and the refusal of a single class (from the SVC). |

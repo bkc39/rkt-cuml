@@ -10,6 +10,8 @@
 #include <raft/core/resource/cuda_stream_pool.hpp>
 #include <rmm/device_buffer.hpp>
 #include <rmm/error.hpp>
+#include <rmm/mr/cuda_async_memory_resource.hpp>
+#include <rmm/mr/per_device_resource.hpp>
 #include <rmm/mr/pinned_host_memory_resource.hpp>
 #include <string>
 #include <vector>
@@ -83,11 +85,31 @@ inline void settle_streams(const raft::handle_t& handle, int64_t streams) {
   settle(handle);
 }
 
+// raft's pool keeps what is freed, where no other process can have it. A
+// resource that is not raft's own keeps nothing that this could return.
+inline void trim_pool() {
+  auto current = rmm::mr::get_current_device_resource_ref();
+  const auto* pool =
+      cuda::mr::resource_cast<rmm::mr::cuda_async_memory_resource>(&current);
+  if (pool != nullptr) {
+    raftrkt::cuda_check(cudaMemPoolTrimTo(pool->pool_handle(), 0),
+                        "cudaMemPoolTrimTo");
+  }
+}
+
+// Trims the pool on a refusal alone: what a trial that succeeds has freed is
+// the fit's.
 inline void require_room(
     const raft::handle_t& handle, const forest_size& size,
     const host_resource& pinned = rmm::mr::pinned_host_memory_resource{}) {
   settle(handle);
-  try_blocks(handle, size, pinned);
+  try {
+    try_blocks(handle, size, pinned);
+  } catch (const no_room&) {
+    settle_streams(handle, size.streams);
+    trim_pool();
+    throw;
+  }
   settle_streams(handle, size.streams);
 }
 

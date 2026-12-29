@@ -71,19 +71,25 @@ TYPED_TEST(RandomForestFit, EitherLayoutOfXGivesOneForest) {
   EXPECT_NE(other.bytes(), by_rows);
 }
 
-// Stumps: one row; one class; a depth that no split reaches.
+template <typename T>
+void expect_no_splits(fit_call<T>& call) {
+  EXPECT_EQ(call.run(), "accepted");
+  EXPECT_EQ(call.importance_values(),
+            std::vector<T>(static_cast<std::size_t>(call.shape.d), 0));
+}
+
+// Stumps: one row; one class; leaves too large for any split.
 TYPED_TEST(RandomForestFit, AForestOfStumpsIsAForest) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   fit_call<TypeParam> one_row(res, {.n = 1});
-  EXPECT_EQ(one_row.run(), "accepted");
-  EXPECT_EQ(one_row.importance_values(), std::vector<TypeParam>(4, 0));
+  expect_no_splits(one_row);
   fit_call<TypeParam> pure(res, {});
   pure.codes_like(every_row<int32_t>(1));
-  EXPECT_EQ(pure.run(), "accepted");
+  expect_no_splits(pure);
   fit_call<TypeParam> large_leaves(res, {});
   large_leaves.options.min_samples_leaf = default_rows + 1;
-  EXPECT_EQ(large_leaves.run(), "accepted");
+  expect_no_splits(large_leaves);
 }
 
 TYPED_TEST(RandomForestFit, AThousandClassesFit) {

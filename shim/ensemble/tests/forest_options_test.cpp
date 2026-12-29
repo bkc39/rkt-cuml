@@ -50,9 +50,19 @@ TEST(ForestOptions, AtLeastOneColumnIsSampled) {
 TEST(ForestOptions, RowsAreDrawnAsFloat32Rounds) {
   constexpr int64_t past_float = (int64_t{1} << 24) + 1;
   EXPECT_EQ(drawn_rows(1, 10), 10);
-  EXPECT_EQ(drawn_rows(0.25, 10), 3);
-  EXPECT_EQ(drawn_rows(0.04, 10), 0);
+  EXPECT_EQ(drawn_rows(0.25F, 10), 3);
+  EXPECT_EQ(drawn_rows(0.04F, 10), 0);
   EXPECT_EQ(drawn_rows(1, past_float), past_float - 1);
+}
+
+// The float32 above 2^31 - 128 is 2^31, which cuML's int cannot hold.
+TEST(ForestOptions, NoMoreRowsAreDrawnThanAnIntCounts) {
+  constexpr int64_t most_rows = (int64_t{1} << 31) - 1;
+  constexpr int64_t most_drawn = (int64_t{1} << 31) - 128;
+  EXPECT_EQ(drawn_rows(1, most_rows), most_rows + 1);
+  EXPECT_EQ(drawn_rows(rows_ratio(1, most_rows), most_rows), most_drawn);
+  EXPECT_EQ(rows_ratio(1, most_drawn), 1);
+  EXPECT_EQ(rows_ratio(0.3F, most_rows), 0.3F);
 }
 
 TEST(ForestOptions, OnlyDevice0TakesMoreThanOneStream) {
@@ -79,7 +89,8 @@ TEST(ForestOptions, TheStreamsThatRunAreAtMostTheTrees) {
       .seed = 7,
       .n_streams = many,
       .max_batch_size = 4096};
-  const tree_grid grid{.bins = 32, .batch = 9, .columns_ratio = 0.25F};
+  const tree_grid grid{
+      .bins = 32, .batch = 9, .columns_ratio = 0.25F, .rows_ratio = 0.5F};
   const ML::RF_params p = forest_params(one_tree, grid, 0);
   EXPECT_EQ(p.n_streams, 1);
   EXPECT_EQ(p.tree_params.max_depth, 2147483647);

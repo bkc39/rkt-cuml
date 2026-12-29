@@ -21,6 +21,12 @@ template <typename T>
 void fold_weights(const T* w, const int32_t* codes, const double* class_weight,
                   int64_t n, double* out, cuda::stream_ref stream);
 
+// The first row whose own weight, 1 if null, is positive and folded is 0, or
+// -1.
+template <typename T>
+int64_t first_vanished(const T* w, const double* folded, int64_t n,
+                       cuda::stream_ref stream);
+
 weight_profile profile_of(const double* w, int64_t n, cuda::stream_ref stream);
 
 // Each class's weight, added up in row order so that it repeats exactly.

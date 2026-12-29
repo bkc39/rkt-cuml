@@ -12,6 +12,7 @@
 #include <raft/core/resource/cuda_stream_pool.hpp>
 #include <rmm/cuda_stream_pool.hpp>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "cumlrkt/support.hpp"
@@ -27,7 +28,7 @@ struct fitted {
   std::vector<T> importances;
 };
 
-// Two fits at once could each pass a trial that only one of them fits.
+// A mutex has a trivial destructor, so a job may still wait on one at exit.
 inline std::mutex& fit_lock(int device) {
   constexpr std::size_t most_devices = 64;
   static std::array<std::mutex, most_devices> locks;
@@ -71,11 +72,22 @@ fitted<T> grow(const raft::handle_t& handle, const training<T, L>& t) {
   const raft::handle_t own = with_streams(handle, t.size.streams);
   fitted<T> out{nullptr, std::vector<T>(static_cast<std::size_t>(t.size.d))};
   TreeliteModelHandle model = nullptr;
-  const std::lock_guard<std::mutex> alone{fit_lock(raftrkt::device_of(handle))};
   require_room(own, t.size);
   run_region(own, t, &model, out.importances.data());
   out.model.reset(static_cast<treelite::Model*>(model));
+  settle_streams(own, t.size.streams);
+  trim_pool();
   return out;
+}
+
+// One fit at a time on a device, from its first check to its last allocation:
+// whatever another fit allocates, its checks included, could be the memory that
+// this one's trial found.
+template <typename Check, typename Publish>
+void fit_alone(const raft::handle_t& handle, Check&& check, Publish&& publish) {
+  const std::lock_guard<std::mutex> alone{fit_lock(raftrkt::device_of(handle))};
+  auto grown = grow(handle, std::forward<Check>(check)());
+  std::forward<Publish>(publish)(std::move(grown));
 }
 
 }  // namespace cumlrkt::ensemble
