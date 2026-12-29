@@ -82,9 +82,10 @@
       (check-cuml-error 'logic
                         (string-append "fit: " message)
                         (lambda () (run-fit (changed changes))))))
-  (check-cuml-error 'logic
-                    "fit: class-weight: expected none with balanced"
-                    (lambda () (run-fit (changed '((balanced . 1))) #:class-weight '(1.0 2.0 4.0)))))
+  (check-cuml-error
+   'logic
+   "fit: class-weight: expected none with balanced"
+   (lambda () (run-fit (changed '((balanced . 1) (bootstrap . 0))) #:class-weight '(1.0 2.0 4.0)))))
 
 (define distinct
   (hasheq 'n-estimators 11
