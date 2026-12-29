@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <mutex>
 #include <raft/core/handle.hpp>
 #include <random>
 #include <rmm/device_buffer.hpp>
@@ -16,6 +15,7 @@
 #include "cumlrkt/ensemble.h"
 #include "cumlrkt/support.hpp"
 #include "ensemble_fixture.hpp"
+#include "fit_turn.hpp"
 #include "forest_classify_fixture.hpp"
 #include "forest_fit.hpp"
 #include "forest_fit_fixture.hpp"
@@ -34,14 +34,18 @@ struct question {
   int32_t classes;
 };
 
+void leave_some_to_spare(const raft::handle_t& handle) {
+  constexpr std::size_t spare = std::size_t{64} << 20;
+  static_cast<void>(rmm::device_buffer(spare, stream_of(handle)));
+  settle(handle);
+}
+
 // What the pool has with nothing to spare. It then gets some to spare.
 int64_t reserved_when_idle(const raft::handle_t& handle) {
-  constexpr std::size_t spare = std::size_t{64} << 20;
   settle(handle);
   ensemble::trim_pool();
   const int64_t before = reserved();
-  static_cast<void>(rmm::device_buffer(spare, stream_of(handle)));
-  settle(handle);
+  leave_some_to_spare(handle);
   EXPECT_GT(reserved(), before);
   return before;
 }
@@ -176,19 +180,42 @@ void refuse(const raft::handle_t& handle) {
                rmm::out_of_memory);
 }
 
-TEST(TrimmedWhenFull, AFitThatRunsKeepsThePoolsMemory) {
+TEST(TrimmedWhenFull, AFitThatRunsKeepsThePoolsMemoryToItsEnd) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   const fit_call<float> call(res, {});
   const raft::handle_t& handle = call.handle();
   const int64_t before = reserved_when_idle(handle);
   {
-    const std::lock_guard<std::mutex> fitting(
-        ensemble::fit_lock(raftrkt::device_of(handle)));
-    std::thread([&] { refuse(handle); }).join();
+    const ensemble::fitting fit(raftrkt::device_of(handle));
+    refuse(handle);
+    EXPECT_GT(reserved(), before);
+  }
+  EXPECT_EQ(reserved(), before);
+  leave_some_to_spare(handle);
+  {
+    const ensemble::fitting no_trim_due(raftrkt::device_of(handle));
   }
   EXPECT_GT(reserved(), before);
   refuse(handle);
+  EXPECT_EQ(reserved(), before);
+}
+
+// The fit has trimmed the pool by then, and still has its turn.
+TEST(TrimmedWhenFull, ARefusalWhileAForestIsPublishedIsTrimmedToo) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const fit_call<float> call(res, {});
+  const raft::handle_t& handle = call.handle();
+  const int64_t before = reserved_when_idle(handle);
+  ensemble::fit_alone(
+      handle, [&] { return call.checked(); },
+      [&](ensemble::fitted<float>&& /*forest*/) {
+        EXPECT_EQ(reserved(), before);
+        leave_some_to_spare(handle);
+        std::thread([&] { refuse(handle); }).join();
+        EXPECT_GT(reserved(), before);
+      });
   EXPECT_EQ(reserved(), before);
 }
 
