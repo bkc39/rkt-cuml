@@ -33,7 +33,6 @@
          binary-problems
          class-multipliers
          class-multipliers/who
-         class-weight-value/who
          first-maxima
          flvector->list
          ovo-scores
@@ -86,21 +85,6 @@
   (if (memq shape shapes)
       shape
       (logic-error "~a: decision-function-shape: expected 'ovo or 'ovr, got ~e" who shape)))
-
-(define (positive-weight? v)
-  (and (real? v) (< 0.0 (real->double-flonum v) +inf.0)))
-
-(define/who (class-weight-value who cw)
-  (if (or (not cw)
-          (eq? cw 'balanced)
-          (and (hash? cw)
-               (for/and ([v (in-hash-values cw)])
-                 (positive-weight? v))))
-      cw
-      (logic-error
-       "~a: class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got ~e"
-       who
-       cw)))
 
 (struct binary-problem (n-classes negative positive))
 

@@ -13,6 +13,7 @@
 
 (provide (struct-out label-jobs)
          class-codes/who
+         class-weight-value/who
          class-weights/who
          classes-of-kind?
          class-view
@@ -121,6 +122,21 @@
               sorted)
           (map (lambda (key) (hash-ref table key)) keys)))
 
+(define (positive-weight? v)
+  (and (real? v) (< 0.0 (real->double-flonum v) +inf.0)))
+
+(define/who (class-weight-value who cw)
+  (if (or (not cw)
+          (eq? cw 'balanced)
+          (and (hash? cw)
+               (for/and ([v (in-hash-values cw)])
+                 (positive-weight? v))))
+      cw
+      (logic-error
+       "~a: class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got ~e"
+       who
+       cw)))
+
 (define/who (class-weights who kind classes cw)
   (host-weights who (if (device-kind? kind) real-labels kind) classes cw))
 
@@ -207,15 +223,20 @@
        (hash-ref table (key-of kind v #:unify? unify?) -1))
      (list->device-vector (map code y) #:dtype 'int32 #:resources resources)]))
 
-(define/who (class-codes who jobs kind y check resources)
+(define (require-two-classes who classes)
+  (match classes
+    [(list only) (logic-error "~a: y: expected at least two classes, got one (~e)" who only)]
+    [_ (void)]))
+
+(define/who (class-codes who jobs kind y resources)
   (match kind
     [(? device-kind?)
      (define classes (device-classes who jobs y resources))
-     (check classes)
+     (require-two-classes who classes)
      (values classes (label-codes/who who jobs classes kind y resources))]
     [_
      (define-values (classes codes) (host-labels who kind y))
-     (check classes)
+     (require-two-classes who classes)
      (values classes (list->device-vector codes #:dtype 'int32 #:resources resources))]))
 
 (define (decode-labels classes codes)
