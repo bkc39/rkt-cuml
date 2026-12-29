@@ -16,6 +16,7 @@ struct fit_views {
   const rr_view* x;
   const rr_view* targets;
   const rr_view* sample_weight;
+  // Null for a regression.
   const rr_view* class_weight;
 };
 
@@ -51,5 +52,10 @@ training<T, int32_t> checked_classification(const raft::handle_t& handle,
                                             const fit_views& views,
                                             int32_t n_classes, bool balanced,
                                             const forest_options& options);
+
+template <typename T>
+training<T, T> checked_regression(const raft::handle_t& handle,
+                                  const fit_views& views,
+                                  const forest_options& options);
 
 }  // namespace cumlrkt::ensemble

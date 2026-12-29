@@ -174,6 +174,31 @@ TYPED_TEST(ForestClassifyMemory, ARefusalGivesThePoolsMemoryBack) {
   }
 }
 
+TYPED_TEST(ForestClassifyMemory, ARefusedRegressionGivesItsMemoryBackToo) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr int64_t rows = 2'000'000;
+  const resources res;
+  regression_call<TypeParam> call(res, {.d = columns, .k = 64});
+  ASSERT_EQ(call.run(), "accepted");
+  auto x = on_device(call.handle(),
+                     std::vector<TypeParam>(rows * columns, TypeParam{1}));
+  const rr_view view = device_view(x, {rows, columns});
+  const auto ask = [&] {
+    answer into(res);
+    return outcome(cuml_ensemble_forest_regress(res.handle, call.model.regions,
+                                                &view, into.out()));
+  };
+  ASSERT_EQ(ask(), "accepted");
+  const int64_t before = reserved_when_idle(call.handle());
+  std::string refused;
+  {
+    const full gpu;
+    refused = ask();
+  }
+  EXPECT_TRUE(refused.ends_with("full")) << refused;
+  EXPECT_EQ(reserved(), before);
+}
+
 void refuse(const raft::handle_t& handle) {
   EXPECT_THROW(ensemble::trimmed_when_full(
                    handle, [] { throw rmm::out_of_memory("full"); }),

@@ -10,6 +10,7 @@
 #include "cumlrkt/model.hpp"
 #include "cumlrkt/support.hpp"
 #include "ensemble_kinds.hpp"
+#include "finite_rows.hpp"
 #include "forest_classes.hpp"
 #include "forest_model.hpp"
 #include "forest_predict.hpp"
@@ -23,6 +24,7 @@ namespace {
 using cumlrkt::buffer;
 using cumlrkt::matrix;
 using cumlrkt::stream_of;
+using cumlrkt::ensemble::finite_rows;
 using cumlrkt::ensemble::forest;
 using cumlrkt::ensemble::forest_kind;
 using cumlrkt::ensemble::label_rows;
@@ -70,10 +72,7 @@ void publish_shares(const raft::handle_t& handle, forest& f,
 template <typename T>
 void classify(const raft::handle_t& handle, forest& f, const rr_view* view,
               int32_t mode, const rr_view* classes, rr_deposit* out) {
-  const auto x = cumlrkt::rows_of<T, int64_t>(view, "X", raftrkt::any_extent,
-                                              f.shape().n_features);
-  cumlrkt::require_some("X", "row", x.n);
-  cumlrkt::require_finite("X", x, stream_of(handle));
+  const auto x = finite_rows<T>(handle, view, f.shape().n_features);
   if (mode != CUML_ENSEMBLE_CLASSIFY_LABELS) {
     publish_shares(handle, f, x, mode == CUML_ENSEMBLE_CLASSIFY_LOG_PROBA, out);
   } else if (classes == nullptr) {

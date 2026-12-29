@@ -4468,3 +4468,70 @@ cancer, iris and wine.
 | E2-t | An integer `max-features` against Python | It crosses as (m + 1/2) / d, and as 1 for m = d, since E2-a gives exactly m columns. Python's 13 of 22 columns are our 12; its 13.5 / 22 are our 13. |
 | E2-u | Releasing an estimator's forest | `with-native-models` on the forest of its model, as for any native model; no release of its own. `fitted?` stays true, the predictions and `score` are refused, and a new fit has a forest of its own. |
 | E2-v | scikit-learn | Two laws that no seed breaks: without bootstrap both predict the training labels, with root gains within the rounding of ours; and both label a point inside a blob's bounding box as the blob when every axis separates the two. No bound on accuracy holds for every seed. |
+
+## Decisions recorded in leg E3 (#199): the random forest regressor
+
+The first PR is the fit in C++, `cuml_ensemble_random_forest_regressor_fit`, and
+`cuml_ensemble_forest_regress`, a vector for a forest of one output. The fit is
+E2's: the same lock, trial, stream pool and checks, over a `training<T, T>`. A
+regression adds 8 bytes to each bin for its sum of targets, 16 in all, and 24
+for weights without bootstrap.
+
+**Can a target reach the region and silently spoil the forest?** Without checks,
+yes: a gain that overflows, vanishes or drowns in rounding leaves its node whole,
+and cuML says nothing. `require_targets` (`forest_target_checks.cpp`, over the
+reductions in `forest_targets.cu`) refuses those targets. It reads the rows of
+positive weight only. With u half of X's dtype's epsilon, ȳ the weighted mean, Y
+the largest |y|, W the weight of a tree's rows (their number with bootstrap or
+without weights), w the least weight, and D what all of a tree's splits can gain
+(the variance, or the criterion's deviance from ȳ):
+
+| Rule | For | Without it |
+|---|---|---|
+| y ≥ 0 | poisson | NaN gains (E3-1) |
+| y > 0 | gamma, inverse Gaussian | the same |
+| trees · Y ≤ max/4 | all | the sum over the trees overflows and the forest predicts NaN |
+| W·Y ≤ max/4 and, unless 0, w·Y normal, both in float64 | constant targets, which skip the rest | the mean overflows or vanishes |
+| W·Y²·max(1, W) ≤ max/4 | mse | S² overflows |
+| D ≥ u · (ȳ² for mse, ȳ·max(1, \|ln ȳ\|) for poisson, max(1, \|ln ȳ\|) for gamma, 1/(2ȳ) for inverse Gaussian) | all | the gains are noise (E3-3) |
+| min(1, W)²·D normal | mse | S² vanishes |
+| 4u²·(D + ȳ²)·W/w ≤ D | mse, weights without bootstrap | a side's sum is the node's less the other's, both rounded; its square over a small weight beats every real gain |
+| the positive targets add more than 10ε each on average, and all but the largest more than 10ε together | the other three | cuML splits off no side whose targets add up to 10ε or less |
+| W·Y·(max \|ln y\| + ln(W/w)), W·max \|ln y\|, or W² and W/min y, at most max/4; W·Y too | poisson, gamma, inverse Gaussian | a term overflows |
+| w² normal; min(1, W)·D normal | inverse Gaussian; the other three | a term vanishes |
+
+| id | question | taken | alternative |
+|---|---|---|---|
+| E3-1 | Targets outside a criterion's domain | Refused, in `require_domain` alone. The owner has not ruled on this yet. | Fit them, as cuML does. |
+| E3-3 | Targets that vary too little about their mean | Refused below one rounding, in `require_resolved` alone, and for the other three criteria as for mse. The owner has not ruled on this yet. | Subtract the mean, or fit them as cuML does. |
+| E3-4 | A criterion of the other task | Refused by the shim's options: it ends the process in cuML's region. | |
+
+### Probes
+
+256 rows of 1 to 64 in one tree without limits or bootstrap, which has an R² of
+1. Each cell is the powers of two by which the targets, or weights of 1, may be
+scaled: what the rules take, and in brackets what keeps an R² of 0.95.
+
+| | float32 y | float32 weights | float64 y | float64 weights |
+|---|---|---|---|---|
+| mse | −67 to 48 (−76 to 51) | −75 to 48 (−79 to 51) | −515 to 496 (−537 to 499) | −523 to 496 (−542 to 499) |
+| poisson | −24 to 105 (−23 to 108) | −24 to 108 (−23 to 113) | −53 to 998 (−52 to 1001) | −53 to 1004 |
+| gamma | −24 to 111 (−24 to 115) | −24 to 111 (−24 to 115) | −53 to 1007 (−53 to 1011) | −53 to 1007 |
+| inverse Gaussian | −24 to 111 (−24 to 120) | −24 to 54 (−24 to 55) | −53 to 1007 (−53 to 1016) | −53 to 502 (−53 to 503) |
+
+The least R² inside is 0.948, for poisson at the lower end.
+
+- **One rounding is not enough for the mean.** With 2ʲ added to the same targets,
+  E3-3's rule takes up to j = 16, 14, 14 and 16 in float32, for mse, poisson,
+  gamma and inverse Gaussian, where the R² is 0.17, 0.01, 0.43 and 0.38. It is
+  0.95 up to 13, 11, 12 and 13, and float64 is alike (30, 28, 28 and 30; 28, 25,
+  25 and 27). D falls fourfold a step, so 64 roundings would refuse every loss:
+  `least_spread` is that number.
+- **The least weight.** In float32, with a mean of 10, weights of 2⁻⁴⁴ beside 1
+  turned importances of 0.77, 0.19 and 0.04 into 0.30, 0.68 and 0.02. The bound
+  of the table was 6,400 there and 410 in the worst fit that kept its
+  importances, so the rule refuses up to 400 times too early.
+- **Memory.** Over E2's grid and fits of 5,000 to 10⁶ rows, with bins of 16 and
+  24 bytes, the peak was at most 99.7% of the estimate.
+- **The forests.** E1's `forest` takes stumps, one column, and float64 trees of
+  600,000 rows (267 MB) with no change.

@@ -35,10 +35,12 @@
          cuml-ensemble-forest-dump-job
          cuml-ensemble-forest-load-job
          cuml-ensemble-forest-predict-job
+         cuml-ensemble-forest-regress-job
          cuml-ensemble-label-classes-job
          cuml-ensemble-label-encode-job
          cuml-ensemble-model-release-job
          cuml-ensemble-random-forest-classifier-fit-job
+         cuml-ensemble-random-forest-regressor-fit-job
          current-label-classes-job
          ensemble-label-jobs
          libcuml-version)
@@ -102,6 +104,12 @@
             (handle view view view _int32 deposit)
             #:exn exn:fail:cuml)
 
+(define-job cuml-ensemble-forest-regress-job
+            library
+            "cuml_ensemble_forest_regress_job"
+            (handle view view deposit)
+            #:exn exn:fail:cuml)
+
 (define-job cuml-ensemble-model-release-job
             library
             "cuml_ensemble_model_release_job"
@@ -142,6 +150,38 @@
                     (out _int64)
                     (out _int64)
                     (out _int32))
+            #:exn exn:fail:cuml)
+
+(define-job cuml-ensemble-random-forest-regressor-fit-job
+            library
+            "cuml_ensemble_random_forest_regressor_fit_job"
+            (handle view
+                    view
+                    view
+                    deposit
+                    deposit
+                    _int32
+                    _int32
+                    _int32
+                    _int32
+                    _int32
+                    _double
+                    _int32
+                    _int32
+                    _int32
+                    _double
+                    _int32
+                    _double
+                    _uint64
+                    _int32
+                    _int32
+                    (out _int32)
+                    (out _int32)
+                    (out _int64)
+                    (out _int64)
+                    (out _int64)
+                    (out _int64)
+                    (out _int64))
             #:exn exn:fail:cuml)
 
 (define-job cuml-ensemble-label-classes-job

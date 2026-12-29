@@ -1,6 +1,7 @@
 #include "forest_options.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cuml/ensemble/randomforest.hpp>
@@ -16,6 +17,32 @@ namespace cumlrkt::ensemble {
 namespace {
 
 constexpr int32_t most_bins = 1024;
+
+// Of its own task alone: cuML's region takes a criterion of the other for a
+// reason to throw.
+ML::CRITERION criterion_of(int32_t code, forest_task task) {
+  struct known {
+    int32_t code;
+    forest_task task;
+    ML::CRITERION criterion;
+  };
+  using enum forest_task;
+  constexpr std::array table{
+      known{CUML_ENSEMBLE_CRITERION_GINI, classification, ML::GINI},
+      known{CUML_ENSEMBLE_CRITERION_ENTROPY, classification, ML::ENTROPY},
+      known{CUML_ENSEMBLE_CRITERION_MSE, regression, ML::MSE},
+      known{CUML_ENSEMBLE_CRITERION_POISSON, regression, ML::POISSON},
+      known{CUML_ENSEMBLE_CRITERION_GAMMA, regression, ML::GAMMA},
+      known{CUML_ENSEMBLE_CRITERION_INVERSE_GAUSSIAN, regression,
+            ML::INVERSE_GAUSSIAN}};
+  const auto* const found = std::ranges::find_if(table, [&](const known& row) {
+    return row.code == code && row.task == task;
+  });
+  if (found == table.end()) {
+    throw logic_error(std::format("split-criterion: unknown code {}", code));
+  }
+  return found->criterion;
+}
 
 void require_limit(const char* name, int32_t got, int32_t least) {
   if (got != no_limit && got < least) {
@@ -52,12 +79,8 @@ void require_max_features(const forest_options& options) {
 
 }  // namespace
 
-void require_options(const forest_options& options) {
-  if (options.criterion != CUML_ENSEMBLE_CRITERION_GINI &&
-      options.criterion != CUML_ENSEMBLE_CRITERION_ENTROPY) {
-    throw logic_error(
-        std::format("split-criterion: unknown code {}", options.criterion));
-  }
+void require_options(const forest_options& options, forest_task task) {
+  static_cast<void>(criterion_of(options.criterion, task));
   require_at_least("n-estimators", options.n_estimators, 1);
   require_limit("max-depth", options.max_depth, 1);
   require_limit("max-leaf-nodes", options.max_leaf_nodes, 2);
@@ -117,7 +140,7 @@ int32_t streams_on(int device, int32_t n_streams) {
   return device == 0 ? n_streams : 1;
 }
 
-ML::RF_params forest_params(const forest_options& options,
+ML::RF_params forest_params(const forest_options& options, forest_task task,
                             const tree_grid& grid, int device) {
   return ML::set_rf_params(
       options.max_depth == no_limit ? std::numeric_limits<int32_t>::max()
@@ -126,8 +149,7 @@ ML::RF_params forest_params(const forest_options& options,
       options.min_samples_leaf, options.min_samples_split,
       static_cast<float>(options.min_impurity_decrease), options.bootstrap,
       options.n_estimators, grid.rows_ratio, options.seed,
-      options.criterion == CUML_ENSEMBLE_CRITERION_GINI ? ML::GINI
-                                                        : ML::ENTROPY,
+      criterion_of(options.criterion, task),
       streams_on(device, options.n_streams), static_cast<int>(grid.batch));
 }
 

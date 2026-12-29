@@ -1,39 +1,20 @@
 #include <cstdint>
-#include <memory>
 #include <raft/core/handle.hpp>
 #include <utility>
 
 #include "cumlrkt/common.hpp"
 #include "cumlrkt/ensemble.h"
 #include "cumlrkt/support.hpp"
-#include "device_leaves.hpp"
 #include "forest_fit.hpp"
 #include "forest_fit_checks.hpp"
-#include "forest_model.hpp"
 #include "forest_options.hpp"
 #include "forest_publish.hpp"
-#include "raftrkt/deposit.hpp"
 #include "raftrkt/job.hpp"
 #include "raftrkt/view.hpp"
 
 namespace {
 
-using cumlrkt::buffer;
-using cumlrkt::stream_of;
 using namespace cumlrkt::ensemble;
-
-template <typename T>
-void publish_fitted(const raft::handle_t& handle, fitted<T>&& grown,
-                    rr_deposit* model, const forest_facts& facts,
-                    rr_deposit* importances) {
-  auto made = std::make_unique<forest>(handle, std::move(grown.model));
-  auto held =
-      std::make_unique<buffer<T>>(copied(grown.importances, stream_of(handle)));
-  const rr_view region = raftrkt::region(*held);
-  publish_forest(model, handle, std::move(made), facts);
-  raftrkt::deposit(importances, "importances", handle, std::move(held),
-                   {region});
-}
 
 }  // namespace
 

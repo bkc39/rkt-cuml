@@ -10,6 +10,7 @@
 #include <random>
 #include <rmm/device_uvector.hpp>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -50,6 +51,7 @@ std::vector<T> every_row(T value) {
 struct fit_shape {
   int64_t n = default_rows;
   int64_t d = 4;
+  // Classes, or a regression's distinct targets, from 1.
   int32_t k = 3;
   bool learnable = true;
 };
@@ -72,10 +74,12 @@ rr_view device_view(rmm::device_uvector<T>& data, std::vector<int64_t> shape,
   return v;
 }
 
-// One fit's arguments, which a test may spoil, and what came back.
-template <typename T>
+// One fit's arguments, which a test may spoil, and what came back. A regression
+// has targets of X's type for codes.
+template <typename T, typename L = int32_t>
 class fit_call {
  public:
+  static constexpr bool regresses = std::is_floating_point_v<L>;
   fit_call(const resources& res, const fit_shape& s)
       : handle_(res.handle),
         raft_(*static_cast<const raft::handle_t*>(res.handle)),
@@ -89,7 +93,7 @@ class fit_call {
     constexpr T grid = 8;
     constexpr uint32_t values = 97;
     std::vector<T> drawn;
-    std::vector<int32_t> classes;
+    std::vector<L> targets;
     const auto k = static_cast<uint32_t>(s.k);
     for (int64_t i = 0; i < s.n; ++i) {
       uint32_t first = 0;
@@ -100,10 +104,14 @@ class fit_call {
       }
       const auto c =
           static_cast<int32_t>(s.learnable ? first * k / values : random() % k);
-      classes.push_back(i < s.k ? static_cast<int32_t>(i) : c);
+      targets.push_back(static_cast<L>(i < s.k ? static_cast<int32_t>(i) : c) +
+                        (regresses ? 1 : 0));
     }
     features_like(drawn);
-    codes_like(classes);
+    codes_like(targets);
+    if (regresses) {
+      options.criterion = CUML_ENSEMBLE_CRITERION_MSE;
+    }
   }
   ~fit_call() {
     reset();
@@ -128,7 +136,7 @@ class fit_call {
     x_ = on_device(raft_, sent);
     x = device_view(x_, {shape.n, shape.d}, col_major);
   }
-  void codes_like(const std::vector<int32_t>& values) {
+  void codes_like(const std::vector<L>& values) {
     labels = values;
     codes_ = on_device(raft_, values);
     codes = device_view(codes_, {static_cast<int64_t>(values.size())});
@@ -147,9 +155,13 @@ class fit_call {
     return {&x, &codes, weights ? &*weights : nullptr,
             class_weights ? &*class_weights : nullptr};
   }
-  [[nodiscard]] ensemble::training<T, int32_t> checked() const {
-    return ensemble::checked_classification<T>(raft_, views(), n_classes,
-                                               balanced, options);
+  [[nodiscard]] ensemble::training<T, L> checked() const {
+    if constexpr (regresses) {
+      return ensemble::checked_regression<T>(raft_, views(), options);
+    } else {
+      return ensemble::checked_classification<T>(raft_, views(), n_classes,
+                                                 balanced, options);
+    }
   }
   [[nodiscard]] const raft::handle_t& handle() const {
     return raft_;
@@ -157,16 +169,7 @@ class fit_call {
 
   std::string run() {
     reset();
-    const ensemble::forest_options& o = options;
-    const ensemble::fit_views v = views();
-    const int status = cuml_ensemble_random_forest_classifier_fit(
-        handle_, v.x, v.targets, v.sample_weight, v.class_weight, &model,
-        &importances, n_classes, balanced ? 1 : 0, o.criterion, o.n_estimators,
-        o.max_depth, o.max_leaf_nodes, o.max_features_mode, o.max_features,
-        o.n_bins, o.min_samples_leaf, o.min_samples_split,
-        o.min_impurity_decrease, o.bootstrap ? 1 : 0, o.max_samples, o.seed,
-        o.n_streams, o.max_batch_size, &dtype, &task, &n_trees, &n_features,
-        &n_outputs, &leaf_size, &opaque_bytes, &empty_class);
+    const int status = fit();
     kind = cuml_ensemble_last_error_kind();
     return outcome(status);
   }
@@ -202,13 +205,36 @@ class fit_call {
   }
 
  private:
+  int fit() {
+    const ensemble::forest_options& o = options;
+    const ensemble::fit_views v = views();
+    if constexpr (regresses) {
+      return cuml_ensemble_random_forest_regressor_fit(
+          handle_, v.x, v.targets, v.sample_weight, &model, &importances,
+          o.criterion, o.n_estimators, o.max_depth, o.max_leaf_nodes,
+          o.max_features_mode, o.max_features, o.n_bins, o.min_samples_leaf,
+          o.min_samples_split, o.min_impurity_decrease, o.bootstrap ? 1 : 0,
+          o.max_samples, o.seed, o.n_streams, o.max_batch_size, &dtype, &task,
+          &n_trees, &n_features, &n_outputs, &leaf_size, &opaque_bytes);
+    } else {
+      return cuml_ensemble_random_forest_classifier_fit(
+          handle_, v.x, v.targets, v.sample_weight, v.class_weight, &model,
+          &importances, n_classes, balanced ? 1 : 0, o.criterion,
+          o.n_estimators, o.max_depth, o.max_leaf_nodes, o.max_features_mode,
+          o.max_features, o.n_bins, o.min_samples_leaf, o.min_samples_split,
+          o.min_impurity_decrease, o.bootstrap ? 1 : 0, o.max_samples, o.seed,
+          o.n_streams, o.max_batch_size, &dtype, &task, &n_trees, &n_features,
+          &n_outputs, &leaf_size, &opaque_bytes, &empty_class);
+    }
+  }
+
   void* handle_;
   const raft::handle_t& raft_;
 
  public:
   fit_shape shape;
   std::vector<T> features;
-  std::vector<int32_t> labels;
+  std::vector<L> labels;
   rr_view x{};
   rr_view codes{};
   std::optional<rr_view> weights;
@@ -231,10 +257,13 @@ class fit_call {
 
  private:
   rmm::device_uvector<T> x_;
-  rmm::device_uvector<int32_t> codes_;
+  rmm::device_uvector<L> codes_;
   rmm::device_uvector<T> weights_;
   rmm::device_uvector<double> class_weights_;
 };
+
+template <typename T>
+using regression_call = fit_call<T, T>;
 
 // 1/8 to 13/8, so that their sums are exact.
 template <typename T>

@@ -222,27 +222,5 @@ TEST(RandomForestFitWeights, RowsOfWeight0AreLeftOut) {
   EXPECT_EQ(call.run(), "accepted");
 }
 
-// #199 grows its forests through the same template.
-TYPED_TEST(RandomForestFit, ARegressionGrowsThroughTheSameTemplate) {
-  CUMLRKT_REQUIRE_GPU();
-  const resources res;
-  const fit_call<TypeParam> call(res, {});
-  auto checked = call.checked();
-  const std::vector<TypeParam> y(call.labels.begin(), call.labels.end());
-  const auto targets = on_device(call.handle(), y);
-  checked.params.tree_params.split_criterion = ML::MSE;
-  checked.size.outputs = 1;
-  checked.size.bin_bytes = ensemble::count_and_weight_bytes;
-  const ensemble::training<TypeParam, TypeParam> regression{
-      checked.x,         targets.data(),
-      checked.row_major, std::move(checked.weights),
-      checked.params,    checked.size};
-  ensemble::fitted<TypeParam> grown = ensemble::grow(call.handle(), regression);
-  const ensemble::forest held(call.handle(), std::move(grown.model));
-  EXPECT_EQ(held.shape().task,
-            static_cast<int32_t>(treelite::TaskType::kRegressor));
-  EXPECT_EQ(held.shape().n_outputs, 1);
-}
-
 }  // namespace
 }  // namespace cumlrkt::test

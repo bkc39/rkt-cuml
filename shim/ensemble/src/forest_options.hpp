@@ -25,7 +25,9 @@ struct forest_options {
 
 inline constexpr int32_t no_limit = -1;
 
-void require_options(const forest_options& options);
+enum class forest_task : uint8_t { classification, regression };
+
+void require_options(const forest_options& options, forest_task task);
 
 // The float32 ratio that has cuML sample exactly m of d columns.
 float max_features_ratio(int64_t m, int64_t d);
@@ -53,7 +55,8 @@ struct tree_grid {
 };
 
 // Its n_streams is what will run: at most the trees and the OpenMP threads.
-ML::RF_params forest_params(const forest_options& options,
+// The options are checked.
+ML::RF_params forest_params(const forest_options& options, forest_task task,
                             const tree_grid& grid, int device);
 
 }  // namespace cumlrkt::ensemble

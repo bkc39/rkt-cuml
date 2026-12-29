@@ -31,9 +31,11 @@ struct forest_size {
   bool weighted_draws;
 };
 
-// What cuML counts in each bin of each class (bins.cuh).
+// What cuML adds up in each bin of each output (bins.cuh).
 inline constexpr int64_t count_bytes = 8;
 inline constexpr int64_t count_and_weight_bytes = 16;
+inline constexpr int64_t target_sum_bytes = 16;
+inline constexpr int64_t target_sum_and_weight_bytes = 24;
 
 inline int64_t product(std::initializer_list<int64_t> factors) {
   int64_t all = 1;
@@ -205,11 +207,11 @@ inline std::string shortfall(const forest_size& s, memory where) {
     remedies.back() = "or " + remedies.back();
   }
   return std::format(
-      "needs about {} of {} memory for {}, batches of {}, {} classes and "
-      "{}{}{}",
+      "needs about {} of {} memory for {}, batches of {}{} and {}{}{}",
       printed_bytes(bytes), where == memory::device ? "GPU" : "pinned host",
       counted_as(s.streams, "stream", "streams"),
-      counted_as(s.batch, "node", "nodes"), s.outputs,
+      counted_as(s.batch, "node", "nodes"),
+      s.outputs == 1 ? "" : std::format(", {} classes", s.outputs),
       counted_as(s.bins, "bin", "bins"), remedies.empty() ? "" : "; lower ",
       joined(remedies, remedies.size() > 2 ? ", " : " "));
 }
