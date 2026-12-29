@@ -268,6 +268,7 @@ cumlrkt_family(ensemble
           ensemble/src/random_forest_classifier.cpp
   TESTS ensemble/tests/ensemble_test.cpp
         ensemble/tests/forest_agreement_test.cpp
+        ensemble/tests/forest_classify_memory_test.cpp
         ensemble/tests/forest_classify_test.cpp
         ensemble/tests/forest_fit_alone_test.cpp
         ensemble/tests/forest_fit_footprint_test.cpp

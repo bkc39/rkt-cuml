@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cuda_runtime_api.h>
 #include <gtest/gtest.h>
 
 #include <cstddef>
@@ -8,10 +9,12 @@
 #include <cuda/stream>
 #include <functional>
 #include <raft/core/handle.hpp>
+#include <rmm/mr/cuda_async_memory_resource.hpp>
 #include <rmm/mr/limiting_resource_adaptor.hpp>
 #include <rmm/mr/per_device_resource.hpp>
 #include <rmm/mr/statistics_resource_adaptor.hpp>
 #include <rmm/resource_ref.hpp>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -48,6 +51,21 @@ class adapted {
  public:
   Adaptor adaptor;
 };
+
+// What raft's pool has from CUDA, in use or not.
+inline int64_t reserved() {
+  auto current = rmm::mr::get_current_device_resource_ref();
+  const auto* pool =
+      cuda::mr::resource_cast<rmm::mr::cuda_async_memory_resource>(&current);
+  std::uint64_t bytes = 0;
+  if (pool == nullptr ||
+      cudaMemPoolGetAttribute(pool->pool_handle(),
+                              cudaMemPoolAttrReservedMemCurrent,
+                              &bytes) != cudaSuccess) {
+    throw std::runtime_error("raft's resource is not a pool");
+  }
+  return static_cast<int64_t>(bytes);
+}
 
 using metered = adapted<rmm::mr::statistics_resource_adaptor>;
 using capped = adapted<rmm::mr::limiting_resource_adaptor>;

@@ -24,21 +24,6 @@
 namespace cumlrkt::test {
 namespace {
 
-// What raft's pool has from CUDA, in use or not.
-int64_t reserved() {
-  auto current = rmm::mr::get_current_device_resource_ref();
-  const auto* pool =
-      cuda::mr::resource_cast<rmm::mr::cuda_async_memory_resource>(&current);
-  std::uint64_t bytes = 0;
-  if (pool == nullptr ||
-      cudaMemPoolGetAttribute(pool->pool_handle(),
-                              cudaMemPoolAttrReservedMemCurrent,
-                              &bytes) != cudaSuccess) {
-    throw std::runtime_error("raft's resource is not a pool");
-  }
-  return static_cast<int64_t>(bytes);
-}
-
 // A fit of two streams, from an empty pool.
 class pooled_fit {
  public:
