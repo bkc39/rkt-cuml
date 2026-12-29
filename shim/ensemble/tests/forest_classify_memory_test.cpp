@@ -7,7 +7,6 @@
 #include <rmm/error.hpp>
 #include <rmm/mr/per_device_resource.hpp>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "cumlrkt/ensemble.h"
@@ -23,15 +22,20 @@ namespace {
 
 constexpr int64_t columns = 4;
 
-// A forest of k classes and an X of n rows that it did not see.
+struct question {
+  int64_t rows;
+  int32_t classes;
+};
+
+// A forest and an X that it did not see.
 template <typename T>
 class asked {
  public:
-  asked(int64_t n, int32_t k)
-      : call_(res_, {.d = columns, .k = k, .learnable = false}),
+  explicit asked(const question& q)
+      : call_(res_, {.d = columns, .k = q.classes, .learnable = false}),
         forest_(res_, call_),
-        x_(on_device(call_.handle(), drawn(n))),
-        view_(device_view(x_, {n, columns})) {}
+        x_(on_device(call_.handle(), drawn(q.rows))),
+        view_(device_view(x_, {q.rows, columns})) {}
 
   template <typename V>
   std::vector<V> answered(int32_t mode) {
@@ -85,13 +89,13 @@ TYPED_TEST_SUITE(ForestClassifyMemory, floats);
 TYPED_TEST(ForestClassifyMemory, LabelsTakeLessThanEveryShare) {
   CUMLRKT_REQUIRE_GPU();
   using T = TypeParam;
-  using size = std::pair<int64_t, int32_t>;
-  for (const auto& [n, k] : {size{3'000'000, 3}, size{10'000, 1000}}) {
-    SCOPED_TRACE(k);
-    asked<T> rows(n, k);
+  for (const question& q : {question{3'000'000, 3}, question{10'000, 1000}}) {
+    SCOPED_TRACE(q.classes);
+    asked<T> rows(q);
     const std::vector<int32_t> wanted = first_maxima(
-        rows.template answered<T>(CUML_ENSEMBLE_CLASSIFY_PROBA), k);
-    const std::size_t shares = static_cast<std::size_t>(n * k) * sizeof(T);
+        rows.template answered<T>(CUML_ENSEMBLE_CLASSIFY_PROBA), q.classes);
+    const std::size_t shares =
+        static_cast<std::size_t>(q.rows * q.classes) * sizeof(T);
     const capped cap(shares - 1);
     EXPECT_TRUE(rows.template answered<int32_t>(
                     CUML_ENSEMBLE_CLASSIFY_LABELS) == wanted);
@@ -122,9 +126,8 @@ class full_for_shares {
 TYPED_TEST(ForestClassifyMemory, ARefusalGivesThePoolsMemoryBack) {
   CUMLRKT_REQUIRE_GPU();
   using T = TypeParam;
-  constexpr int64_t n = 200'000;
-  constexpr int32_t k = 1000;
-  asked<T> rows(n, k);
+  constexpr question many{.rows = 200'000, .classes = 1000};
+  asked<T> rows(many);
   rows.prime();
   for (const int32_t mode : {0, 1, 2}) {
     SCOPED_TRACE(mode);
