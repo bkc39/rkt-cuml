@@ -49,7 +49,7 @@ void publish_labels(const raft::handle_t& handle, const buffer<T>& values,
 
 template <typename T>
 void classify(const raft::handle_t& handle, forest& f, const rr_view* view,
-              const rr_view* classes, int32_t mode, rr_deposit* out) {
+              int32_t mode, const rr_view* classes, rr_deposit* out) {
   const auto x = cumlrkt::rows_of<T, int64_t>(view, "X", raftrkt::any_extent,
                                               f.shape().n_features);
   cumlrkt::require_some("X", "row", x.n);
@@ -85,14 +85,13 @@ int cuml_ensemble_forest_classify(void* handle, const rr_view* model,
   return cumlrkt::guarded(handle,
                           {{"model", model}, {"X", X}, {"classes", classes}},
                           [&](const raft::handle_t& h) {
-                            raftrkt::require(out, "out");
                             require_mode(mode);
                             const auto used = cumlrkt::use_model<forest>(
                                 model, "model", forest_kind, stream_of(h));
                             if (used->shape().dtype == RR_DTYPE_FLOAT32) {
-                              classify<float>(h, *used, X, classes, mode, out);
+                              classify<float>(h, *used, X, mode, classes, out);
                             } else {
-                              classify<double>(h, *used, X, classes, mode, out);
+                              classify<double>(h, *used, X, mode, classes, out);
                             }
                           });
 }

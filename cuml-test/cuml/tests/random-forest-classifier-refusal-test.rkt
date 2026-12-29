@@ -117,7 +117,8 @@
     ["X: row 0, column 2: expected a finite value, got nan" (X . ,(with-cell features 0 2 +nan.0))]))
 
 (define before-rows
-  `(["X: expected a device-matrix of float32 or float64, got 'X"
+  `(["y: expected 40 elements, got 2" (y . (5 5)) (class-weight . ,(hash 0 1.0))]
+    ["X: expected a device-matrix of float32 or float64, got 'X"
      (on-gpu . X)
      (y . q)
      (n-estimators . 0)]
