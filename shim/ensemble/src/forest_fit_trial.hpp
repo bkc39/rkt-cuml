@@ -97,8 +97,7 @@ inline void trim_pool() {
   }
 }
 
-// Trims the pool on a refusal alone: what a trial that succeeds has freed is
-// the fit's.
+// Never trims the pool: what a trial that succeeds has freed is the fit's.
 inline void require_room(
     const raft::handle_t& handle, const forest_size& size,
     const host_resource& pinned = rmm::mr::pinned_host_memory_resource{}) {
@@ -107,7 +106,6 @@ inline void require_room(
     try_blocks(handle, size, pinned);
   } catch (const no_room&) {
     settle_streams(handle, size.streams);
-    trim_pool();
     throw;
   }
   settle_streams(handle, size.streams);

@@ -4378,13 +4378,15 @@ that can fail is therefore settled before it:
 | options, and what cuML makes of them | `forest_options.cpp` |
 | shapes, codes, X, weights, sizes; the result is a `training` | `forest_fit_checks.cpp`, `forest_weights.cu` |
 | the blocks that the fit will allocate, and the message when they do not fit | `forest_fit_footprint.hpp` |
-| allocating them all at once, then freeing them; giving the pool's memory back | `forest_fit_trial.hpp` |
+| allocating them all at once, then freeing them | `forest_fit_trial.hpp` |
+| the least that the host will hold, against its memory | `forest_fit_host.hpp` |
 | the stream pool, the trial and the fit | `forest_fit.hpp` (`grow`) |
-| the device's lock, from the first check until the forest is published | `forest_fit.hpp` (`fit_alone`) |
+| the device's lock, from the first check until the forest is published; giving the pool's memory back | `forest_fit.hpp` (`fit_alone`) |
 
 What still ends the process: device or pinned memory that another thread or
-process takes between the trial and the end of the fit, a host `bad_alloc`, and
-a CUDA launch or driver error.
+process takes between the trial and the end of the fit, a host `bad_alloc` or
+the OOM killer where the forest is larger than its least, and a CUDA launch or
+driver error.
 
 | id | question | taken | alternative |
 |---|---|---|---|
@@ -4398,6 +4400,7 @@ a CUDA launch or driver error.
 | E2-h | Two fits at once on a device | The second waits in its job before its checks, so a bad option of its own is refused only after the first fit. Its checks allocate (8 bytes a row for weights), and could take what the first one's trial found. | |
 | E2-i | The largest weights | Their sum is at most half of float64's maximum: cuML adds them in another order. | |
 | E2-j | `max-samples` of nearly 2³¹ rows | At most 2³¹ − 128 are drawn: the next float32 is past cuML's int. | |
+| E2-k | More trees than the host holds | Refused before the data are read, when the least that the trees need is more than the machine's memory: cuML's record, Treelite's tree, and one node with its values for each. Linux would grant it and then kill the process. | |
 
 ### Probes
 
@@ -4414,9 +4417,9 @@ a CUDA launch or driver error.
   both at 2 × 10⁶ rows. The estimate allows 0.25 for each row and slot, and
   64 KiB.
 - **What the pool keeps.** A refusal of 879 MiB left 576 MiB in raft's pool, and
-  a fit 904 MiB. `trim_pool` gives it back after a refusal, and after the trees
-  are grown, before nvForest loads them. It never runs between a trial that
-  succeeds and its fit. For 785 MiB it takes 45 ms, and the next fit 20 ms more;
+  a fit 904 MiB. `fit_alone` trims it after a refusal, and after the trees are
+  grown, before nvForest loads them; both times once the weights are freed. It
+  never trims between a trial that succeeds and its fit. For 785 MiB it takes 45 ms, and the next fit 20 ms more;
   a fit of 16 MiB pays nothing measurable.
 - **A full pool.** In a CUDA pool with a hard limit just above the estimate, 240
   of 240 fits ran. In one of 512 MiB cut up by random live blocks, 1,094 random

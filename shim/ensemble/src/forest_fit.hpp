@@ -11,6 +11,7 @@
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream_pool.hpp>
 #include <rmm/cuda_stream_pool.hpp>
+#include <rmm/mr/pinned_host_memory_resource.hpp>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -68,15 +69,36 @@ void run_region(const raft::handle_t& handle, const training<T, L>& t,
 }
 
 template <typename T, typename L>
-fitted<T> grow(const raft::handle_t& handle, const training<T, L>& t) {
+fitted<T> grow(
+    const raft::handle_t& handle, const training<T, L>& t,
+    const host_resource& pinned = rmm::mr::pinned_host_memory_resource{}) {
   const raft::handle_t own = with_streams(handle, t.size.streams);
   fitted<T> out{nullptr, std::vector<T>(static_cast<std::size_t>(t.size.d))};
   TreeliteModelHandle model = nullptr;
-  require_room(own, t.size);
+  require_room(own, t.size, pinned);
   run_region(own, t, &model, out.importances.data());
   out.model.reset(static_cast<treelite::Model*>(model));
   settle_streams(own, t.size.streams);
-  trim_pool();
+  return out;
+}
+
+// Runs what allocates, and gives the pool's memory back once it has freed all
+// that it held, whether it returns or throws.
+template <typename Run>
+auto then_trimmed(const raft::handle_t& handle, Run&& run) {
+  const auto trim = [&] {
+    settle(handle);
+    trim_pool();
+  };
+  auto out = [&] {
+    try {
+      return std::forward<Run>(run)();
+    } catch (...) {
+      trim();
+      throw;
+    }
+  }();
+  trim();
   return out;
 }
 
@@ -84,9 +106,14 @@ fitted<T> grow(const raft::handle_t& handle, const training<T, L>& t) {
 // whatever another fit allocates, its checks included, could be the memory that
 // this one's trial found.
 template <typename Check, typename Publish>
-void fit_alone(const raft::handle_t& handle, Check&& check, Publish&& publish) {
+void fit_alone(
+    const raft::handle_t& handle, Check&& check, Publish&& publish,
+    const host_resource& pinned = rmm::mr::pinned_host_memory_resource{}) {
   const std::lock_guard<std::mutex> alone{fit_lock(raftrkt::device_of(handle))};
-  auto grown = grow(handle, std::forward<Check>(check)());
+  auto grown = then_trimmed(handle, [&] {
+    const auto checked = std::forward<Check>(check)();
+    return grow(handle, checked, pinned);
+  });
   std::forward<Publish>(publish)(std::move(grown));
 }
 
