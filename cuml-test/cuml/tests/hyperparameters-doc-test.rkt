@@ -399,16 +399,16 @@
                                '(affinity))
                          (estimator-entry 'spectral-embedding spectral-embedding)))
    (supervised-table-bindings 'linear-regression
-                          linear-regression-params
-                          linear-regression-keys
-                          linear-regression-fit
-                          linear-regression)
+                              linear-regression-params
+                              linear-regression-keys
+                              linear-regression-fit
+                              linear-regression)
    (supervised-table-bindings 'ridge ridge-params ridge-keys ridge-fit ridge)
    (supervised-table-bindings 'elastic-net
-                          elastic-net-params
-                          elastic-net-keys
-                          elastic-net-fit
-                          elastic-net)
+                              elastic-net-params
+                              elastic-net-keys
+                              elastic-net-fit
+                              elastic-net)
    (supervised-table-bindings 'lasso lasso-params lasso-keys lasso-fit lasso)
    (supervised-table-bindings 'random-forest-classifier
                               random-forest-classifier-params

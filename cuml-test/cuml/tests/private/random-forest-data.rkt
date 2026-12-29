@@ -24,6 +24,7 @@
          grid-problem
          grown-of
          problem-rows
+         real-weights
          result->host-forest)
 
 (struct problem (features codes n-classes) #:transparent)
@@ -71,6 +72,10 @@
                 (for/list ([row (in-list (problem-features p))]
                            [i (in-list order)])
                   (append row (list (eighths i))))]))
+
+(define (real-weights n)
+  (for/list ([i (in-range n)])
+    (/ 1.0 (+ 1 (modulo (* 7 i) 11)))))
 
 ;; Sums of them are exact in either dtype.
 (define (dyadic-weights n seed #:zeros? [zeros? #f])

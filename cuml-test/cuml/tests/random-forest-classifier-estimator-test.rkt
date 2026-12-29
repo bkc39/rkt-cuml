@@ -128,11 +128,9 @@
         (fit X symbols)
         random-forest-classifier-model
         grown-of))
-  (check-equal? (grown)
-                (grown-of (random-forest-classifier-fit X
-                                                        symbols
-                                                        #:n-estimators 4
-                                                        #:class-weight heavy)))
+  (check-equal?
+   (grown)
+   (grown-of (random-forest-classifier-fit X symbols #:n-estimators 4 #:class-weight heavy)))
   (check-not-equal? (grown) (grown 'class-weight #f))
   (check-not-equal? (grown) (grown 'random-state 1)))
 

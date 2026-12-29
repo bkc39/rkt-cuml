@@ -12,14 +12,11 @@
                   fit-problem
                   grid-problem
                   grown-of
-                  problem-codes))
+                  problem-codes
+                  real-weights))
 
 (define dtypes '(float32 float64))
 (define rows 200)
-
-(define (real-weights n)
-  (for/list ([i (in-range n)])
-    (/ 1.0 (+ 1 (modulo (* 7 i) 11)))))
 
 (define schedules
   '((1 1 row-major) (1 4096 col-major) (2 7 row-major) (4 100 col-major) (4 4096 row-major)))

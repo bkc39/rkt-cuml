@@ -1,6 +1,10 @@
 #lang racket/base
 
-(require (only-in cuml native-model-released? with-native-models)
+(require (only-in cuml
+                  native-model-released?
+                  random-forest-classifier
+                  random-forest-classifier-model
+                  with-native-models)
          (only-in cuml/ensemble
                   bytes->forest-model
                   forest-model->bytes
@@ -17,6 +21,7 @@
                   random-forest-classifier-result-classes
                   random-forest-classifier-result-feature-importances
                   random-forest-classifier-result-forest)
+         (only-in cuml/estimator fit fitted? predict score)
          (only-in racket/file file->bytes)
          (only-in rackunit check-equal? check-true check-within test-case)
          (only-in raft device-matrix->list* device-vector->list list*->device-matrix)
@@ -79,3 +84,20 @@
   (define log-high '(0.0 -inf.0))
   (check-equal? (device-matrix->list* (random-forest-classifier-predict-log-proba r Xt))
                 (list log-low log-low log-low log-high log-high log-high)))
+
+(test-gpu "the manual: score the estimator, release its forest and fit it again"
+  (define Xt (list*->device-matrix '((0 0) (0 1) (1 0) (5 5) (5 6) (6 5)) #:dtype 'float32))
+  (define yt '(low low low high high high))
+  (define rf (fit (random-forest-classifier #:n-estimators 10 #:bootstrap #f) Xt yt))
+  (check-equal? (format "~a" rf)
+                "#<random-forest-classifier fitted #:n-estimators 10 #:bootstrap #f>")
+  (check-equal? (score rf Xt yt) 1.0)
+  (check-equal? (with-native-models
+                 ([forest
+                   (random-forest-classifier-result-forest (random-forest-classifier-model rf))])
+                 (predict rf Xt))
+                yt)
+  (check-cuml-error 'logic
+                    "predict: model: expected a live model, got a released one"
+                    (lambda () (predict rf Xt)))
+  (check-true (fitted? (fit rf Xt yt))))
