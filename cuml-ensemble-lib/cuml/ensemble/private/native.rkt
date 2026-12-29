@@ -31,6 +31,7 @@
          cuml-ensemble-bytes-length
          cuml-ensemble-bytes-read
          cuml-ensemble-bytes-write
+         cuml-ensemble-forest-classify-job
          cuml-ensemble-forest-dump-job
          cuml-ensemble-forest-load-job
          cuml-ensemble-forest-predict-job
@@ -93,6 +94,12 @@
             library
             "cuml_ensemble_forest_predict_job"
             (handle view view deposit _int32)
+            #:exn exn:fail:cuml)
+
+(define-job cuml-ensemble-forest-classify-job
+            library
+            "cuml_ensemble_forest_classify_job"
+            (handle view view view _int32 deposit)
             #:exn exn:fail:cuml)
 
 (define-job cuml-ensemble-model-release-job

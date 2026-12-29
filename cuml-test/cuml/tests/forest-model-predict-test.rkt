@@ -7,10 +7,9 @@
                   forest-model-predict
                   forest-model-predict-per-tree)
          (only-in racket/match match-define)
-         (only-in rackunit check-equal? check-true test-case)
+         (only-in rackunit check-equal? test-case)
          (only-in raft dtype shape)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/common-data.rkt" gamma unit-roundoff)
          (only-in "private/forest-answers.rkt"
                   answers
                   answers-leaf-ids
@@ -26,20 +25,15 @@
                   random-host-forest
                   random-rows
                   small-forest)
-         (only-in "private/forest-predict-referee.rkt"
-                  referee-average-factor
-                  referee-leaf-ids
-                  referee-output-leaves
-                  referee-per-tree
-                  referee-sums
-                  referee-transform)
+         (only-in "private/forest-predict-referee.rkt" referee-leaf-ids referee-per-tree referee-sums)
          (only-in "private/forest-referee.rkt"
                   bytes->host-forest
                   host-forest
                   host-forest->bytes
                   make-host-forest
                   split
-                  with-header))
+                  with-header)
+         (only-in "private/forest-sums.rkt" check-rows= check-values exact-sums? no-slack))
 
 (define rows 40)
 
@@ -50,67 +44,12 @@
 (define (rows-for f seed)
   (random-rows rows (forest-features f) seed))
 
-;; For each row, how far rounding may move the largest of its sums.
-(define (rounding f X)
-  (match-define (host-forest (hash-table ['n-trees n-trees] ['base-scores base-scores]) _) f)
-  (define factor (referee-average-factor f))
-  (define relative (gamma (+ n-trees 3) (unit-of f)))
-  (for/list ([row (in-list (referee-output-leaves f X))])
-    (define magnitudes
-      (for/list ([leaves (in-list row)]
-                 [base (in-list base-scores)])
-        (+ (/ (apply + (map abs leaves)) factor) (abs (inexact->exact base)))))
-    (* relative (apply max magnitudes))))
-
-(define (unit-of f)
-  (inexact->exact (unit-roundoff (forest-dtype f))))
-
-(define (exact-sums? f)
-  (define factor (referee-average-factor f))
-  (= factor (expt 2 (sub1 (integer-length (truncate factor))))))
-
-(define (identity? f)
-  (match-define (host-forest header _) f)
-  (equal? (hash-ref header 'postprocessor) "identity"))
-
-(define (check-values f X got #:slacks [slacks (rounding f X)])
-  (define ulps
-    (if (identity? f)
-        0
-        (* 16 (unit-of f))))
-  (define wanted (referee-sums f X))
-  (check-equal? (map length got) (map length wanted))
-  (for ([row (in-list got)]
-        [sums (in-list wanted)]
-        [slack (in-list slacks)]
-        [i (in-naturals)])
-    (define least (referee-transform f sums (- slack)))
-    (define most (referee-transform f sums slack))
-    (check-true (for/and ([v (in-list row)]
-                          [low (in-list least)]
-                          [high (in-list most)])
-                  (<= (* (- 1 ulps) (inexact->exact low))
-                      (inexact->exact v)
-                      (* (+ 1 ulps) (inexact->exact high))))
-                (format "row ~a: got ~e, expected ~e to ~e" i row least most))))
-
-(define (no-slack X)
-  (for/list ([_ (in-list X)])
-    0))
-
 (define (check-forests check #:of [forest-of random-host-forest])
   (for ([seed (in-range 32)])
     (test-case (format "seed ~a" seed)
       (define f (stored (forest-of seed)))
       (define X (rows-for f seed))
       (check f X (predicted f X)))))
-
-(define (check-rows= got want)
-  (check-equal? (map length got) (map length want))
-  (check-true (for/and ([g (in-list got)]
-                        [w (in-list want)])
-                (andmap = g w))
-              (format "got ~e, expected ~e" got want)))
 
 (test-gpu "each row reaches the leaf the referee walks to, whatever is missing or infinite"
   (check-forests (lambda (f X got) (check-equal? (answers-leaf-ids got) (referee-leaf-ids f X)))))
