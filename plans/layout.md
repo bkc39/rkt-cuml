@@ -4418,3 +4418,18 @@ a CUDA launch or driver error.
   the streams from its result.
 - **The forests.** E1's `forest` takes stumps, 1,000 classes and float64 with no
   change.
+
+### The classifier in Racket
+
+The second PR binds the fit and answers for it. `forest_classify` is one job for
+the labels, the probabilities and their logarithms: labels come from the
+probabilities on the device, so a tie has one rule.
+
+| id | question | taken |
+|---|---|---|
+| E2-h | `'sqrt` and `'log2` | √d / d and log₂(d) / d in float64, as Python has them. `'log2` of one column is 0 and is refused. |
+| E2-i | A NaN or an infinity at prediction | Refused. No row of the fit had one, so no split has a side for it. `forest-model-predict` still takes both. |
+| E2-j | Which settings the regressor will share | All but the criterion and the class weights: `forest-arguments/who` in `random-forest.rkt`. |
+| E2-k | A class without weight under `'balanced` | The shim refuses its code, and Racket puts the label in its place. |
+| E2-l | Predicting the training labels | Holds without bootstrap and limits when a column tells every row from the others, not for distinct rows alone: the four corners of a square with equal classes across give every split a gain of 0. |
+| E2-m | Helpers that a third family needs | Moved to `cuml-core-lib`: `drawn-seed` (from manifold's `support.rkt`), `flag/who` (from `glm.rkt`), `class-weight-value/who` and the refusal of a single class (from the SVC). |
