@@ -3,11 +3,9 @@
 #include <treelite/c_api.h>
 #include <treelite/tree.h>
 
-#include <array>
 #include <cstddef>
 #include <cuml/ensemble/randomforest.hpp>
 #include <memory>
-#include <mutex>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream_pool.hpp>
 #include <rmm/cuda_stream_pool.hpp>
@@ -17,6 +15,7 @@
 #include <vector>
 
 #include "cumlrkt/support.hpp"
+#include "fit_turn.hpp"
 #include "forest_fit_checks.hpp"
 #include "forest_fit_trial.hpp"
 #include "raftrkt/view.hpp"
@@ -28,13 +27,6 @@ struct fitted {
   std::unique_ptr<treelite::Model> model;
   std::vector<T> importances;
 };
-
-// A mutex has a trivial destructor, so a job may still wait on one at exit.
-inline std::mutex& fit_lock(int device) {
-  constexpr std::size_t most_devices = 64;
-  static std::array<std::mutex, most_devices> locks;
-  return locks.at(static_cast<std::size_t>(device) % most_devices);
-}
 
 inline raft::handle_t with_streams(const raft::handle_t& handle,
                                    int64_t streams) {
@@ -109,7 +101,7 @@ template <typename Check, typename Publish>
 void fit_alone(
     const raft::handle_t& handle, Check&& check, Publish&& publish,
     const host_resource& pinned = rmm::mr::pinned_host_memory_resource{}) {
-  const std::lock_guard<std::mutex> alone{fit_lock(raftrkt::device_of(handle))};
+  const fitting alone(raftrkt::device_of(handle));
   auto grown = then_trimmed(handle, [&] {
     const auto checked = std::forward<Check>(check)();
     return grow(handle, checked, pinned);

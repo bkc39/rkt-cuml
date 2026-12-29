@@ -87,14 +87,16 @@ inline void settle_streams(const raft::handle_t& handle, int64_t streams) {
 
 // raft's pool keeps what is freed, where no other process can have it. A
 // resource that is not raft's own keeps nothing that this could return.
-inline void trim_pool() {
+inline cudaError_t try_trim() {
   auto current = rmm::mr::get_current_device_resource_ref();
   const auto* pool =
       cuda::mr::resource_cast<rmm::mr::cuda_async_memory_resource>(&current);
-  if (pool != nullptr) {
-    raftrkt::cuda_check(cudaMemPoolTrimTo(pool->pool_handle(), 0),
-                        "cudaMemPoolTrimTo");
-  }
+  return pool == nullptr ? cudaSuccess
+                         : cudaMemPoolTrimTo(pool->pool_handle(), 0);
+}
+
+inline void trim_pool() {
+  raftrkt::cuda_check(try_trim(), "cudaMemPoolTrimTo");
 }
 
 // Never trims the pool: what a trial that succeeds has freed is the fit's.

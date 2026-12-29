@@ -4381,7 +4381,7 @@ that can fail is therefore settled before it:
 | allocating them all at once, then freeing them | `forest_fit_trial.hpp` |
 | the least that the host will hold, against its memory | `forest_fit_host.hpp` |
 | the stream pool, the trial and the fit | `forest_fit.hpp` (`grow`) |
-| the device's lock, from the first check until the forest is published; giving the pool's memory back | `forest_fit.hpp` (`fit_alone`) |
+| the device's lock, from the first check until the forest is published; giving the pool's memory back | `forest_fit.hpp` (`fit_alone`), `fit_turn.hpp` |
 
 What still ends the process: device or pinned memory that another thread or
 process takes between the trial and the end of the fit, a host `bad_alloc` or
@@ -4451,4 +4451,5 @@ probabilities on the device, so a tie has one rule.
 | E2-o | A class without weight under `'balanced` | The fit's job answers its code and fits nothing, as `svc_fit` does, and Racket refuses the label. |
 | E2-p | Predicting the training labels | Holds without bootstrap and limits when a column tells every row from the others and `n-bins` is at least the number of rows: 200 such rows miss some at 128 bins and none at 1,024. Distinct rows are not enough: the four corners of a square with equal classes across give every split a gain of 0. |
 | E2-q | Helpers that a third family needs | Moved to `cuml-core-lib`: `drawn-seed` (from manifold's `support.rkt`), `flag/who` (from `glm.rkt`), `class-weight-value/who` and the refusal of a single class (from the SVC). |
-| E2-r | The memory of a prediction | Labels are taken from 2²² shares at a time, so they need no more for more rows; the probabilities need theirs. A prediction that runs out, `forest_predict`'s too, trims raft's pool as a fit does (`trimmed_when_full.hpp`), but not while a fit holds the device's lock: the fit counts on that memory, and trims the pool itself. |
+| E2-r | The memory of a prediction | Labels are taken from 2²² shares at a time, so they need no more for more rows; the probabilities need theirs. A prediction that runs out, `forest_predict`'s too, trims raft's pool as a fit does (`trimmed_when_full.hpp`), but not while a fit has the device: the fit counts on that memory. Its trim is then due, and made when the fit's turn ends (`fit_turn.hpp`). |
+| E2-s | How far entropy may miss the best split | Derived, in the laws: a chosen split's gain is within (16 log₂ k + 3k + 5) ε of the best, to first order in u = ε/2. In `EntropyGain` a term's roundings are the log (2u), log 2 (2u), the division, both products and 1/n: 8u of the term. The children's terms add up to at most log₂ k, and so does the parent's: 16u log₂ k. A log's argument is off by 2u, so its term by 2u / ln 2 of its share of the rows, for children and parent: 4u / ln 2. The other 3k − 1 additions round sums that stay in [−1, 1]: after each class the sum is that class's part of the information, which is not negative and at most 1 bit in all, and a class's two child terms take at most 0.54 from it. One gain is off by at most (16 log₂ k + 3k + 4.78) u, and two are compared. Assumed: a log within 1 ulp, IEEE division, no weights and counts below 2²⁴. |

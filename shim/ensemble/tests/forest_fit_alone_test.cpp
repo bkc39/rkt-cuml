@@ -165,7 +165,8 @@ TEST(ForestFitAlone, TheForestIsPublishedUnderTheLock) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   const fit_call<float> call(res, {});
-  std::mutex& lock = ensemble::fit_lock(raftrkt::device_of(call.handle()));
+  std::mutex& lock =
+      ensemble::fit_turn_of(raftrkt::device_of(call.handle())).alone;
   const auto another_thread_gets_it = [&] {
     bool got = false;
     std::thread([&] {

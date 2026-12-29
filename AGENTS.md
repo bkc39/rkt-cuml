@@ -219,7 +219,7 @@ be the memory that another fit's trial found. Inside it, `grow` allocates every
 block that the fit will (`forest_fit_footprint.hpp`), frees them and fits. A new
 allocation in libcuml must join that list: `forest_fit_memory_test.cpp` compares
 it with the peak. `fit_alone` trims raft's pool once the training data are freed;
-trim nowhere else, least of all between a trial and its fit. Run a fit that may
+trim elsewhere through `trimmed_when_full`, never between a trial and its fit. Run a fit that may
 break these rules in a process of its own.
 
 Prediction (`forest_predict.hpp`): nvForest indexes in uint32 and returns
