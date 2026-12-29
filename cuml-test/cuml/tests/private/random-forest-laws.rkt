@@ -133,12 +133,16 @@
      (<= (abs (- (inexact->exact got) want)) (ulp dt want))]))
 
 ;; How far below the best a chosen split's gain may be, by the rounding of the
-;; two gains that cuML compares.
+;; two gains that cuML compares. For entropy, to first order in u = eps/2
+;; (EntropyGain in objectives.cuh): each term is off by 8u of itself, and the
+;; children's terms and the parent's each add up to at most log2 k; their logs'
+;; arguments are off by 2u, which is 4u / ln 2 over all; and 3k - 1 additions,
+;; whose sums stay in [-1, 1], add u each. Twice that is under this.
 (define (gain-slack criterion k dt)
   (define ulps
     (match criterion
       ['gini (min 32 (+ (* 3 k) 12))]
-      ['entropy (* 32 (inexact->exact (/ (log k) (log 2))))]))
+      ['entropy (+ (* 16 (inexact->exact (log k 2))) (* 3 k) 5)]))
   (* ulps (machine-epsilon dt)))
 
 (define (check-splits p r criterion dt #:least [least 1] #:to-split [to-split 2] #:gain [floor 0])

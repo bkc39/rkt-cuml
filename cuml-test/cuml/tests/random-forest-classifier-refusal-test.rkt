@@ -11,7 +11,7 @@
          (only-in ffi/unsafe void/reference-sink)
          (only-in racket/dict in-dict)
          (only-in racket/hash hash-union)
-         (only-in racket/list drop index-of list-set make-list take)
+         (only-in racket/list drop index-of list-set make-list range take)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? test-case)
          (only-in raft device-matrix device-vector list*->device-matrix list->device-vector)
@@ -206,11 +206,13 @@
 
 ;; X has a NaN, so that no fit starts even where this check is lost.
 (test-gpu "more trees than the host's memory holds are refused before X is read"
+  (define classes 8192)
+  (define X (list*->device-matrix (make-list classes '(+nan.0)) #:dtype 'float32))
   (check-cuml-error
    'out-of-memory
    (prefixed "random-forest-classifier-fit: needs at least "
              #px"^[0-9.]+ GiB of host memory for 2147483647 trees; lower #:n-estimators$")
-   (lambda () (fit-of (hasheq 'n-estimators 2147483647 'X (with-cell features 0 0 +nan.0))))))
+   (lambda () (random-forest-classifier-fit X (range classes) #:n-estimators 2147483647))))
 
 (test-gpu "an X that holds no floats is refused before its labels are read"
   (for ([X (in-list (list (device-matrix 40 4 #:dtype 'int32) (device-vector 40 #:dtype 'float32)))])
