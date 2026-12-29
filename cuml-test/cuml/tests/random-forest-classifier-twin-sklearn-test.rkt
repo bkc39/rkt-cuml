@@ -5,6 +5,7 @@
          (only-in racket/list first partition range)
          (only-in racket/match match-define)
          (only-in rackunit check-equal? check-true test-case)
+         (only-in threading ~>)
          (only-in "private/common-data.rkt" columns-of seeded)
          (only-in "private/linear-data.rkt" dtypes on-matrix)
          (only-in "private/python-env.rkt" test-twin)
@@ -14,7 +15,7 @@
                   problem
                   problem-features
                   result->host-forest)
-         (only-in "private/random-forest-laws.rkt" gain-slack)
+         (only-in "private/random-forest-laws.rkt" exhaustive gain-slack)
          (only-in "private/random-forest-referee.rkt" tree-visits visit visit-gain)
          (only-in "private/random-forest-twin-data.rkt"
                   fitted
@@ -23,7 +24,7 @@
                   sklearn-answers
                   trial))
 
-(define exhaustive (hasheq 'n-estimators 2 'bootstrap #f 'max-features #f))
+(define random-state (random 4294967087))
 
 (define distinct
   (for*/list ([k (in-list class-counts)]
@@ -34,7 +35,7 @@
 (define (trials-of fixtures)
   (for*/list ([f (in-list fixtures)]
               [criterion (in-list '(gini entropy))])
-    (trial f (hash-set exhaustive 'split-criterion criterion) #f)))
+    (trial f (hash-set* exhaustive 'split-criterion criterion 'random-state random-state) #f)))
 
 (define (for-each-trial fixtures check)
   (define trials (trials-of fixtures))
@@ -42,7 +43,11 @@
     (for ([t (in-list trials)]
           [theirs (in-list (sklearn-answers dt trials))])
       (match-define (trial (fixture name _ _ _ _) options _) t)
-      (test-case (format "~a ~a ~a" name dt (hash-ref options 'split-criterion))
+      (test-case (format "~a ~a ~a, random-state ~a"
+                         name
+                         dt
+                         (hash-ref options 'split-criterion)
+                         random-state)
         (check dt t (fitted dt t) theirs)))))
 
 (define (check-labels dt t rf theirs)
@@ -69,7 +74,7 @@
                     (define (gain v)
                       (visit-gain criterion v classes k))
                     (define visits
-                      (tree-visits (result->host-forest (random-forest-classifier-model rf)) rows))
+                      (~> rf random-forest-classifier-model result->host-forest (tree-visits rows)))
                     (for ([tree (in-list visits)]
                           [feature (in-list (hash-ref theirs 'features))]
                           [threshold (in-list (hash-ref theirs 'thresholds))])

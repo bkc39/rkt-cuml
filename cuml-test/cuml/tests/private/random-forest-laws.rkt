@@ -43,7 +43,8 @@
                   visit-rows
                   visit-share))
 
-(provide gain-slack
+(provide exhaustive
+         gain-slack
          test-forest-laws)
 
 (define two-seeds '(0 1))

@@ -25,7 +25,9 @@
          grown-of
          problem-rows
          real-weights
-         result->host-forest)
+         result->host-forest
+         wide-columns
+         wide-problem)
 
 (struct problem (features codes n-classes) #:transparent)
 
@@ -61,6 +63,18 @@
                        (map eighths row))
                      codes
                      k))))
+
+(define wide-columns 22)
+
+(define (wide-problem n)
+  (define p (grid-problem n 3 2))
+  (define features
+    (for/list ([row (in-list (problem-features p))]
+               [i (in-naturals 1)])
+      (append row
+              (for/list ([j (in-range columns wide-columns)])
+                (/ (modulo (* i (sub1 j)) 29) 8.0)))))
+  (struct-copy problem p [features features]))
 
 ;; Its last column tells every row from the others.
 (define (distinct-problem n k seed)

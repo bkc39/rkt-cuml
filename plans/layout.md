@@ -4465,6 +4465,6 @@ cancer, iris and wine.
 
 | id | question | taken |
 |---|---|---|
-| E2-t | An integer `max-features` against Python | It crosses as (m + 1/2) / d, as E2-a gives exactly m columns. One test pins the difference: Python's 13 of 22 columns are our 12. |
+| E2-t | An integer `max-features` against Python | It crosses as (m + 1/2) / d, and as 1 for m = d, since E2-a gives exactly m columns. Python's 13 of 22 columns are our 12; its 13.5 / 22 are our 13. |
 | E2-u | Releasing an estimator's forest | `with-native-models` on the forest of its model, as for any native model; no release of its own. `fitted?` stays true, the predictions and `score` are refused, and a new fit has a forest of its own. |
 | E2-v | scikit-learn | Two laws that no seed breaks: without bootstrap both predict the training labels, with root gains within the rounding of ours; and both label a point inside a blob's bounding box as the blob when every axis separates the two. No bound on accuracy holds for every seed. |

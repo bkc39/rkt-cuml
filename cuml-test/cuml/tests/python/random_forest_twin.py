@@ -29,7 +29,8 @@ def problem(fixtures, case):
 
 def cuml_fit(fixtures, case):
     X, y, query = problem(fixtures, case)
-    w = from_bits(case["weights"], case["dtype"]) if case["weights"] else None
+    given = case["weights"]
+    w = None if given is None else from_bits(given, case["dtype"])
     m = RandomForestClassifier(**settings(case)).fit(cp.asarray(X), y, sample_weight=w)
     out = {
         "bytes": base64.b64encode(m.as_treelite().serialize_bytes()).decode(),

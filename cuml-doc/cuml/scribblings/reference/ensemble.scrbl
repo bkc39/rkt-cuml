@@ -18,7 +18,8 @@
 
 @title[#:tag "ensemble"]{Tree ensembles}
 
-@defmodule[cuml/ensemble]
+@defmodule[cuml/ensemble #:no-declare]
+@declare-exporting[cuml/ensemble cuml]
 
 A @deftech{forest model} is a fitted set of decision trees, held on the GPU for
 prediction. It is a @tech{native model}: release it with
@@ -214,8 +215,8 @@ memory meanwhile, ends the process.}
           [#:n-streams n-streams #,int32-count 4]
           [#:max-batch-size max-batch-size #,int32-count 4096])
          (and/c hash? hash-eq? immutable?)]{
-The hyperparameters of @racket[random-forest-classifier-fit], as
-@racket[kmeans-params].}
+The hyperparameters of @racket[random-forest-classifier-fit] and
+@racket[random-forest-classifier], as @racket[kmeans-params].}
 
 @defstruct*[random-forest-classifier-result ([forest forest-model?]
                                              [classes list?]

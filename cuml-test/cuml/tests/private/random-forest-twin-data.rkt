@@ -16,9 +16,8 @@
                   score)
          (only-in json json-null)
          (only-in net/base64 base64-decode)
-         (only-in racket/list cartesian-product first remove-duplicates split-at)
+         (only-in racket/list cartesian-product first remove-duplicates)
          (only-in racket/match match* match-define struct*)
-         (only-in racket/promise delay force)
          (only-in racket/runtime-path define-runtime-path)
          (only-in racket/sequence in-slice)
          (only-in rackunit check-equal? check-true test-case)
@@ -30,6 +29,7 @@
          (only-in "python-env.rkt"
                   floats->bits
                   matrix->bits
+                  or-null
                   python-sklearn-version
                   test-twin
                   twin-default-params
@@ -51,8 +51,9 @@
          problem->fixture
          python-answers
          sklearn-answers
-         test-python-twins
-         test-real-twins)
+         test-option-twins
+         test-real-twins
+         test-weighted-twins)
 
 (define-runtime-path script "../python/random_forest_twin.py")
 
@@ -70,20 +71,20 @@
 (define (fixture-columns f)
   (length (first (fixture-features f))))
 
-(define (wide-rows features seed)
+(define (doubled-rows features seed)
   (seeded seed
           (lambda ()
             (for/list ([row (in-list features)])
               (append row (map (lambda (v) (+ v (random))) row))))))
 
-(define (wide-problem n k seed)
+(define (doubled-problem n k seed)
   (define p (grid-problem n k seed))
-  (struct-copy problem p [features (wide-rows (problem-features p) seed)]))
+  (struct-copy problem p [features (doubled-rows (problem-features p) seed)]))
 
 (define (synthetic k)
   (problem->fixture (string->symbol (format "k~a" k))
-                    (wide-problem rows k k)
-                    (problem-features (wide-problem query-rows k (+ 100 k)))))
+                    (doubled-problem rows k k)
+                    (problem-features (doubled-problem query-rows k (+ 100 k)))))
 
 (define fixtures (map synthetic '(2 3 10)))
 
@@ -137,12 +138,12 @@
   (~> key symbol->string (regexp-replace* #rx"-" _ "_") string->symbol))
 
 ;; (m + 1/2) / d asks cuML for m columns, where the m / d that Python sends for
-;; an integer can ask for m - 1.
+;; an integer can ask for m - 1. cuML refuses a ratio above 1.
 (define (python-value key v columns)
   (match* (key v)
     [('bootstrap _) v]
     [(_ #f) (json-null)]
-    [('max-features (? exact-integer? m)) (exact->inexact (/ (+ m 1/2) columns))]
+    [('max-features (? exact-integer? m)) (exact->inexact (min 1 (/ (+ m 1/2) columns)))]
     [(_ (? symbol?)) (symbol->string v)]
     [(_ (? hash?))
      (for/list ([(label weight) (in-hash v)])
@@ -160,7 +161,7 @@
           'dtype (symbol->string dt)
           'fixture (symbol->string (fixture-name f))
           'settings (settings t)
-          'weights (and weights (floats->bits dt weights))))
+          'weights (or-null (and weights (floats->bits dt weights)))))
 
 (define (sent dt f)
   (hasheq 'columns (fixture-columns f)
@@ -179,7 +180,11 @@
                 #:expected-sklearn sklearn))
 
 (define (sklearn-answers dt trials)
-  (answers "sklearn-fit" dt trials #:expected-sklearn python-sklearn-version))
+  (answers "sklearn-fit"
+           dt
+           trials
+           #:settings (lambda (t) (hash-remove (python-settings t) 'n_streams))
+           #:expected-sklearn python-sklearn-version))
 
 (define (bytes-in theirs)
   (~> theirs (hash-ref 'bytes) string->bytes/latin-1 base64-decode))
@@ -208,7 +213,7 @@
     (random-forest-classifier-model rf))
   (define Q (on-matrix query dt))
   (define (bits answer)
-    (matrix->bits dt (device-matrix->list* (answer rf Q))))
+    (~> (answer rf Q) device-matrix->list* (matrix->bits dt _)))
   (check-true (equal? (forest-bytes rf) (bytes-in theirs)) "the forests differ")
   (check-equal? (floats->bits dt (device-vector->list importances))
                 (hash-ref theirs 'importances_bits))
@@ -225,20 +230,21 @@
     (test-case (format "~a ~a ~e~a" name dt options (if weights ", weighted" ""))
       (check-python dt t theirs))))
 
-(define (test-python-twins dt)
-  (define all-theirs
-    (delay
-      (python-answers dt (append option-trials weighted-trials))))
-  (define (theirs)
-    (split-at (force all-theirs) (length option-trials)))
-  (test-twin (format "each option grows Python's forest, and one of its own, ~a" dt)
-    (define-values (by-option _) (theirs))
-    (check-python-twins dt option-trials by-option)
-    (for ([forests (in-slice (length options) (map bytes-in by-option))])
-      (check-equal? (length (remove-duplicates forests)) (length options))))
+(define (test-option-twins dt names)
+  (define trials
+    (for/list ([t (in-list option-trials)]
+               #:when (memq (fixture-name (trial-fixture t)) names))
+      t))
+  (test-twin (format "each option grows Python's forest, and one of its own, ~a ~a" names dt)
+    (define all-theirs (python-answers dt trials))
+    (check-python-twins dt trials all-theirs)
+    (check-equal? (length trials) (* (length names) (length options)))
+    (for ([forests (in-slice (length options) (map bytes-in all-theirs))])
+      (check-equal? (length (remove-duplicates forests)) (length options)))))
+
+(define (test-weighted-twins dt)
   (test-twin (format "weights and batches grow Python's forest, ~a" dt)
-    (define-values (_ by-weight) (theirs))
-    (check-python-twins dt weighted-trials by-weight)))
+    (check-python-twins dt weighted-trials (python-answers dt weighted-trials))))
 
 (define (real name response . excluded)
   (match-define (labelled c labels _) (labelled-set name response excluded))
