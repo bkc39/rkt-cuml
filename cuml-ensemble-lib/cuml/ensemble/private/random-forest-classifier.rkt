@@ -58,11 +58,6 @@
          random-forest-classifier-predict-proba/who
          random-forest-classifier-predict/who)
 
-(define (importances-of? forest v)
-  (and (device-vector? v)
-       (eq? (dtype v) (forest-model-dtype forest))
-       (equal? (shape v) (list (forest-model-n-features forest)))))
-
 (struct random-forest-classifier-result (forest classes label-kind feature-importances)
   #:guard
   (lambda (forest classes kind importances name)
@@ -82,7 +77,9 @@
                     (length classes))]
       [(not (increasing-classes? kind classes))
        (logic-error "~a: classes: expected distinct labels in increasing order, got ~e" name classes)]
-      [(not (importances-of? forest importances))
+      [(not (and (device-vector? importances)
+                 (eq? (dtype importances) (forest-model-dtype forest))
+                 (equal? (shape importances) (list (forest-model-n-features forest)))))
        (logic-error "~a: feature-importances: expected a device-vector of ~a ~a, got ~e"
                     name
                     (forest-model-n-features forest)

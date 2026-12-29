@@ -274,8 +274,8 @@
 
 (test-gpu "a result is built only from parts that fit its forest"
   (define r (small-fit))
-  (match-define (random-forest-classifier-result fitted labels own-kind importances) r)
-  (define (refused message forest classes kind [importances importances])
+  (match-define (random-forest-classifier-result fitted labels own-kind own-importances) r)
+  (define (refused message forest classes kind [importances own-importances])
     (check-cuml-error 'logic
                       (string-append "random-forest-classifier-result: " message)
                       (lambda () (random-forest-classifier-result forest classes kind importances))))

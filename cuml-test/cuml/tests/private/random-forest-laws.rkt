@@ -353,12 +353,12 @@
       (for/list ([i (in-range 200)])
         (modulo i 2)))
     (define alternating (problem (map list (range 200.0)) codes 2))
-    (define (answers n-bins)
+    (define (relearned n-bins)
       (training-answers alternating
                         (fit-problem alternating dt (hash-set unlimited 'n-bins n-bins))
                         dt))
-    (check-not-equal? (answers 128) codes)
-    (check-equal? (answers 1024) codes))
+    (check-not-equal? (relearned 128) codes)
+    (check-equal? (relearned 1024) codes))
 
   (test-gpu (format "a node whose every split gains nothing stays a leaf, ~a" dt)
     (define corners (problem '((0.0 0.0) (0.0 1.0) (1.0 0.0) (1.0 1.0)) '(0 1 1 0) 2))
