@@ -82,14 +82,18 @@ int cuml_ensemble_random_forest_classifier_fit(
         const fit_views views{X, codes, sample_weight, class_weight};
         cumlrkt::on_floats(X, "X", [&](auto tag) {
           using T = decltype(tag);
-          publish_fitted(
+          fit_alone(
               h,
-              grow(h, checked_classification<T>(h, views, n_classes,
-                                                balanced != 0, options)),
-              forest_out,
-              {dtype, task, n_trees, n_features, n_outputs, leaf_size,
-               opaque_bytes},
-              importances_out);
+              [&] {
+                return checked_classification<T>(h, views, n_classes,
+                                                 balanced != 0, options);
+              },
+              [&](fitted<T>&& grown) {
+                publish_fitted(h, std::move(grown), forest_out,
+                               {dtype, task, n_trees, n_features, n_outputs,
+                                leaf_size, opaque_bytes},
+                               importances_out);
+              });
         });
       });
 }

@@ -1,9 +1,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cuda/memory_resource>
+#include <cuda/stream>
 #include <ostream>
 #include <raft/core/handle.hpp>
 #include <rmm/mr/limiting_resource_adaptor.hpp>
@@ -11,7 +13,6 @@
 #include <rmm/mr/pinned_host_memory_resource.hpp>
 #include <rmm/mr/statistics_resource_adaptor.hpp>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -20,7 +21,9 @@
 #include "forest_fit_fixture.hpp"
 #include "forest_fit_footprint.hpp"
 #include "forest_fit_trial.hpp"
+#include "forest_memory_fixture.hpp"
 #include "forest_model.hpp"
+#include "forest_options.hpp"
 #include "raftrkt/core.h"
 
 namespace cumlrkt::test {
@@ -28,59 +31,6 @@ namespace {
 
 using ensemble::memory;
 using ensemble::total;
-using device_resource = cuda::mr::any_resource<cuda::mr::device_accessible>;
-
-// Puts an adaptor over the resource that the fits really use.
-template <typename Adaptor>
-class adapted {
- public:
-  template <typename... Args>
-  explicit adapted(Args... args)
-      : previous_(rmm::mr::get_current_device_resource_ref()),
-        adaptor(previous_, args...) {
-    rmm::mr::set_current_device_resource(adaptor);
-  }
-  ~adapted() {
-    rmm::mr::set_current_device_resource(std::move(previous_));
-  }
-  adapted(const adapted&) = delete;
-  adapted& operator=(const adapted&) = delete;
-  adapted(adapted&&) = delete;
-  adapted& operator=(adapted&&) = delete;
-
- private:
-  device_resource previous_;
-
- public:
-  Adaptor adaptor;
-};
-
-using metered = adapted<rmm::mr::statistics_resource_adaptor>;
-using capped = adapted<rmm::mr::limiting_resource_adaptor>;
-
-template <typename Run>
-int64_t peak_of(Run&& run) {
-  const metered meter;
-  std::forward<Run>(run)();
-  return meter.adaptor.get_bytes_counter().peak;
-}
-
-template <typename T>
-int64_t estimate(const ensemble::training<T, int32_t>& t) {
-  return total(ensemble::fit_blocks(t.size), memory::device);
-}
-
-template <typename T>
-int64_t fitted_peak(const fit_call<T>& call,
-                    const ensemble::training<T, int32_t>& checked) {
-  const raft::handle_t handle =
-      ensemble::with_streams(call.handle(), checked.size.streams);
-  std::vector<T> importances(static_cast<std::size_t>(call.shape.d));
-  forest model;
-  return peak_of([&] {
-    ensemble::run_region(handle, checked, model.out(), importances.data());
-  });
-}
 
 struct problem_kind {
   bool wide;
@@ -255,21 +205,70 @@ TEST(ForestFitEstimate, IsWithinAQuarterOfThePeakWhereHistogramsDominate) {
   }
 }
 
-// cuML gives its row buffer room for every row and then keeps those of
-// positive weight.
+// cuML gives its row buffer room for every row, copies from all of them, and
+// then keeps those of positive weight.
 TEST(ForestFitZeroWeights, TheRowsLeftOutAreCounted) {
   CUMLRKT_REQUIRE_GPU();
   constexpr std::size_t kept = 100;
-  constexpr fit_shape many_rows{.n = 50'000, .d = 2, .k = 2};
+  constexpr fit_shape many_rows{.n = 10'000'000, .d = 1, .k = 2};
   const resources res;
   fit_call<float> call(res, many_rows);
   std::vector<float> w(many_rows.n, 0);
   std::fill_n(w.begin(), kept, 1.0F);
   call.weigh(w);
   call.options.bootstrap = false;
-  call.options.n_bins = 4;
+  call.options.n_bins = 2;
+  call.options.n_streams = 1;
+  call.options.max_batch_size = 1;
   const auto checked = call.checked();
   EXPECT_LE(fitted_peak(call, checked), estimate(checked));
+}
+
+// The most that Thrust holds at once, on any stream: its buffers are bytes and
+// odd in size, and cuML's hold wider values.
+int64_t scratch_peak(const fit_call<float>& call,
+                     const ensemble::training<float, int32_t>& checked) {
+  const auto thrusts = [](std::size_t bytes) { return bytes % 2 == 1; };
+  std::atomic<int64_t> held = 0;
+  std::atomic<int64_t> most = 0;
+  const watched watch(
+      watching{.before = [](std::size_t) {},
+               .after =
+                   [&](std::size_t bytes) {
+                     if (thrusts(bytes)) {
+                       const int64_t now = held += static_cast<int64_t>(bytes);
+                       most = std::max(most.load(), now);
+                     }
+                   },
+               .freed =
+                   [&](std::size_t bytes, cuda::stream_ref /*stream*/) {
+                     held -= thrusts(bytes) ? static_cast<int64_t>(bytes) : 0;
+                   }});
+  static_cast<void>(ensemble::grow(call.handle(), checked));
+  return most;
+}
+
+// The partition's scan pads each node's rows to a block of 128 threads.
+TEST(ForestFitScratch, ItGrowsWithTheNodesOfABatch) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr fit_shape noise{.n = 100'000, .d = 21, .k = 8, .learnable = false};
+  constexpr int32_t every_node = 50'000;
+  const resources res;
+  fit_call<float> call(res, noise);
+  call.options.bootstrap = false;
+  call.options.n_bins = 2;
+  call.options.n_streams = 1;
+  call.options.n_estimators = 1;
+  const auto bound = [&](int32_t batch) {
+    call.options.max_batch_size = batch;
+    call.options.max_depth = batch == 1 ? 1 : ensemble::no_limit;
+    const auto checked = call.checked();
+    const int64_t scratch = scratch_peak(call, checked);
+    EXPECT_GT(scratch, 0);
+    EXPECT_LE(scratch, ensemble::tree_scratch(checked.size)) << batch;
+    return scratch;
+  };
+  EXPECT_GT(bound(every_node), 2 * bound(1));
 }
 
 // The cumulative weights, and each stream's draws against them.
@@ -384,38 +383,6 @@ TEST(ForestFitRefusal, TooLittlePinnedMemoryIsNamed) {
   EXPECT_NE(refusal.find("of pinned host memory for 2 streams"),
             std::string::npos)
       << refusal;
-}
-
-// Without the lock both trials pass or one is refused.
-TEST(ForestFitLock, TwoThreadsFitWhereThereIsRoomForOne) {
-  CUMLRKT_REQUIRE_GPU();
-  constexpr int rounds = 4;
-  constexpr fit_shape shape{.n = 2000, .d = 8, .k = 20};
-  const resources first;
-  const resources second;
-  const fit_call<float> one(first, shape);
-  const fit_call<float> two(second, shape);
-  const auto checked_one = one.checked();
-  const auto checked_two = two.checked();
-  const capped cap(static_cast<std::size_t>(estimate(checked_one)));
-  const auto refusals = [](const fit_call<float>& call,
-                           const ensemble::training<float, int32_t>& checked) {
-    int refused = 0;
-    for (int i = 0; i < rounds; ++i) {
-      try {
-        static_cast<void>(ensemble::grow(call.handle(), checked));
-      } catch (const ensemble::no_room&) {
-        ++refused;
-      }
-    }
-    return refused;
-  };
-  int refused_two = 0;
-  std::thread other([&] { refused_two = refusals(two, checked_two); });
-  const int refused_one = refusals(one, checked_one);
-  other.join();
-  EXPECT_EQ(refused_one, 0);
-  EXPECT_EQ(refused_two, 0);
 }
 
 }  // namespace

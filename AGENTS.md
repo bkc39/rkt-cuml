@@ -212,12 +212,14 @@ killed Racket thread cannot free bytes under it.
 
 Fitting a forest (`forest_fit.hpp`): libcuml grows trees in an OpenMP region
 that catches nothing, so an exception there ends the process, and a wrong code
-or option writes out of bounds. Reach `ML::fit_treelite` through `grow` alone,
-with a `training` that `forest_fit_checks.cpp` made. `grow` allocates every
-block that the fit will (`forest_fit_footprint.hpp`), frees them and fits, all
-under one lock for each device. A new allocation in libcuml must join that
-list: `forest_fit_memory_test.cpp` compares it with the peak. Run a fit that
-may break these rules in a process of its own.
+or option writes out of bounds. Reach `ML::fit_treelite` through `fit_alone`,
+which holds one lock for each device from the checks (`forest_fit_checks.cpp`)
+until the forest is published. Allocate nothing for a fit outside it: that could
+be the memory that another fit's trial found. Inside it, `grow` allocates every
+block that the fit will (`forest_fit_footprint.hpp`), frees them and fits. A new
+allocation in libcuml must join that list: `forest_fit_memory_test.cpp` compares
+it with the peak. Trim raft's pool after a refusal or a fit, never between a
+trial and its fit. Run a fit that may break these rules in a process of its own.
 
 Prediction (`forest_predict.hpp`): nvForest indexes in uint32 and returns
 garbage when a row's outputs do not fit a block's shared memory, without a

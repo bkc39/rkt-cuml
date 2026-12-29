@@ -64,6 +64,9 @@ inline int64_t aligned(int64_t bytes) {
 
 inline constexpr int64_t histogram_columns = 10;
 
+// Of a block of a kernel that visits the rows of a batch.
+inline constexpr int64_t threads = 128;
+
 // The most nodes whose leaf values cuML computes at once.
 inline int64_t leaf_batch(const forest_size& s) {
   constexpr int64_t most_leaf_batch = 100000;
@@ -102,10 +105,19 @@ inline int64_t quantile_scratch(const forest_size& s) {
               small_buffers});
 }
 
+// Thrust's while a tree grows, at the most: the row sampler copies from every
+// row, and the partition scans a whole block of threads for the last rows of
+// each node.
+inline int64_t tree_scratch(const forest_size& s) {
+  constexpr int64_t slots_per_byte = 4;
+  constexpr int64_t least = int64_t{64} * 1024;
+  const int64_t slots = sum({s.rows_held, product({threads, s.batch})});
+  return (slots / slots_per_byte) + least;
+}
+
 // cuML 26.12's allocations (builder.cuh, randomforest.cuh, quantiles.cuh), in
 // the order that it makes them, each rounded up to 512 bytes.
 inline std::vector<block> fit_blocks(const forest_size& s) {
-  constexpr int64_t threads = 128;
   constexpr int64_t mutex_bytes = 4;
   constexpr int64_t split_bytes = 64;
   constexpr int64_t work_item_bytes = 32;
@@ -113,8 +125,6 @@ inline std::vector<block> fit_blocks(const forest_size& s) {
   constexpr int64_t index_bytes = 8;
   constexpr int64_t range_bytes = 16;
   constexpr int64_t node_header_bytes = 24;
-  constexpr int64_t rows_per_scratch_byte = 4;
-  constexpr int64_t least_scratch = int64_t{64} * 1024;
 
   const int64_t workload =
       aligned(product({workload_bytes, 1 + s.batch + (s.rows / threads)}));
@@ -150,8 +160,7 @@ inline std::vector<block> fit_blocks(const forest_size& s) {
         product({node_header_bytes + (2 * s.value_bytes), nodes}));
     add(memory::device, stream, product({range_bytes, nodes}));
     add(memory::device, stream, product({s.value_bytes, nodes, s.outputs}));
-    add(memory::device, stream,
-        (s.rows / rows_per_scratch_byte) + least_scratch);
+    add(memory::device, stream, tree_scratch(s));
   }
   const int64_t reused = total(blocks, memory::device) - quantiles;
   if (quantile_scratch(s) > reused) {
