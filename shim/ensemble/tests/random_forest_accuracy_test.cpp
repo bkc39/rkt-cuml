@@ -355,6 +355,7 @@ double drawn(const cluster& of, double x, std::mt19937& random) {
                   (of.log_sd * z));
 }
 
+constexpr fit_shape few_rows{.n = 2000, .d = 1};
 constexpr fit_shape fair_rows{.n = 20'000, .d = 1};
 
 template <typename T>
@@ -387,29 +388,35 @@ TEST(RandomForestAccuracy, MostTargetsMayBeClose) {
   }
 }
 
-// Of 1, added up again: 1 but for a rounding or two.
+// The uniform parts of 1, added up again: 1 but for their rounding.
 template <typename T>
-T sum_of_shares(std::mt19937& random) {
+T sum_of_parts(int parts, std::mt19937& random) {
   std::uniform_real_distribution<T> uniform(0, 1);
-  constexpr std::size_t shares = 7;
-  std::array<T, shares> parts;
-  std::ranges::generate(parts, [&] { return uniform(random); });
-  const T all = std::accumulate(parts.begin(), parts.end(), T{0});
-  return std::accumulate(parts.begin(), parts.end(), T{0},
+  std::vector<T> of(static_cast<std::size_t>(parts));
+  std::ranges::generate(of, [&] { return uniform(random); });
+  const T all = std::accumulate(of.begin(), of.end(), T{0});
+  return std::accumulate(of.begin(), of.end(), T{0},
                          [&](T sum, T part) { return sum + (part / all); });
 }
 
+struct sums {
+  double share;
+  int parts;
+};
+
 template <typename T>
-void expect_no_worse_than_one_tree(const resources& res, double share) {
+void expect_no_worse_than_one_tree(const resources& res, const sums& of) {
   constexpr double most_apart = 0.001;
   constexpr int32_t trees = 100;
   constexpr double least = 0.1;
-  one_column<T> call(res, mse, fair_rows);
+  SCOPED_TRACE(::testing::Message() << of.share << ", " << of.parts);
+  one_column<T> call(res, mse, few_rows);
   std::mt19937 random(1);
   std::uniform_real_distribution<T> uniform(0, 1);
   call.draw([&] { return uniform(random); },
             [&](double x) {
-              return x < share ? sum_of_shares<T>(random) : uniform(random);
+              return x < of.share ? sum_of_parts<T>(of.parts, random)
+                                  : uniform(random);
             });
   ASSERT_EQ(call.run(), "accepted");
   const double one = r2(call.labels, regressed(res, call));
@@ -421,12 +428,49 @@ void expect_no_worse_than_one_tree(const resources& res, double share) {
 
 TEST(RandomForestAccuracy, MostTargetsMayBeEqualButForRounding) {
   CUMLRKT_REQUIRE_GPU();
+  constexpr int few = 7;
+  constexpr int many = 200;
   const resources res;
   for (const double share : {0.7, 0.95}) {
-    SCOPED_TRACE(share);
-    expect_no_worse_than_one_tree<float>(res, share);
-    expect_no_worse_than_one_tree<double>(res, share);
+    expect_no_worse_than_one_tree<float>(res, {share, few});
+    expect_no_worse_than_one_tree<double>(res, {share, few});
+    expect_no_worse_than_one_tree<double>(res, {share, many});
   }
+}
+
+struct apart {
+  double roundings;
+  int32_t trees;
+};
+
+// A hundredth of 0s, and a third each of 1 and of what is so far from it.
+template <typename T>
+bool takes(const resources& res, const apart& of) {
+  constexpr std::size_t few = 100;
+  regression_call<T> call(res, {});
+  call.options.n_estimators = of.trees;
+  const double off = of.roundings * std::numeric_limits<T>::epsilon() / 2;
+  const std::array<double, 3> values{1, 1 + off, 1 - off};
+  std::vector<T> y = every_row<T>(0);
+  for (std::size_t i = 0; i < y.size(); ++i) {
+    y[i] = static_cast<T>(i % few == 0 ? 0 : values.at(i % values.size()));
+  }
+  call.codes_like(y);
+  try {
+    static_cast<void>(call.checked());
+    return true;
+  } catch (const logic_error&) {
+    return false;
+  }
+}
+
+TEST(RandomForestAccuracy, ThoseFartherApartAreNot) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  EXPECT_TRUE(takes<float>(res, {8, 100}));
+  EXPECT_FALSE(takes<float>(res, {10, 100}));
+  EXPECT_TRUE(takes<double>(res, {1024, 10'000}));
+  EXPECT_FALSE(takes<double>(res, {1026, 10'000}));
 }
 
 constexpr fit_shape many_rows{.n = 100'000, .d = 1};
@@ -464,8 +508,6 @@ struct sum_of_trees {
   double about;
   int32_t trees;
 };
-
-constexpr fit_shape few_rows{.n = 2000, .d = 1};
 
 template <typename T>
 void draw_about(one_column<T>& call, const sum_of_trees& of, double spread) {

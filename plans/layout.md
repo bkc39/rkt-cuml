@@ -4488,9 +4488,10 @@ weight, c the lower median by weight, h and r the distances from c that half and
 nine tenths of the weight are within, over 0.6745 and 1.645 (the standard
 deviation of a normal sample), s the smaller of h and the standard deviation, and
 D what all of a tree's splits can gain (the variance, or the criterion's deviance
-from ȳ). Where that part is within 8u·|c| of c, its distance is that of the
-others: four rounded parts of a value, added up again, miss it by at most 7u, and
-such targets say nothing of one another.
+from ȳ). Where that part is within e·|c| of c, its distance is that of the others.
+e is 8u in float32 and 1,024u in float64: n rounded parts of a value, added up
+again, miss it by at most (2n − 1)u and say nothing of one another, and beyond
+four parts float32's targets may truly differ by so little.
 
 | Rule | For | Without it |
 |---|---|---|
@@ -4624,8 +4625,9 @@ The least R² inside is 0.948, for poisson at the lower end.
   | 45% | 0.004 | −0.004 | 0.003 | 0.755 | taken |
 
   **So where a tenth of the targets or more are far from the rest, these three fit
-  the rest as cuML does, which may be not at all; use `'mse` or float64 there.** At
-  1000 inverse Gaussian keeps 0.34 to 0.65 of them.
+  the rest as cuML does, which may be not at all: use `'mse` up to a half, and
+  float64 beyond.** At 1000 inverse Gaussian keeps 0.34 to 0.69 of them, and
+  poisson and gamma at most 0.06.
   What the median distance refused and nine tenths take, 20,000 rows of three
   columns, 50 trees, in deviance explained:
 
@@ -4662,13 +4664,15 @@ The least R² inside is 0.948, for poisson at the lower end.
   away: of ±2,000 s with 11% of 0s, 1,000 trees would keep 0.27 of the others
   against 0.999 and say nothing. Near a half it comes late: with 45% of 0s, 300
   trees are taken and keep 0.922.
-  What is within 8u of c counts as c, or targets that add up to 1 but for a
+  What is within e of c counts as c, or targets that add up to 1 but for a
   rounding, 70% of them among others from 0 to 1, would be refused, though 100
   trees explain 0.670 and one 0.668, in either dtype; of a million sums of seven
-  such parts none is off by more than 5u. **So where a hundredth of the targets
-  are far, a cluster no wider than that is one value**: Unix times ±300 s with 1%
-  of 0s are taken in float32, whose steps there are 128 s, and 100 trees keep 0.523
-  of the others against 0.996. Without the 0s they are refused.
+  such parts none is off by more than 5u. Of sums of 200, 95% of the targets, a
+  tail is beyond 8u: float32 refuses them at 100 trees, and float64 has 0.750.
+  **So where a hundredth of the targets are far, a cluster no wider than e is one
+  value**: Unix times ±300 s with 1% of 0s are taken in float32, whose steps there
+  are 128 s, and 100 trees keep 0.523 of the others against 0.996. Without the 0s
+  they are refused.
 - **The smallest sides.** 2,000 targets from 10⁻⁹ to 10⁻³, one tree, float32: at
   10⁻⁹ inverse Gaussian explains 0.720 of the deviance, and 0.998 of the same
   targets times 1,000. A tree without noise loses nothing until the least target

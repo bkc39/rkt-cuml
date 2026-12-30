@@ -184,9 +184,11 @@ struct part_of_rows {
 constexpr part_of_rows half{.share = 0.5, .of_normal = 0.6745};
 constexpr part_of_rows most{.share = 0.9, .of_normal = 1.6449};
 
-// Four rounded parts of a value, each a quotient by their rounded sum, add up
-// to it within 3 + 1 + 3 roundings. Such targets say nothing of one another.
-constexpr double equal_roundings = 8;
+// n rounded parts of a value, each a quotient by their rounded sum, add up to
+// it within 2n - 1 roundings and say nothing of one another: 512 parts in
+// float64, but 4 in float32, whose targets may truly differ by little more.
+template <typename T>
+constexpr double equal_roundings = sizeof(T) < sizeof(double) ? 8 : 1024;
 
 // The deviation of a normal sample with that part as near to the middle target,
 // so that no few far targets hide how close the others are.
@@ -376,7 +378,7 @@ void require_most_resolved(const target_rows<T>& rows, const subject<T>& s,
     return;
   }
   const double spread =
-      spread_of(most, rows, middle, equal_roundings, stream) / target;
+      spread_of(most, rows, middle, equal_roundings<T>, stream) / target;
   const double half_square = spread * spread / 2;
   double unit = 1;
   if (s.criterion == CUML_ENSEMBLE_CRITERION_POISSON) {
@@ -445,7 +447,7 @@ std::optional<T> checked_centre(const target_rows<T>& rows,
     require_deviance(rows, s, middle, options.min_samples_leaf, stream);
   }
   require_spread_over_trees(
-      std::min(spread_of(half, rows, middle, equal_roundings, stream),
+      std::min(spread_of(half, rows, middle, equal_roundings<T>, stream),
                s.largest() * std::sqrt(variance)),
       middle, options.n_estimators);
   return centre;
