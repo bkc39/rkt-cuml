@@ -1,10 +1,13 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
+#include <numeric>
 #include <random>
 #include <span>
 #include <string>
@@ -202,24 +205,31 @@ TEST(RandomForestAccuracy, FarTargetsDoNotSpoilTheOthers) {
   }
 }
 
-// Which these cannot be centred for.
+// Which these cannot be centred for. More of them pass (plans/layout.md, leg
+// E3).
 TEST(RandomForestAccuracy, NorHideHowCloseTheOthersAre) {
   CUMLRKT_REQUIRE_GPU();
   constexpr double mean = 5000;
-  constexpr double few = 0.01;
+  constexpr double a_tenth_or_so = 0.11;
   const resources res;
-  weak_columns data;
-  data.set_far({few, 1 - mean});
+  const auto answer_with = [&](int32_t criterion, double share) {
+    weak_columns data;
+    data.set_far({share, 1 - mean});
+    regression_call<float> call(res, weak_columns::shape);
+    data.ask(call, {criterion, mean});
+    return call.run();
+  };
   for (const auto& [criterion, name] :
        {std::pair{poisson, "poisson"}, std::pair{gamma_deviance, "gamma"},
         std::pair{inverse_gaussian, "inverse-gaussian"}}) {
-    regression_call<float> call(res, weak_columns::shape);
-    data.ask(call, {criterion, mean});
-    EXPECT_EQ(call.run(),
-              "y: varies too little about its median of 5e+03 for '" +
-                  std::string(name) +
-                  " in float32; use #:split-criterion 'mse, or float64 for X "
-                  "and y");
+    for (const double few : {0.01, 0.09}) {
+      EXPECT_EQ(answer_with(criterion, few),
+                "y: varies too little about its median of 5e+03 for '" +
+                    std::string(name) +
+                    " in float32; use #:split-criterion 'mse, or float64 for "
+                    "X and y");
+    }
+    EXPECT_EQ(answer_with(criterion, a_tenth_or_so), "accepted");
   }
 }
 
@@ -276,6 +286,146 @@ TEST(RandomForestAccuracy, MeasurementsNearTheirMeanFitInFloat32) {
               [&](double x) { return m.mean + (m.sd * x); });
     ASSERT_EQ(call.run(), "accepted");
     EXPECT_GE(r2(call.labels, regressed(res, call)), nearly_all);
+  }
+}
+
+struct fitted {
+  double y;
+  double from;
+};
+
+// But for a factor.
+double deviance(int32_t criterion, const fitted& of) {
+  const double ratio = of.y / of.from;
+  switch (criterion) {
+    case poisson:
+      return (of.y * std::log(ratio)) - of.y + of.from;
+    case gamma_deviance:
+      return ratio - 1 - std::log(ratio);
+    default:
+      return (ratio - 1) * (ratio - 1) / of.y;
+  }
+}
+
+template <typename T>
+double explained_deviance(const resources& res, const one_column<T>& call) {
+  const std::vector<T> got = regressed(res, call);
+  const double mean =
+      std::accumulate(call.labels.begin(), call.labels.end(), 0.0) /
+      static_cast<double>(got.size());
+  double left = 0;
+  double all = 0;
+  for (std::size_t i = 0; i < got.size(); ++i) {
+    left += deviance(call.options.criterion, {call.labels[i], got[i]});
+    all += deviance(call.options.criterion, {call.labels[i], mean});
+  }
+  return 1 - (left / all);
+}
+
+// A share of the targets near a value, a share at another, and the rest spread
+// wide, from exp(least_log) to exp(most_log).
+struct cluster {
+  const char* name;
+  double share;
+  double value;
+  double sd;
+  double second_share;
+  double second_value;
+  double least_log;
+  double most_log;
+  double log_sd;
+};
+
+constexpr std::array<cluster, 3> clusters{
+    {{"prices", 0.4, 9.99, 0, 0.3, 10, 2, 4, 0.3},
+     {"request times that ran out", 0.6, 30.01, 0.002, 0, 0, -3, 3, 0.5},
+     {"1e4, 1e4 + 1 and 1e6", 0.97, 1e4, 0, 0.02, 1e4 + 1, 13.8, 13.8, 0}}};
+
+double drawn(const cluster& of, double x, std::mt19937& random) {
+  const double z = std::normal_distribution<double>(0, 1)(random);
+  if (x < of.share) {
+    return of.value + (of.sd * z);
+  }
+  const double both = of.share + of.second_share;
+  if (x < both) {
+    return of.second_value;
+  }
+  const double along = (x - both) / (1 - both);
+  return std::exp(std::lerp(of.least_log, of.most_log, along) +
+                  (of.log_sd * z));
+}
+
+constexpr fit_shape fair_rows{.n = 20'000, .d = 1};
+
+template <typename T>
+double fit_of_a_cluster(const resources& res, int32_t criterion,
+                        const cluster& of) {
+  constexpr int32_t trees = 20;
+  constexpr int32_t leaf = 5;
+  one_column<T> call(res, criterion, fair_rows);
+  call.options.n_estimators = trees;
+  call.options.min_samples_leaf = leaf;
+  std::mt19937 random(1);
+  std::uniform_real_distribution<float> uniform(0, 1);
+  call.draw([&] { return uniform(random); },
+            [&](double x) { return static_cast<float>(drawn(of, x, random)); });
+  EXPECT_EQ(call.run(), "accepted");
+  return explained_deviance(res, call);
+}
+
+TEST(RandomForestAccuracy, MostTargetsMayBeClose) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr double most_apart = 0.001;
+  const resources res;
+  for (const cluster& of : clusters) {
+    for (const int32_t criterion :
+         {poisson, gamma_deviance, inverse_gaussian}) {
+      SCOPED_TRACE(::testing::Message() << of.name << ", " << criterion);
+      EXPECT_NEAR(fit_of_a_cluster<float>(res, criterion, of),
+                  fit_of_a_cluster<double>(res, criterion, of), most_apart);
+    }
+  }
+}
+
+// Of 1, added up again: 1 but for a rounding or two.
+template <typename T>
+T sum_of_shares(std::mt19937& random) {
+  std::uniform_real_distribution<T> uniform(0, 1);
+  constexpr std::size_t shares = 7;
+  std::array<T, shares> parts;
+  std::ranges::generate(parts, [&] { return uniform(random); });
+  const T all = std::accumulate(parts.begin(), parts.end(), T{0});
+  return std::accumulate(parts.begin(), parts.end(), T{0},
+                         [&](T sum, T part) { return sum + (part / all); });
+}
+
+template <typename T>
+void expect_no_worse_than_one_tree(const resources& res, double share) {
+  constexpr double most_apart = 0.001;
+  constexpr int32_t trees = 100;
+  constexpr double least = 0.1;
+  one_column<T> call(res, mse, fair_rows);
+  std::mt19937 random(1);
+  std::uniform_real_distribution<T> uniform(0, 1);
+  call.draw([&] { return uniform(random); },
+            [&](double x) {
+              return x < share ? sum_of_shares<T>(random) : uniform(random);
+            });
+  ASSERT_EQ(call.run(), "accepted");
+  const double one = r2(call.labels, regressed(res, call));
+  EXPECT_GT(one, least);
+  call.options.n_estimators = trees;
+  ASSERT_EQ(call.run(), "accepted");
+  EXPECT_NEAR(r2(call.labels, regressed(res, call)), one, most_apart);
+}
+
+TEST(RandomForestAccuracy, MostTargetsMayBeEqualButForRounding) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  for (const double share : {0.7, 0.95}) {
+    SCOPED_TRACE(share);
+    expect_no_worse_than_one_tree<float>(res, share);
+    expect_no_worse_than_one_tree<double>(res, share);
   }
 }
 
@@ -389,24 +539,45 @@ std::string answer_about(const resources& res, const sum_of_trees& of,
   return call.run();
 }
 
+std::string rounded_away(const std::string& spread) {
+  return "y: varies by about " + spread +
+         " about 1.77e+09, which a sum over 1000 trees rounds away in "
+         "float32; use float64 for X and y, or fewer trees";
+}
+
 TEST(RandomForestAccuracy, WhatItRoundsAwayIsRefused) {
   CUMLRKT_REQUIRE_GPU();
   constexpr double unix_time = 1.77e9;
   constexpr double an_hour = 2000;
-  constexpr std::size_t some_far = 20;
+  constexpr std::size_t none = 0;
+  constexpr std::size_t some = 20;
+  constexpr std::size_t many = 600;
+  constexpr sum_of_trees of_many{unix_time, 1000};
   const resources res;
-  const auto hidden = [](const std::string& spread) {
-    return "y: varies by about " + spread +
-           " about 1.77e+09, which a sum over 1000 trees rounds away in "
-           "float32; use float64 for X and y, or fewer trees";
-  };
   EXPECT_EQ(answer_about(res, {293.15, 1000}, {0.5}), "accepted");
   EXPECT_EQ(answer_about(res, {unix_time, 30}, {an_hour}), "accepted");
-  EXPECT_EQ(answer_about(res, {unix_time, 1000}, {an_hour}),
-            hidden("2.04e+03"));
-  EXPECT_EQ(answer_about(res, {unix_time, 1000}, {an_hour, some_far}),
-            hidden("2.09e+03"));
   EXPECT_EQ(answer_about(res, {unix_time, 1}, {200}), "accepted");
+  for (const auto& [zeros, spread] :
+       {std::pair{none, "2.04e+03"}, {some, "2.09e+03"}, {many, "3.8e+03"}}) {
+    EXPECT_EQ(answer_about(res, of_many, {an_hour, zeros}),
+              rounded_away(spread));
+  }
+}
+
+TEST(RandomForestAccuracy, NothingButRoundingIsRefusedToo) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  regression_call<float> call(res, {});
+  std::vector<float> y = every_row<float>(1);
+  for (std::size_t i = 0; i < y.size(); i += 2) {
+    y[i] = 1 + std::numeric_limits<float>::epsilon();
+  }
+  call.codes_like(y);
+  EXPECT_EQ(call.run(),
+            "y: varies by about 5.96e-08 about 1, which a sum over 4 trees "
+            "rounds away in float32; use float64 for X and y, or fewer trees");
+  call.options.n_estimators = 1;
+  EXPECT_EQ(call.run(), "accepted");
 }
 
 double mean_log_error(const std::vector<float>& y,

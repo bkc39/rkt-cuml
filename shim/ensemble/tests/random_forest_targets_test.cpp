@@ -175,10 +175,11 @@ bool takes_about_1(const resources& res, const least_spread& s, double times) {
   return call.run() == "accepted";
 }
 
-// 2,048 roundings of the terms.
+// 2,048 roundings of the terms. Where nine tenths are apart, their distance is
+// less of a normal sample's than their deviation is.
 TEST(RandomForestTargets, TheOthersNeedALeastSpread) {
   CUMLRKT_REQUIRE_GPU();
-  constexpr double some = 0.5;
+  constexpr double some = 0.25;
   constexpr double a_little = 0x1p-6;
   const resources res;
   const auto expect_least = [&]<typename T>(const least_spread& s, T /*of*/) {
@@ -186,14 +187,16 @@ TEST(RandomForestTargets, TheOthersNeedALeastSpread) {
     EXPECT_TRUE(takes_about_1<T>(res, s, 1 + a_little));
     EXPECT_FALSE(takes_about_1<T>(res, s, 1 - a_little));
   };
-  for (const least_spread& s : {least_spread{poisson, 1, 0x1p-6},
-                                least_spread{gamma_deviance, 1, 0x1p-6},
-                                least_spread{inverse_gaussian, some, 0x1p-6}}) {
+  for (const least_spread& s :
+       {least_spread{poisson, 1, 0x1p-6},
+        least_spread{gamma_deviance, 1, 0x1p-6},
+        least_spread{inverse_gaussian, some, 0x1p-6 * M_SQRT2}}) {
     expect_least(s, 0.0F);
   }
-  for (const least_spread& s : {least_spread{poisson, some, 0x1p-20},
-                                least_spread{gamma_deviance, some, 0x1p-20},
-                                least_spread{inverse_gaussian, 1, 0x1p-21}}) {
+  for (const least_spread& s :
+       {least_spread{poisson, some, 0x1p-20 * M_SQRT2},
+        least_spread{gamma_deviance, some, 0x1p-20 * M_SQRT2},
+        least_spread{inverse_gaussian, 1, 0x1p-21}}) {
     expect_least(s, 0.0);
   }
 }

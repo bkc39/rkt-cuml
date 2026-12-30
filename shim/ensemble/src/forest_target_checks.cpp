@@ -175,19 +175,28 @@ void require_mse(const subject<T>& s, double variance) {
   }
 }
 
-// The middle target, and the spread about it in which a normal sample has half
-// its rows, so that no few far targets hide how close the others are.
-template <typename T>
-struct middle {
-  T target;
-  double spread;
+// A share of the rows, and how far from its mean a normal sample of deviation 1
+// has them.
+struct part_of_rows {
+  double share;
+  double of_normal;
 };
+constexpr part_of_rows half{.share = 0.5, .of_normal = 0.6745};
+constexpr part_of_rows most{.share = 0.9, .of_normal = 1.6449};
 
+// Four rounded parts of a value, each a quotient by their rounded sum, add up
+// to it within 3 + 1 + 3 roundings. Such targets say nothing of one another.
+constexpr double equal_roundings = 8;
+
+// The deviation of a normal sample with that part as near to the middle target,
+// so that no few far targets hide how close the others are.
 template <typename T>
-middle<T> middle_of(const target_rows<T>& rows, cuda::stream_ref stream) {
-  constexpr double half_of_normal = 0.6745;
-  const T target = middle_target(rows, stream);
-  return {target, middle_distance(rows, target, stream) / half_of_normal};
+double spread_of(const part_of_rows& part, const target_rows<T>& rows, T middle,
+                 double roundings, cuda::stream_ref stream) {
+  const double equal =
+      roundings * rounding<T> * std::fabs(static_cast<double>(middle));
+  return distance_within(rows, middle, {part.share, equal}, stream) /
+         part.of_normal;
 }
 
 // In squares of the largest target.
@@ -200,9 +209,11 @@ double variance_of(const target_rows<T>& rows, const subject<T>& s,
 // Whether what tells 'mse's targets apart, or most of them, is small beside
 // their squares.
 template <typename T>
-bool needs_centre(const subject<T>& s, double variance, const middle<T>& m) {
+bool needs_centre(const target_rows<T>& rows, const subject<T>& s,
+                  double variance, T middle, cuda::stream_ref stream) {
   const double mean = s.mean() / s.largest();
-  const double spread = m.spread / static_cast<double>(m.target);
+  const double spread =
+      spread_of(half, rows, middle, 0, stream) / static_cast<double>(middle);
   return roundings_of<T>({variance, mean * mean}) < least_uncentred ||
          roundings_of<T>({spread * spread, 1}) < least_uncentred;
 }
@@ -211,19 +222,19 @@ bool needs_centre(const subject<T>& s, double variance, const middle<T>& m) {
 // but for their rounding, and about a target whole numbers stay whole.
 template <typename T>
 std::optional<T> mse_centre(const target_rows<T>& rows, const subject<T>& s,
-                            double variance, const middle<T>& m,
+                            double variance, T middle,
                             cuda::stream_ref stream) {
-  if (!needs_centre(s, variance, m)) {
+  if (!needs_centre(rows, s, variance, middle, stream)) {
     require_mse(s, variance);
     return std::nullopt;
   }
   target_rows<T> about_middle = rows;
-  about_middle.centre = m.target;
+  about_middle.centre = middle;
   subject<T> centred = s;
   centred.y = profile_targets(about_middle, stream);
   centred.centred = true;
   require_mse(centred, variance_of(about_middle, centred, stream));
-  return m.target;
+  return middle;
 }
 
 // A prediction adds up a leaf of each tree in T, and what each sum rounds away
@@ -358,12 +369,15 @@ void require_small_sides(const target_rows<T>& rows, const subject<T>& s,
 
 // Near a target each deviance is half of a square.
 template <typename T>
-void require_most_resolved(const subject<T>& s, const middle<T>& m) {
-  const auto target = static_cast<double>(m.target);
+void require_most_resolved(const target_rows<T>& rows, const subject<T>& s,
+                           T middle, cuda::stream_ref stream) {
+  const auto target = static_cast<double>(middle);
   if (target == 0) {
     return;
   }
-  const double half_square = std::pow(m.spread / target, 2) / 2;
+  const double spread =
+      spread_of(most, rows, middle, equal_roundings, stream) / target;
+  const double half_square = spread * spread / 2;
   double unit = 1;
   if (s.criterion == CUML_ENSEMBLE_CRITERION_POISSON) {
     unit = target;
@@ -375,9 +389,8 @@ void require_most_resolved(const subject<T>& s, const middle<T>& m) {
 }
 
 template <typename T>
-void require_deviance(const target_rows<T>& rows, const subject<T>& s,
-                      const middle<T>& m, int32_t min_samples_leaf,
-                      cuda::stream_ref stream) {
+void require_deviance(const target_rows<T>& rows, const subject<T>& s, T middle,
+                      int32_t min_samples_leaf, cuda::stream_ref stream) {
   const int64_t side = rows_of_a_side(s.tree, min_samples_leaf);
   require_sides(s, side);
   if (const double term = largest_term(s); !(term <= most_sum<T>)) {
@@ -389,7 +402,7 @@ void require_deviance(const target_rows<T>& rows, const subject<T>& s,
   const spread in{deviance_of(rows, s, stream), terms_of(s, s.mean())};
   require_small_sides(rows, s, in, side, stream);
   require_resolved(s, in, std::format("mean of {:.3g}", s.mean()));
-  require_most_resolved(s, m);
+  require_most_resolved(rows, s, middle, stream);
   const bool squares_weights =
       s.criterion == CUML_ENSEMBLE_CRITERION_INVERSE_GAUSSIAN;
   if (squares_weights && !(s.tree.least >= std::sqrt(least_normal<T>))) {
@@ -423,17 +436,18 @@ std::optional<T> checked_centre(const target_rows<T>& rows,
   if (s.y.least == s.y.most) {
     return static_cast<T>(s.y.least);
   }
-  const middle<T> m = middle_of(rows, stream);
+  const T middle = middle_target(rows, stream);
   const double variance = variance_of(rows, s, stream);
   std::optional<T> centre;
   if (criterion == CUML_ENSEMBLE_CRITERION_MSE) {
-    centre = mse_centre(rows, s, variance, m, stream);
+    centre = mse_centre(rows, s, variance, middle, stream);
   } else {
-    require_deviance(rows, s, m, options.min_samples_leaf, stream);
+    require_deviance(rows, s, middle, options.min_samples_leaf, stream);
   }
   require_spread_over_trees(
-      std::min(m.spread, s.largest() * std::sqrt(variance)), m.target,
-      options.n_estimators);
+      std::min(spread_of(half, rows, middle, equal_roundings, stream),
+               s.largest() * std::sqrt(variance)),
+      middle, options.n_estimators);
   return centre;
 }
 

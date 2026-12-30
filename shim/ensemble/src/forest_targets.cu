@@ -10,6 +10,7 @@
 #include <cuda/stream>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <rmm/exec_policy.hpp>
 #include <type_traits>
 
@@ -110,10 +111,10 @@ struct itself {
 template <typename T>
 struct distance {
   T from;
-  bool takes_zero;
+  double beyond;
 
   __device__ bool takes(T y) const {
-    return takes_zero || y != from;
+    return (*this)(y) > beyond;
   }
   __device__ T operator()(T y) const {
     return y < from ? from - y : y - from;
@@ -138,8 +139,8 @@ struct weight_up_to {
 
 // Bisects the values' bits, so it needs no memory to sort them in.
 template <typename T, typename Of>
-T lower_median(const target_rows<T>& rows, const Of& of,
-               cuda::stream_ref stream) {
+std::optional<T> lower_quantile(const target_rows<T>& rows, const Of& of,
+                                double share, cuda::stream_ref stream) {
   const auto first = thrust::counting_iterator<int64_t>(0);
   const auto weight = [&](rank_of<T> most) {
     return thrust::transform_reduce(
@@ -148,10 +149,13 @@ T lower_median(const target_rows<T>& rows, const Of& of,
   };
   auto least = std::numeric_limits<rank_of<T>>::min();
   auto most = std::numeric_limits<rank_of<T>>::max();
-  const double half = weight(most) / 2;
+  const double enough = weight(most) * share;
+  if (enough == 0) {
+    return std::nullopt;
+  }
   while (least < most) {
     const auto middle = std::midpoint(least, most);
-    if (weight(middle) >= half) {
+    if (weight(middle) >= enough) {
       most = middle;
     } else {
       least = middle + 1;
@@ -242,14 +246,22 @@ target_profile profile_targets(const target_rows<T>& rows,
 
 template <typename T>
 T middle_target(const target_rows<T>& rows, cuda::stream_ref stream) {
-  return lower_median(rows, itself<T>{}, stream);
+  constexpr double half = 0.5;
+  return *lower_quantile(rows, itself<T>{}, half, stream);
 }
 
 template <typename T>
-double middle_distance(const target_rows<T>& rows, T middle,
+double distance_within(const target_rows<T>& rows, T from, const near_rows& of,
                        cuda::stream_ref stream) {
-  const T all = lower_median(rows, distance<T>{middle, true}, stream);
-  return all > 0 ? all : lower_median(rows, distance<T>{middle, false}, stream);
+  constexpr double any = -1;
+  const double all =
+      *lower_quantile(rows, distance<T>{from, any}, of.share, stream);
+  if (all > of.equal) {
+    return all;
+  }
+  const std::optional<T> others =
+      lower_quantile(rows, distance<T>{from, of.equal}, of.share, stream);
+  return others ? static_cast<double>(*others) : infinity;
 }
 
 template <typename T>
@@ -298,8 +310,8 @@ void centre_targets(const target_rows<T>& rows, T* into,
   template target_profile profile_targets<T>(const target_rows<T>&,           \
                                              cuda::stream_ref);               \
   template T middle_target<T>(const target_rows<T>&, cuda::stream_ref);       \
-  template double middle_distance<T>(const target_rows<T>&, T,                \
-                                     cuda::stream_ref);                       \
+  template double distance_within<T>(const target_rows<T>&, T,                \
+                                     const near_rows&, cuda::stream_ref);     \
   template int64_t first_target_below<T>(const target_rows<T>&, bool,         \
                                          cuda::stream_ref);                   \
   template double variance_over<T>(const target_rows<T>&, double, double,     \

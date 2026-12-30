@@ -40,10 +40,16 @@ target_profile profile_targets(const target_rows<T>& rows,
 template <typename T>
 T middle_target(const target_rows<T>& rows, cuda::stream_ref stream);
 
-// The same of the targets' distances from the middle one. Where most are 0 it
-// is that of the others, so it is 0 for equal targets alone.
+// A share of the rows, and how far from a target counts as equal to it.
+struct near_rows {
+  double share;
+  double equal;
+};
+
+// The least distance from a target that so many rows are within. Where those
+// are equal to it, the same of the others, or infinity where there are none.
 template <typename T>
-double middle_distance(const target_rows<T>& rows, T middle,
+double distance_within(const target_rows<T>& rows, T from, const near_rows& of,
                        cuda::stream_ref stream);
 
 // The first row whose target is below 0, or is 0 where that is refused too, or
