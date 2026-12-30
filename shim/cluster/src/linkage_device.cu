@@ -2,7 +2,7 @@
 #include <thrust/iterator/counting_iterator.h>
 
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/stream>
 #include <rmm/exec_policy.hpp>
 
 #include "linkage_device.hpp"
@@ -28,16 +28,13 @@ struct ascending_pair {
 }  // namespace
 
 template <typename Index>
-void ascending_pairs(Index* children, int64_t rows,
-                     rmm::cuda_stream_view stream) {
+void ascending_pairs(Index* children, int64_t rows, cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> first(0);
   thrust::for_each(rmm::exec_policy(stream), first, first + rows,
                    ascending_pair<Index>{children});
 }
 
-template void ascending_pairs<int32_t>(int32_t*, int64_t,
-                                       rmm::cuda_stream_view);
-template void ascending_pairs<int64_t>(int64_t*, int64_t,
-                                       rmm::cuda_stream_view);
+template void ascending_pairs<int32_t>(int32_t*, int64_t, cuda::stream_ref);
+template void ascending_pairs<int64_t>(int64_t*, int64_t, cuda::stream_ref);
 
 }  // namespace cumlrkt::cluster

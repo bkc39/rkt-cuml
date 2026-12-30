@@ -85,7 +85,7 @@ host_graph filtered(const radius_case& rc) {
   const auto dx = on_device(x);
   const auto dp = on_device(indptr);
   const auto dc = on_device(candidates);
-  const rmm::cuda_stream_view stream = rmm::cuda_stream_default;
+  const cuda::stream_ref stream = default_stream;
   const neighbors::radius_pairs p{.query = dq.data(),
                                   .x = dx.data(),
                                   .d = d,

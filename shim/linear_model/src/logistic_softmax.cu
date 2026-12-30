@@ -29,7 +29,7 @@ rmm::device_uvector<T> scores_for(const raft::handle_t& handle,
 template <typename T, typename Loss>
 T loss_grad_of(const raft::handle_t& handle, Loss& loss, T* x, T* y, T* params,
                softmax_problem s, T* grad) {
-  const cudaStream_t stream = handle.get_stream();
+  const cudaStream_t stream = handle.get_stream().get();
   const int dims = static_cast<int>(s.p) + (s.fit_intercept ? 1 : 0);
   const auto k = static_cast<int>(s.k);
   rmm::device_uvector<T> z = scores_for<T>(handle, s);

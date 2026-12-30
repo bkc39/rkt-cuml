@@ -123,8 +123,7 @@ struct plain_outputs {
   rmm::device_uvector<float> weights;
 };
 
-std::unique_ptr<plain_outputs> plain_for(int64_t n,
-                                         rmm::cuda_stream_view stream) {
+std::unique_ptr<plain_outputs> plain_for(int64_t n, cuda::stream_ref stream) {
   const auto rows = static_cast<std::size_t>(n);
   return std::make_unique<plain_outputs>(
       plain_outputs{rmm::device_uvector<float>(rows, stream),
@@ -143,7 +142,7 @@ struct fitted {
 
 fitted fit_outputs(const raft::handle_t& handle,
                    const matrix<float, int64_t>& x, const options& o) {
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   const auto n = static_cast<std::size_t>(x.n);
   std::unique_ptr<plain_outputs> plain = plain_for(x.n, stream);
   rmm::device_uvector<float> core_dists(n, stream);

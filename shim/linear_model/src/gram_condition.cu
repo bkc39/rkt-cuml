@@ -1,5 +1,4 @@
 #include <cublas_v2.h>
-#include <thrust/functional.h>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/iterator/discard_iterator.h>
 #include <thrust/iterator/transform_iterator.h>
@@ -9,10 +8,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cuda/std/functional>
+#include <cuda/stream>
 #include <format>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/exec_policy.hpp>
 #include <type_traits>
 #include <utility>
@@ -194,14 +194,14 @@ struct centred {
 template <typename T>
 centred column_means(const raft::handle_t& handle, const T* x, const T* w,
                      int64_t n, int64_t d, bool fit_intercept) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   if (!fit_intercept) {
     return {to_device(std::vector<double>(d, 0.0), stream), {{}, 0.0, {}}};
   }
   const thrust::counting_iterator<int64_t> rows(0);
   const double total =
       thrust::transform_reduce(rmm::exec_policy(stream), rows, rows + n,
-                               weight_of<T>{w}, 0.0, thrust::plus<double>{});
+                               weight_of<T>{w}, 0.0, cuda::std::plus<double>{});
   buffer<double> sums = column_sums(handle, weighted_entry<T>{x, w, n}, n, d);
   each(handle, d, divided_by{sums.data(), total});
   std::vector<double> host = to_host(sums, stream);
@@ -236,7 +236,7 @@ struct equilibration {
 template <typename T, typename U>
 std::vector<double> batched_gram(const equilibration<T>& q,
                                  ritz::gram_batch batch) {
-  const rmm::cuda_stream_view stream = stream_of(q.handle);
+  const cuda::stream_ref stream = stream_of(q.handle);
   const int64_t cells = q.d * q.d;
   buffer<double> gram = to_device(std::vector<double>(cells, 0.0), stream);
   const int64_t rows = batch.blocks * batch.run;
@@ -256,7 +256,7 @@ std::vector<double> batched_gram(const equilibration<T>& q,
 
 template <typename T>
 std::vector<double> narrow_gram(const equilibration<T>& q) {
-  const rmm::cuda_stream_view stream = stream_of(q.handle);
+  const cuda::stream_ref stream = stream_of(q.handle);
   const int64_t cells = q.d * q.d;
   buffer<double> gram = to_device(std::vector<double>(cells, 0.0), stream);
   const int64_t total = (q.n + block_rows - 1) / block_rows;
@@ -285,7 +285,7 @@ std::vector<double> lower_gram(const equilibration<T>& q) {
 template <typename T>
 std::vector<double> applied(const equilibration<T>& q,
                             const std::vector<double>& v, int64_t c) {
-  const rmm::cuda_stream_view stream = stream_of(q.handle);
+  const cuda::stream_ref stream = stream_of(q.handle);
   const int64_t d = q.d;
   std::vector<double> u(v.size());
   for (int64_t o = 0; o < d * c; ++o) {
@@ -320,7 +320,7 @@ std::vector<double> crossed(const raft::handle_t& handle,
                             const std::vector<double>& a,
                             const std::vector<double>& b, int64_t d,
                             int64_t c) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const buffer<double> da = to_device(a, stream);
   const buffer<double> db = to_device(b, stream);
   buffer<double> out = scratch<double>(c * c, stream);
@@ -410,7 +410,7 @@ condition_estimate equilibrated_condition(const raft::handle_t& handle,
                                           bool fit_intercept, double limit,
                                           int64_t chunk) {
   require_some("chunk", "vector", chunk);
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const auto a = static_cast<double>(alpha);
   centred centre = column_means(handle, x, w, n, d, fit_intercept);
   const buffer<double>& mean = centre.mean;

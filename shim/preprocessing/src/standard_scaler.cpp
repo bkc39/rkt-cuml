@@ -1,12 +1,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
 #include <initializer_list>
 #include <memory>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/device_uvector.hpp>
 #include <string>
 #include <utility>
@@ -49,7 +49,7 @@ void require_finite(const raft::handle_t& handle, const matrix<T, int64_t>& x) {
 }
 
 struct statistics {
-  explicit statistics(int64_t d, bool with_std, rmm::cuda_stream_view stream)
+  explicit statistics(int64_t d, bool with_std, cuda::stream_ref stream)
       : mean(static_cast<std::size_t>(d), stream),
         var(static_cast<std::size_t>(d), stream),
         scale(static_cast<std::size_t>(with_std ? d : 0), stream) {}
@@ -76,7 +76,7 @@ void fit_into(const raft::handle_t& handle, const rr_view* view,
   }
   require_at_least("scratch-elements", r.scratch_elements, 1);
   require_finite(handle, x);
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   auto stats = std::make_unique<statistics>(x.d, r.with_std, stream);
   {
     const int64_t chunk = std::clamp<int64_t>(r.scratch_elements / x.n, 1, x.d);
@@ -120,7 +120,7 @@ void apply_into(const raft::handle_t& handle, const rr_view* view,
   const double* mean = statistic(stats.mean, "mean", n_features);
   const double* scale = statistic(stats.scale, "scale", n_features);
   require_finite(handle, x);
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   auto result = std::make_unique<rmm::device_uvector<T>>(
       static_cast<std::size_t>(x.n * x.d), stream);
   if constexpr (Inverse) {

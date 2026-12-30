@@ -36,7 +36,7 @@ std::vector<columns_row> columns_rows() {
 TEST(IvfFlatCosine, OneColumnIsRefusedBeforeTheBuild) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  constexpr int64_t n = 64;
+  constexpr int64_t n = 512;
   constexpr int32_t nlist = 4;
   for (const columns_row& row : columns_rows()) {
     auto x = on_device(lcg_rows(n, row.d, seed));

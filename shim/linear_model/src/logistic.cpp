@@ -4,13 +4,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/linear_model/glm.hpp>
 #include <format>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -177,7 +177,7 @@ solved_fit<T> closed_form(const raft::handle_t& handle,
                           const std::optional<weighted_rows>& wt,
                           const int32_t* codes, int64_t k,
                           const matrix<T, int64_t>& x, bool fit_intercept) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const int64_t outputs = outputs_of(k);
   std::vector<T> b(outputs, T{0});
   if (fit_intercept) {
@@ -203,7 +203,7 @@ staged_fit<T> staged_of(const raft::handle_t& handle,
                         const std::optional<weighted_rows>& wt,
                         const int32_t* codes, int64_t k,
                         const column_stats& stats) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const row_selection rows = rows_in(wt, x.n);
   require_spread<T>(stats);
   const int s = staging_exponent<T>(stats, rows.count);
@@ -271,7 +271,7 @@ qn_solution<T> solve(const raft::handle_t& handle, const matrix<T, int64_t>& x,
 template <typename T>
 solved_fit<T> unstaged(const raft::handle_t& handle, const staged_fit<T>& st,
                        const qn_solution<T>& solution, int64_t d) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const qn_shape& shape = st.shape;
   std::vector<int64_t> slot(d, -1);
   for (int64_t q = 0; q < shape.p; ++q) {
@@ -325,7 +325,7 @@ int32_t deposit_fit(const raft::handle_t& handle, solved_fit<T> fit,
 template <typename T, typename L>
 int32_t fit_into(const raft::handle_t& handle, const fit_views& views,
                  const fit_options& options, rr_deposit* out) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const matrix<T, int64_t> x = rows_of<T, int64_t>(
       views.x, "X", raftrkt::any_extent, raftrkt::any_extent);
   const L* y = raftrkt::vector_data<L, int32_t>(views.y, "y", x.n);

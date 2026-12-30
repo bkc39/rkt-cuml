@@ -3,6 +3,8 @@
 #include <cuda_runtime_api.h>
 #include <cuml/svm/svm_model.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cuml/svm/svc.hpp>
@@ -54,12 +56,11 @@ struct svm_parts {
 };
 
 template <typename T>
-void copy_device(const T* from, int64_t count, T* to,
-                 rmm::cuda_stream_view stream) {
+void copy_device(const T* from, int64_t count, T* to, cuda::stream_ref stream) {
   if (count > 0) {
     raftrkt::cuda_check(
         cudaMemcpyAsync(to, from, static_cast<std::size_t>(count) * sizeof(T),
-                        cudaMemcpyDeviceToDevice, stream.value()),
+                        cudaMemcpyDeviceToDevice, stream.get()),
         "cudaMemcpyAsync");
   }
 }
@@ -67,7 +68,7 @@ void copy_device(const T* from, int64_t count, T* to,
 template <typename T>
 svm_parts<T> copy_out(const raft::handle_t& handle,
                       const ML::SVM::SvmModel<T>& model) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const int64_t ns = model.n_support;
   const int64_t d = model.n_cols;
   const bool stored = model.support_matrix.data != nullptr;
@@ -86,7 +87,7 @@ svm_parts<T> copy_out(const raft::handle_t& handle,
   copy_device(model.dual_coefs, ns, parts.dual.data(), stream);
   raftrkt::cuda_check(
       cudaMemcpyAsync(parts.intercept.data(), &model.b, sizeof(T),
-                      cudaMemcpyHostToDevice, stream.value()),
+                      cudaMemcpyHostToDevice, stream.get()),
       "cudaMemcpyAsync");
   const auto [negative, positive] = sign_counts(parts.dual.data(), ns, stream);
   parts.n_negative = negative;
@@ -120,16 +121,21 @@ ML::SVM::SvmModel<T> rebuilt(const model_parts<T>& parts) {
   return model;
 }
 
-inline constexpr std::string_view stalled_working_set =
-    "Working set has already been initialized";
+// cuML 26.12 throws the second text where 26.08 threw the first, which its
+// kernelcache.cuh still holds (plans/upstream-bugs.md U1).
+inline constexpr std::array<std::string_view, 2> stalled_texts{
+    "Working set has already been initialized",
+    "SMO error: solver made no progress"};
 
 template <typename Fn>
 auto stall_translated(Fn&& fn) {
   try {
     return std::forward<Fn>(fn)();
   } catch (const std::exception& e) {
-    if (std::string_view(e.what()).find(stalled_working_set) !=
-        std::string_view::npos) {
+    const std::string_view text{e.what()};
+    if (std::ranges::any_of(stalled_texts, [&](std::string_view stalled) {
+          return text.find(stalled) != std::string_view::npos;
+        })) {
       throw logic_error("the SMO solver stopped making progress; raise #:tol");
     }
     throw;

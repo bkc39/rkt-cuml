@@ -118,8 +118,8 @@
      'ivfpq
      (hasheq 'nlist nlist 'nprobe nlist 'M 0 'n_bits 8))))
 
-(test-twin "Python cuML's raw ivfpq fails to launch the fifth of five small searches (U-N23)"
+(test-twin "Python cuML's raw ivfpq fails to launch the fifth of five searches (U-N23)"
   (define-values (launched failed) (split-at (answers (launch-twins)) 4))
   (check-equal? (map (lambda (theirs) (hash-ref theirs 'error #f)) launched) '(#f #f #f #f))
-  (check-regexp-match #rx"AlgorithmLauncher\\.cpp line=47: .*cudaErrorInvalidValue"
+  (check-regexp-match #rx"algorithm_launcher\\.cpp line=50: .*cudaErrorInvalidValue"
                       (hash-ref (car failed) 'error "")))

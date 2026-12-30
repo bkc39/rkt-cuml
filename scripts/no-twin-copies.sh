@@ -27,7 +27,7 @@ found=$(grep-py 'json.dump(')
 refuse "$found" "json.dump( outside $common: write the twin's output with twin_common.run" "$home" || status=1
 found=$(grep-py 'sys.argv[2]')
 refuse "$found" "sys.argv[2] outside $common: write the twin's output with twin_common.run" "$home" || status=1
-found=$(hits -rnF --exclude-dir=compiled -e '"26.08.00"' -e '"1.8.0"' cuml-test)
+found=$(hits -rnF --exclude-dir=compiled -e '"26.12.00"' -e '"1.8.0"' cuml-test)
 refuse "$found" "a pinned Python version outside $pins: use python-cuml-version or python-sklearn-version" \
   "^${pins//./[.]}:" || status=1
 

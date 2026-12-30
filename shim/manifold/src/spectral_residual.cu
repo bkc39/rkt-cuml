@@ -1,6 +1,5 @@
 #include <thrust/count.h>
 #include <thrust/fill.h>
-#include <thrust/functional.h>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/iterator/discard_iterator.h>
 #include <thrust/iterator/transform_iterator.h>
@@ -16,11 +15,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/functional>
+#include <cuda/std/functional>
+#include <cuda/stream>
 #include <initializer_list>
 #include <optional>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/device_uvector.hpp>
 #include <rmm/exec_policy.hpp>
 #include <vector>
@@ -222,16 +223,16 @@ std::vector<column_fit> column_fits(const raft::handle_t& handle, const coo& c,
           entries,
           column_terms{columns, lu.data(), degree.data(), n, normalised}),
       thrust::make_discard_iterator(), found.data(),
-      thrust::equal_to<int64_t>{}, added{});
+      cuda::std::equal_to<int64_t>{}, added{});
   const double most =
       thrust::reduce(rmm::exec_policy(stream), degree.data(), degree.data() + n,
-                     0.0, thrust::maximum<double>{});
+                     0.0, cuda::maximum<double>{});
   std::vector<sums> host(static_cast<std::size_t>(k));
   raftrkt::cuda_check(
       cudaMemcpyAsync(host.data(), found.data(), sizeof(sums) * host.size(),
-                      cudaMemcpyDeviceToHost, stream.value()),
+                      cudaMemcpyDeviceToHost, stream.get()),
       "cudaMemcpyAsync");
-  raftrkt::cuda_check(cudaStreamSynchronize(stream.value()),
+  raftrkt::cuda_check(cudaStreamSynchronize(stream.get()),
                       "cudaStreamSynchronize");
   std::vector<column_fit> fits;
   fits.reserve(host.size());

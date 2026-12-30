@@ -5,11 +5,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <memory>
 #include <mutex>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/device_uvector.hpp>
 #include <shared_mutex>
 #include <string>
@@ -116,10 +116,10 @@ class model {
 template <typename M>
 class model_use {
  public:
-  model_use(M& m, const char* name, rmm::cuda_stream_view stream)
+  model_use(M& m, const char* name, cuda::stream_ref stream)
       : model_use(m, m, name, stream) {}
   ~model_use() {
-    static_cast<void>(cudaStreamSynchronize(stream_.value()));
+    static_cast<void>(cudaStreamSynchronize(stream_.get()));
   }
   model_use(const model_use&) = delete;
   model_use& operator=(const model_use&) = delete;
@@ -134,7 +134,7 @@ class model_use {
   }
 
  private:
-  model_use(model& base, M& m, const char* name, rmm::cuda_stream_view stream)
+  model_use(model& base, M& m, const char* name, cuda::stream_ref stream)
       : lock_(base.guard_), model_(&m), stream_(stream) {
     if (base.released_) {
       throw raftrkt::logic_error(std::string(name) +
@@ -144,7 +144,7 @@ class model_use {
 
   std::shared_lock<std::shared_mutex> lock_;
   M* model_;
-  rmm::cuda_stream_view stream_;
+  cuda::stream_ref stream_;
 };
 
 inline std::size_t registered_models() {
@@ -164,7 +164,7 @@ inline model& any_model(const rr_view* anchor, const char* name) {
 
 template <typename M>
 model_use<M> use_model(const rr_view* anchor, const char* name,
-                       model_kind expected, rmm::cuda_stream_view stream) {
+                       model_kind expected, cuda::stream_ref stream) {
   model& found = any_model(anchor, name);
   if (found.kind().code != expected.code) {
     throw raftrkt::logic_error(std::string(name) + ": expected a " +

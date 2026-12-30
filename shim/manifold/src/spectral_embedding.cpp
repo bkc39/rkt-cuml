@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/manifold/spectral_embedding.hpp>
 #include <format>
 #include <initializer_list>
@@ -7,7 +8,6 @@
 #include <raft/core/device_mdspan.hpp>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <string>
 #include <utility>
 
@@ -137,7 +137,7 @@ struct solution {
 template <typename Advice, typename Solve>
 solution solved(const raft::handle_t& handle, int64_t n, int64_t k,
                 Advice&& advice, Solve&& solve) {
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   solution s{
       .columns = scratch<float>(n * k, stream),
       .rows = std::make_unique<buffer<float>>(scratch<float>(n * k, stream))};
@@ -216,7 +216,7 @@ void fit_dense(const raft::handle_t& handle, const rr_view* view,
     throw logic_error(std::format(
         "n-neighbors: expected at most the {} rows, got {}", x.n, n_neighbors));
   }
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   require_scanned("X", x, CUML_MANIFOLD_METRIC_EUCLIDEAN, stream);
   require_unlike_first("X", x.data, x.n, x.d,
                        "a spectral embedding needs two distinct rows", stream);
@@ -242,7 +242,7 @@ void fit_graph(const raft::handle_t& handle, const graph_views& g, int64_t n,
   require_lanczos(r, n, "samples");
   require_samples(n, given.nnz, 1);
   require_basis(n, eigenvectors(r), "n-components", "samples", "eigenvectors");
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   require_sound_graph(given, n, stream);
   summed_coo whole = coalesced(handle, given, n);
   const coo c = whole.view();

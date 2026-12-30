@@ -4,11 +4,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/cluster/hdbscan.hpp>
 #include <memory>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/device_uvector.hpp>
 #include <utility>
 
@@ -43,13 +43,12 @@ class hdbscan_model final : public cumlrkt::model {
         n_cols(shape.n_cols),
         min_samples(shape.min_samples),
         k(out.get_n_clusters()) {
-    const rmm::cuda_stream_view stream =
-        raft::resource::get_cuda_stream(handle);
+    const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
     if (k > 0) {
       raftrkt::cuda_check(
           cudaMemcpyAsync(stabilities.data(), out.get_stabilities(),
                           stabilities.size() * sizeof(float),
-                          cudaMemcpyDeviceToDevice, stream.value()),
+                          cudaMemcpyDeviceToDevice, stream.get()),
           "cudaMemcpyAsync");
     }
     pd = std::make_unique<hdbscan_common::PredictionData<int64_t, float>>(
@@ -82,10 +81,10 @@ class hdbscan_model final : public cumlrkt::model {
  protected:
   void drop() noexcept override {
     try {
-      const rmm::cuda_stream_view stream = core_dists.stream();
+      const cuda::stream_ref stream = core_dists.stream();
       pd.reset();
       core_dists = rmm::device_uvector<float>(0, stream);
-      static_cast<void>(cudaStreamSynchronize(stream.value()));
+      static_cast<void>(cudaStreamSynchronize(stream.get()));
     } catch (...) {
       static_cast<void>(cudaGetLastError());
     }

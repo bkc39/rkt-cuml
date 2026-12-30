@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <raft/stats/contingency_matrix.cuh>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/device_buffer.hpp>
 #include <rmm/device_uvector.hpp>
 
@@ -19,21 +19,21 @@ using count_t = unsigned long long;
 static_assert(sizeof(count_t) == sizeof(int64_t));
 
 void tally(count_t* square, const int32_t* a, const int32_t* b, int64_t n,
-           int64_t side, rmm::cuda_stream_view stream) {
+           int64_t side, cuda::stream_ref stream) {
   const auto top = static_cast<int32_t>(side - 1);
   const std::size_t bytes =
       raft::stats::getContingencyMatrixWorkspaceSize<int32_t, count_t>(
-          static_cast<int>(n), a, stream.value(), 0, top);
+          static_cast<int>(n), a, stream.get(), 0, top);
   rmm::device_buffer workspace(bytes, stream);
   raft::stats::contingencyMatrix<int32_t, count_t>(
-      a, b, static_cast<int>(n), square, stream.value(), workspace.data(),
-      bytes, 0, top);
+      a, b, static_cast<int>(n), square, stream.get(), workspace.data(), bytes,
+      0, top);
 }
 
 }  // namespace
 
 void count_pairs(int64_t* counts, const int32_t* a, const int32_t* b, int64_t n,
-                 int64_t k1, int64_t k2, rmm::cuda_stream_view stream) {
+                 int64_t k1, int64_t k2, cuda::stream_ref stream) {
   const int64_t side = std::max(k1, k2);
   if (k1 == k2) {
     tally(reinterpret_cast<count_t*>(counts), a, b, n, side, stream);
@@ -47,10 +47,10 @@ void count_pairs(int64_t* counts, const int32_t* a, const int32_t* b, int64_t n,
         cudaMemcpy2DAsync(counts, row_bytes, square.data(),
                           static_cast<std::size_t>(side) * sizeof(count_t),
                           row_bytes, static_cast<std::size_t>(k1),
-                          cudaMemcpyDeviceToDevice, stream.value()),
+                          cudaMemcpyDeviceToDevice, stream.get()),
         "cudaMemcpy2DAsync");
   }
-  raftrkt::cuda_check(cudaStreamSynchronize(stream.value()),
+  raftrkt::cuda_check(cudaStreamSynchronize(stream.get()),
                       "cudaStreamSynchronize");
 }
 

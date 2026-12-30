@@ -45,13 +45,13 @@
           'digit-sizes '(183 182 182 181 181 180 179 178 177 174)
           'min-cluster-size 60
           'min-samples 10
-          'raw '("0.284" (461 174 160 134 133 102) 633)
-          'raw-largest-column '(0 115 0 118 0 94 1 0 46 87)
+          'raw '("0.285" (457 174 161 134 133 102) 636)
+          'raw-largest-column '(0 115 0 117 0 94 0 0 45 86)
           'umap '("0.899" (208 196 185 181 178 178 178 177 166 144) 6)
-          'tsne '("0.745" (216 193 180 177 173 172 162 151 114 72) 187)
+          'tsne '("0.734" (212 193 181 176 174 173 156 144 117 72) 199)
           'trust '("0.83" "0.988" "0.992")
           'umap-misplaced '(0 28 11 2 4 3 1 0 4 38)
-          'tsne-mismatches 330))
+          'tsne-mismatches 338))
 
 (define (embeddings-pin key)
   (hash-ref embeddings-pins key))

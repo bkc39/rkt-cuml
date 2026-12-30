@@ -129,7 +129,7 @@ std::string narrowing(const std::vector<int64_t>& host, int64_t rows) {
   try {
     const neighbors::graph_parts g = neighbors::graph_of(
         dd.data(), di.data(), rows, static_cast<int64_t>(host.size()) / rows, 4,
-        true, rmm::cuda_stream_default);
+        true, default_stream);
     const std::vector<int32_t> got =
         read_back(g.indices.data(), g.indices.size());
     return got == narrowed(host) ? "narrowed" : "changed";

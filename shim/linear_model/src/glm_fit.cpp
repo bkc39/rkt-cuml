@@ -2,11 +2,11 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/linear_model/glm.hpp>
 #include <memory>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 
 #include "cd_device.hpp"
@@ -26,7 +26,7 @@ namespace {
 
 template <typename T>
 counted_rows counted_rows_of(const T* w, int64_t n, int64_t positive,
-                             rmm::cuda_stream_view stream) {
+                             cuda::stream_ref stream) {
   const bool compact = positive < n && positive >= 2;
   buffer<int64_t> index = scratch<int64_t>(compact ? positive : 0, stream);
   if (compact) {
@@ -41,7 +41,7 @@ template <typename T>
 fit_result<T> nothing_to_solve(const raft::handle_t& handle,
                                const fit_inputs<T>& in, const fit_plan& plan,
                                bool constant_y) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const auto& [x, y, w] = in;
   auto coef = std::make_unique<buffer<T>>(zeroed<T>(x.d, stream));
   double intercept = 0;
@@ -61,7 +61,7 @@ fit_result<T> nothing_to_solve(const raft::handle_t& handle,
 template <typename T>
 fit_result<T> solved(const raft::handle_t& handle, const fit_inputs<T>& in,
                      const fit_plan& plan, T alpha) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const auto& [x, y, w] = in;
   const staging& s = plan.s;
   const auto kept = static_cast<int64_t>(s.kept.size());
@@ -128,7 +128,7 @@ prepared_fit<T> prepare_fit(const raft::handle_t& handle,
                             const checked_fit<T>& checked,
                             int32_t fit_intercept) {
   const fit_inputs<T>& raw = checked.in;
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   buffer<T> weights =
       staged_weights(handle, raw.w, raw.x.n, checked.largest_weight);
   const fit_inputs<T> in{raw.x, raw.y,

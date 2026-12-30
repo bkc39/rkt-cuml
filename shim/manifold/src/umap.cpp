@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/manifold/umap.hpp>
 #include <format>
 #include <initializer_list>
@@ -14,7 +15,6 @@
 #include <raft/core/handle.hpp>
 #include <raft/core/host_coo_matrix.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/device_buffer.hpp>
 #include <rmm/device_uvector.hpp>
 #include <utility>
@@ -216,7 +216,7 @@ void require_y(const rr_view* y, int64_t n) {
 }
 
 std::optional<label_codes> codes_of(const rr_view* y, int64_t n,
-                                    rmm::cuda_stream_view stream) {
+                                    cuda::stream_ref stream) {
   if (y == nullptr) {
     return std::nullopt;
   }
@@ -250,7 +250,7 @@ void fit_into(const raft::handle_t& handle, const rr_view* x_view,
         std::format("X: nn-descent needs at least {} rows, got {}",
                     least_nn_descent_rows, x.n));
   }
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   require_y(y, x.n);
   require_scanned("X", x, r.metric, stream);
   std::optional<label_codes> codes = codes_of(y, x.n, stream);
@@ -319,7 +319,7 @@ void transform_into(const raft::handle_t& handle, const transform_views& v,
   require_entries("X", x.n, k, "neighbours");
   require_entries("X", x.n, r.n_components, "components");
   require_entries("result X", train.n, r.n_components, "components");
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   require_scanned("result X", train, r.metric, stream);
   require_scanned("X", x, r.metric, stream);
   ML::UMAPParams p = umap_params(r, k, false);
@@ -327,7 +327,7 @@ void transform_into(const raft::handle_t& handle, const transform_views& v,
       static_cast<std::size_t>(x.n * r.n_components), stream);
   raftrkt::cuda_check(
       cudaMemsetAsync(result->data(), 0, result->size() * sizeof(float),
-                      stream.value()),
+                      stream.get()),
       "cudaMemsetAsync");
   ML::UMAP::transform(handle, x.data, static_cast<int>(x.n),
                       static_cast<int>(x.d), train.data,

@@ -2,8 +2,8 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 
 #include "cuml_svr.hpp"
@@ -46,7 +46,7 @@ void require_epsilon(double epsilon) {
 
 template <typename T>
 void require_some_penalty(const T* w, int64_t n, double C,
-                          rmm::cuda_stream_view stream) {
+                          cuda::stream_ref stream) {
   if (w != nullptr && !(penalty_total(w, n, C, stream) > 0.0)) {
     throw logic_error("sample-weight: no row has positive weight");
   }
@@ -54,7 +54,7 @@ void require_some_penalty(const T* w, int64_t n, double C,
 
 template <typename T>
 void require_support(const T* y, const T* w, int64_t n, const fit_settings& s,
-                     rmm::cuda_stream_view stream) {
+                     cuda::stream_ref stream) {
   const double gap =
       svr_initial_gap<T>(target_extremes(y, w, n, s.C, stream), s.epsilon);
   if (gap < static_cast<double>(static_cast<T>(s.tol))) {
@@ -69,7 +69,7 @@ fit_report fit_into(const raft::handle_t& handle, const fit_views& views,
                     const fit_settings& s, rr_deposit* out) {
   require_settings<T>(s);
   require_epsilon<T>(s.epsilon);
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const matrix<T, int64_t> x = fit_rows<T>(views.x, s);
   const T* y = raftrkt::vector_data<T, int32_t>(views.y, "y", x.n);
   require_finite_elements("y", y, x.n, stream);

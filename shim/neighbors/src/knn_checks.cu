@@ -2,7 +2,7 @@
 #include <thrust/iterator/counting_iterator.h>
 
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/stream>
 #include <rmm/exec_policy.hpp>
 #include <utility>
 #include <vector>
@@ -59,7 +59,7 @@ struct flat {
 template <typename T>
 std::pair<int64_t, double> first_flat_row(const T* x, int64_t n, int64_t d,
                                           double threshold,
-                                          rmm::cuda_stream_view stream) {
+                                          cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> rows(0);
   const flat<T> test{{x, d}, threshold};
   const int64_t i =
@@ -69,17 +69,20 @@ std::pair<int64_t, double> first_flat_row(const T* x, int64_t n, int64_t d,
   }
   std::vector<T> host(static_cast<std::size_t>(d));
   raftrkt::cuda_check(cudaMemcpyAsync(host.data(), x + (i * d), sizeof(T) * d,
-                                      cudaMemcpyDeviceToHost, stream.value()),
+                                      cudaMemcpyDeviceToHost, stream.get()),
                       "cudaMemcpyAsync");
-  raftrkt::cuda_check(cudaStreamSynchronize(stream.value()),
+  raftrkt::cuda_check(cudaStreamSynchronize(stream.get()),
                       "cudaStreamSynchronize");
   const spread_and_norm s = centred<T>{host.data(), d}(0);
   return {i, s.squared == 0.0 ? 0.0 : s.spread / s.squared};
 }
 
-template std::pair<int64_t, double> first_flat_row<float>(
-    const float*, int64_t, int64_t, double, rmm::cuda_stream_view);
-template std::pair<int64_t, double> first_flat_row<double>(
-    const double*, int64_t, int64_t, double, rmm::cuda_stream_view);
+template std::pair<int64_t, double> first_flat_row<float>(const float*, int64_t,
+                                                          int64_t, double,
+                                                          cuda::stream_ref);
+template std::pair<int64_t, double> first_flat_row<double>(const double*,
+                                                           int64_t, int64_t,
+                                                           double,
+                                                           cuda::stream_ref);
 
 }  // namespace cumlrkt::neighbors

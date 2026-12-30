@@ -186,7 +186,7 @@ void expect_wide_runs_within_their_bound(const resources& res, int64_t d) {
   auto parts = to_device(std::vector<float>(batch.blocks * d * d, 0.0F),
                          stream_of(handle));
   cublasHandle_t cublas = raft::resource::get_cublas_handle(handle);
-  ASSERT_EQ(cublasSetStream(cublas, stream_of(handle).value()),
+  ASSERT_EQ(cublasSetStream(cublas, stream_of(handle).get()),
             CUBLAS_STATUS_SUCCESS);
   wide_block_grams<float>(cublas, x.data(), rows, d, batch, parts.data());
   const double exact = square * static_cast<double>(m);

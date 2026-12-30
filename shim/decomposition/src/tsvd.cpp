@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/decomposition/params.hpp>
 #include <cuml/decomposition/tsvd.hpp>
 #include <format>
@@ -8,7 +9,6 @@
 #include <memory>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/device_uvector.hpp>
 #include <type_traits>
 #include <utility>
@@ -108,7 +108,7 @@ void require_frobenius(const raft::handle_t& handle,
 
 template <typename T>
 struct fit_outputs {
-  fit_outputs(const tsvd_shape& shape, rmm::cuda_stream_view stream)
+  fit_outputs(const tsvd_shape& shape, cuda::stream_ref stream)
       : components(scratch<T>(shape.components * shape.cols, stream)),
         singular(scratch<T>(shape.components, stream)),
         variance(scratch<T>(shape.components, stream)),
@@ -167,7 +167,7 @@ void fit_into(const raft::handle_t& handle, const rr_view* view,
   require_rows(x.n);
   require_columns(x.d);
   require_parameters(r, std::min(x.n, x.d));
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   require_finite("X", x, stream);
   require_frobenius(handle, x);
   const int exponent =
@@ -242,7 +242,7 @@ void apply_into(const raft::handle_t& handle, const operands<T>& o,
     throw logic_error(
         std::format("X: expected {} columns, got {}", width, x.d));
   }
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   require_finite("X", x, stream);
   require_magnitudes(
       "X", x, most_value<T> / (overflow_margin * static_cast<double>(width)),

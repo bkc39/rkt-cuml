@@ -19,7 +19,6 @@ set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-add_compile_definitions(CCCL_IGNORE_DEPRECATED_STREAM_REF_HEADER)
 add_compile_options($<$<COMPILE_LANGUAGE:CUDA>:--threads=1>)
 
 option(CUMLRKT_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
@@ -231,6 +230,7 @@ cumlrkt_family(neighbors
         neighbors/tests/pq_bits_test.cpp neighbors/tests/rbc_width_test.cpp
         neighbors/tests/cosine_columns_test.cpp neighbors/tests/radius_test.cpp
         neighbors/tests/front_padded_test.cpp
+        neighbors/tests/cuda_error_test.cpp
         neighbors/src/approximate.cpp neighbors/src/knn_checks.cu
         neighbors/src/knn_device.cu neighbors/src/radius_device.cu
         neighbors/src/radius_graph.cpp common/src/rows.cu

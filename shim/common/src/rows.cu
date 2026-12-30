@@ -1,5 +1,4 @@
 #include <thrust/find.h>
-#include <thrust/functional.h>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/iterator/discard_iterator.h>
 #include <thrust/iterator/transform_iterator.h>
@@ -7,7 +6,8 @@
 #include <thrust/transform_reduce.h>
 
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/std/functional>
+#include <cuda/stream>
 #include <rmm/device_uvector.hpp>
 #include <rmm/exec_policy.hpp>
 #include <utility>
@@ -188,7 +188,7 @@ struct below {
 
 template <typename Predicate>
 int64_t first_index(int64_t start, int64_t end, Predicate p,
-                    rmm::cuda_stream_view stream) {
+                    cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> indices(start);
   const int64_t i = *thrust::find_if(rmm::exec_policy(stream), indices,
                                      indices + (end - start), p);
@@ -197,7 +197,7 @@ int64_t first_index(int64_t start, int64_t end, Predicate p,
 
 template <typename Norm>
 std::pair<int64_t, double> first_past(Norm norm, int64_t n, double most,
-                                      rmm::cuda_stream_view stream) {
+                                      cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> rows(0);
   const auto norms = thrust::make_transform_iterator(rows, norm);
   const int64_t i =
@@ -208,7 +208,7 @@ std::pair<int64_t, double> first_past(Norm norm, int64_t n, double most,
   }
   const double s =
       thrust::transform_reduce(rmm::exec_policy(stream), rows + i, rows + i + 1,
-                               norm, 0.0, thrust::plus<double>{});
+                               norm, 0.0, cuda::std::plus<double>{});
   return {i, s};
 }
 
@@ -217,20 +217,19 @@ std::pair<int64_t, double> first_past(Norm norm, int64_t n, double most,
 template <typename T>
 std::pair<int64_t, double> first_large_row(const T* x, int64_t n, int64_t d,
                                            double most,
-                                           rmm::cuda_stream_view stream) {
+                                           cuda::stream_ref stream) {
   return first_past(squared_norm<T>{x, d}, n, most, stream);
 }
 
 template <typename T>
 std::pair<int64_t, double> first_large_l1_row(const T* x, int64_t n, int64_t d,
                                               double most,
-                                              rmm::cuda_stream_view stream) {
+                                              cuda::stream_ref stream) {
   return first_past(l1_norm<T>{x, d}, n, most, stream);
 }
 
 template <typename T>
-double total_spread(const T* x, int64_t n, int64_t d,
-                    rmm::cuda_stream_view stream) {
+double total_spread(const T* x, int64_t n, int64_t d, cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> cells(0);
   rmm::device_uvector<double> sums(d, stream);
   thrust::reduce_by_key(
@@ -242,13 +241,12 @@ double total_spread(const T* x, int64_t n, int64_t d,
   return thrust::transform_reduce(
       rmm::exec_policy(stream), cells, cells + (n * d),
       squared_deviation<T>{x, sums.data(), static_cast<double>(n), d}, 0.0,
-      thrust::plus<double>{});
+      cuda::std::plus<double>{});
 }
 
 template <typename T>
 std::pair<int64_t, T> first_normless_row(const T* x, int64_t n, int64_t d,
-                                         T least,
-                                         rmm::cuda_stream_view stream) {
+                                         T least, cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> rows(0);
   const native_squared_norm<T> norm{x, d};
   const auto norms = thrust::make_transform_iterator(rows, norm);
@@ -260,13 +258,13 @@ std::pair<int64_t, T> first_normless_row(const T* x, int64_t n, int64_t d,
   }
   const T s =
       thrust::transform_reduce(rmm::exec_policy(stream), rows + i, rows + i + 1,
-                               norm, T{0}, thrust::plus<T>{});
+                               norm, T{0}, cuda::std::plus<T>{});
   return {i, s};
 }
 
 template <typename T>
 int64_t first_zero_row(const T* x, int64_t n, int64_t d,
-                       rmm::cuda_stream_view stream) {
+                       cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> rows(0);
   const int64_t i = *thrust::find_if(rmm::exec_policy(stream), rows, rows + n,
                                      zero_row<T>{x, d});
@@ -274,71 +272,75 @@ int64_t first_zero_row(const T* x, int64_t n, int64_t d,
 }
 
 template <typename T>
-int64_t first_non_finite(const T* x, int64_t count,
-                         rmm::cuda_stream_view stream) {
+int64_t first_non_finite(const T* x, int64_t count, cuda::stream_ref stream) {
   return first_index(0, count, non_finite<T>{x}, stream);
 }
 
 template <typename T>
-int64_t first_negative(const T* x, int64_t count,
-                       rmm::cuda_stream_view stream) {
+int64_t first_negative(const T* x, int64_t count, cuda::stream_ref stream) {
   return first_index(0, count, negative<T>{x}, stream);
 }
 
 template <typename T>
 int64_t first_large_element(const T* x, int64_t count, double most,
-                            rmm::cuda_stream_view stream) {
+                            cuda::stream_ref stream) {
   return first_index(0, count, large<T>{x, most}, stream);
 }
 
 template <typename T>
-double largest_magnitude(const T* x, int64_t count,
-                         rmm::cuda_stream_view stream) {
+double largest_magnitude(const T* x, int64_t count, cuda::stream_ref stream) {
   return thrust::transform_reduce(rmm::exec_policy(stream), x, x + count,
                                   magnitude<T>{}, 0.0, larger{});
 }
 
 template <typename T>
 int64_t first_row_unlike_first(const T* x, int64_t n, int64_t d,
-                               rmm::cuda_stream_view stream) {
+                               cuda::stream_ref stream) {
   return first_index(1, n, unlike_first<T>{x, d}, stream);
 }
 
-template std::pair<int64_t, double> first_large_row<float>(
-    const float*, int64_t, int64_t, double, rmm::cuda_stream_view);
-template std::pair<int64_t, double> first_large_row<double>(
-    const double*, int64_t, int64_t, double, rmm::cuda_stream_view);
-template std::pair<int64_t, double> first_large_l1_row<float>(
-    const float*, int64_t, int64_t, double, rmm::cuda_stream_view);
+template std::pair<int64_t, double> first_large_row<float>(const float*,
+                                                           int64_t, int64_t,
+                                                           double,
+                                                           cuda::stream_ref);
+template std::pair<int64_t, double> first_large_row<double>(const double*,
+                                                            int64_t, int64_t,
+                                                            double,
+                                                            cuda::stream_ref);
+template std::pair<int64_t, double> first_large_l1_row<float>(const float*,
+                                                              int64_t, int64_t,
+                                                              double,
+                                                              cuda::stream_ref);
 template double total_spread<float>(const float*, int64_t, int64_t,
-                                    rmm::cuda_stream_view);
-template std::pair<int64_t, float> first_normless_row<float>(
-    const float*, int64_t, int64_t, float, rmm::cuda_stream_view);
+                                    cuda::stream_ref);
+template std::pair<int64_t, float> first_normless_row<float>(const float*,
+                                                             int64_t, int64_t,
+                                                             float,
+                                                             cuda::stream_ref);
 template std::pair<int64_t, double> first_normless_row<double>(
-    const double*, int64_t, int64_t, double, rmm::cuda_stream_view);
+    const double*, int64_t, int64_t, double, cuda::stream_ref);
 template int64_t first_zero_row<float>(const float*, int64_t, int64_t,
-                                       rmm::cuda_stream_view);
+                                       cuda::stream_ref);
 template int64_t first_zero_row<double>(const double*, int64_t, int64_t,
-                                        rmm::cuda_stream_view);
+                                        cuda::stream_ref);
 template int64_t first_non_finite<float>(const float*, int64_t,
-                                         rmm::cuda_stream_view);
+                                         cuda::stream_ref);
 template int64_t first_non_finite<double>(const double*, int64_t,
-                                          rmm::cuda_stream_view);
-template int64_t first_negative<float>(const float*, int64_t,
-                                       rmm::cuda_stream_view);
+                                          cuda::stream_ref);
+template int64_t first_negative<float>(const float*, int64_t, cuda::stream_ref);
 template int64_t first_negative<double>(const double*, int64_t,
-                                        rmm::cuda_stream_view);
+                                        cuda::stream_ref);
 template int64_t first_large_element<float>(const float*, int64_t, double,
-                                            rmm::cuda_stream_view);
+                                            cuda::stream_ref);
 template int64_t first_large_element<double>(const double*, int64_t, double,
-                                             rmm::cuda_stream_view);
+                                             cuda::stream_ref);
 template double largest_magnitude<float>(const float*, int64_t,
-                                         rmm::cuda_stream_view);
+                                         cuda::stream_ref);
 template double largest_magnitude<double>(const double*, int64_t,
-                                          rmm::cuda_stream_view);
+                                          cuda::stream_ref);
 template int64_t first_row_unlike_first<float>(const float*, int64_t, int64_t,
-                                               rmm::cuda_stream_view);
+                                               cuda::stream_ref);
 template int64_t first_row_unlike_first<double>(const double*, int64_t, int64_t,
-                                                rmm::cuda_stream_view);
+                                                cuda::stream_ref);
 
 }  // namespace cumlrkt

@@ -72,7 +72,7 @@
    (lambda () (umap-fit (fixture-X held-out-fit) #:n-components 399))))
 
 (test-gpu "the manual: the t-SNE example, tsne-fit and tsne-params"
-  (define embedded (tsne-fit (X) #:perplexity 5))
+  (define embedded (tsne-fit (X) #:perplexity 5 #:learning-rate 20))
   (check-equal? (shape (tsne-result-embedding embedded)) '(60 2))
   (check-equal? (~> embedded
                     tsne-result-embedding
@@ -111,7 +111,7 @@
   (check-equal? (shape (spectral-embedding-result-embedding spectral)) '(60 2))
   (check-equal? (~> spectral
                     spectral-embedding-result-embedding
-                    (kmeans-fit #:n-clusters 3)
+                    (kmeans-fit #:n-clusters 3 #:n-init 10)
                     kmeans-result-labels
                     (adjusted-rand-score (list->device-vector truth #:dtype 'int32) _))
                 1.0)

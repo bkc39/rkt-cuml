@@ -53,7 +53,7 @@ def problems(k, shape):
 
 
 def estimators_of(m):
-    return m._multiclass.multiclass_estimator.estimators_
+    return m._multiclass.estimators_
 
 
 def fit_recording_variances(model, X, y, w):

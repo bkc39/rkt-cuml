@@ -1,10 +1,10 @@
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/linear_model/glm.hpp>
 #include <format>
 #include <memory>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -49,7 +49,7 @@ void predict_into(const raft::handle_t& handle, const matrix<T, int64_t>& x,
         std::format("X: expected {} columns, got {}", fitted.d, x.d));
   }
   cumlrkt::require_index("X", x.n, x.d);
-  const rmm::cuda_stream_view stream = cumlrkt::stream_of(handle);
+  const cuda::stream_ref stream = cumlrkt::stream_of(handle);
   cumlrkt::require_finite("X", x, stream);
   cumlrkt::require_finite_elements("coef", fitted.coef, fitted.d, stream);
   if (!std::isfinite(fitted.intercept)) {

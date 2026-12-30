@@ -78,7 +78,7 @@ double score(const raft::handle_t& handle, const rr_view* x_view,
   require_batch(x.n, batch);
   require_index("X", x.n, x.d);
   require_index("X-embedded", e.n, e.d);
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   require_bounded_rows("X", x, stream);
   require_bounded_rows("X-embedded", e, stream);
   const double found =

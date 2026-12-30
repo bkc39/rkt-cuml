@@ -19,11 +19,11 @@ dropped drop(const std::vector<float>& d, const std::vector<int64_t>& i,
   const auto dd = on_device(d);
   const auto di = on_device(i);
   rmm::device_uvector<float> od(static_cast<std::size_t>(n * k),
-                                rmm::cuda_stream_default);
+                                default_stream);
   rmm::device_uvector<int64_t> oi(static_cast<std::size_t>(n * k),
-                                  rmm::cuda_stream_default);
+                                  default_stream);
   neighbors::drop_self(dd.data(), di.data(), n, k, od.data(), oi.data(),
-                       rmm::cuda_stream_default);
+                       default_stream);
   return {read_back(od.data(), od.size()), read_back(oi.data(), oi.size())};
 }
 

@@ -56,8 +56,8 @@ by, the algorithm @racket['auto] resolved to, and that algorithm's index, @racke
          nearest-neighbors-result?]{
 Keeps a float32 copy of X for exact search. Search is in float32: float64 values are rounded to
 the nearest float32, and distances are float32. @racket['euclidean] and @racket['cosine] use
-‖x‖² + ‖y‖² − 2x·y, which loses precision for points much closer together than to the origin;
-centre X first. @racket['inner-product] ranks by largest inner product. @racket['haversine] takes
+‖x‖² + ‖y‖² − 2x·y, which loses precision for points much closer together than to the origin
+(a row's distance to itself can come out above 0); centre X first. @racket['inner-product] ranks by largest inner product. @racket['haversine] takes
 two columns, latitude and longitude in radians. @racket['jensenshannon] takes nonnegative rows and
 does not normalise them. @racket[p] is used by @racket['minkowski] only. Rows are refused when not
 finite, when a squared norm exceeds 2¹²⁵, when the metric is undefined on them (a zero row under
@@ -80,7 +80,9 @@ above 0, and it computes in float64.
    distances. A search row the probed lists cannot fill is refused.}
  @item{@racket['ivfpq] also compresses each row to @racket[M] codes of @racket[n-bits] bits:
    @racket[M] is at most d, @racket[#f] lets cuVS choose, and @racket[M], or cuVS's choice when
-   @racket[#f], times @racket[n-bits] must be a multiple of 8. Its distances are approximate.}
+   @racket[#f], times @racket[n-bits] must be a multiple of 8. X needs
+   2@superscript{@racket[n-bits] + 1} rows, 512 at 8 bits, or 2@superscript{@racket[n-bits]} when it
+   has fewer than twice @racket[nlist]; with fewer the fit is refused. Its distances are approximate.}
  @item{@racket['rbc] (random ball cover) takes @racket['euclidean] or @racket['haversine] on at
    most 3 columns, exact to the rounding of the expanded form above; when k (k + 1 without X)
    exceeds the lesser of ⌊√n⌋ and 1024 it searches brute force.}

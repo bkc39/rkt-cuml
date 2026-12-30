@@ -45,7 +45,7 @@ TEST(Abi, TheClusterShimAcceptsTheRaftItWasBuiltWith) {
   rr_abi_tag forged = *rr_abi();
   forged.raft_minor += 2;
   EXPECT_EQ(outcome(cuml_cluster_check_abi(&forged)),
-            "RAFT: built against 26.08.00, but libraftrkt has 26.10.00; "
+            "RAFT: built against 26.12.00, but libraftrkt has 26.14.00; "
             "build both against the same rapids package set");
   EXPECT_EQ(cuml_cluster_last_error_kind(), RR_ERROR_LOGIC);
 }

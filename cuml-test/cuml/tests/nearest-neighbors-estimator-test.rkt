@@ -34,7 +34,7 @@
          (only-in "private/neighbors-radius-oracle.rkt" graph-lists))
 
 (define rows
-  (for/list ([i (in-range 30)])
+  (for/list ([i (in-range 32)])
     (list (* 0.5 (modulo (* 7 i) 13)) (* 0.25 (modulo (* 5 i) 11)) (* 0.125 (modulo (* 3 i) 17)))))
 
 (define (check-same-search estimator procedure)
@@ -132,8 +132,8 @@
                     (lambda () (kneighbors (nearest-neighbors) X)))
   (check-cuml-error
    'logic
-   "kneighbors: n-neighbors: expected at most 29 (the fitted rows less one, without X), got 30"
-   (lambda () (kneighbors (fit (nearest-neighbors) X) #:n-neighbors 30)))
+   "kneighbors: n-neighbors: expected at most 31 (the fitted rows less one, without X), got 32"
+   (lambda () (kneighbors (fit (nearest-neighbors) X) #:n-neighbors 32)))
   (check-cuml-error 'logic
                     "fit: metric: 'l2 is spelled 'euclidean here"
                     (lambda () (fit (nearest-neighbors #:metric 'l2) X))))
@@ -143,7 +143,8 @@
   (define Q (list*->device-matrix (list (car rows) '(1.0 1.0 1.0)) #:dtype 'float32))
   (for ([algorithm (in-list '(brute ivfflat ivfpq rbc))])
     (test-case (format "~a" algorithm)
-      (define e (fit (nearest-neighbors #:algorithm algorithm #:nlist 4 #:n-neighbors 4) X))
+      (define e
+        (fit (nearest-neighbors #:algorithm algorithm #:nlist 4 #:n-bits 4 #:n-neighbors 4) X))
       (define r (nearest-neighbors-model e))
       (check-equal? (nearest-neighbors-result-fit-method r) algorithm)
       (check-same-search (lambda () (kneighbors e Q)) (lambda () (nearest-neighbors-kneighbors r Q)))

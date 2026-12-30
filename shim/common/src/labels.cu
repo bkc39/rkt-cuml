@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/stream>
 #include <rmm/device_uvector.hpp>
 #include <rmm/exec_policy.hpp>
 #include <utility>
@@ -57,7 +57,7 @@ struct non_integral {
 
 template <typename T>
 dense_labels<T> dense_codes(const T* labels, int64_t n,
-                            rmm::cuda_stream_view stream) {
+                            cuda::stream_ref stream) {
   const auto size = static_cast<std::size_t>(n);
   rmm::device_uvector<T> values(size, stream);
   rmm::device_uvector<int32_t> codes(size, stream);
@@ -78,7 +78,7 @@ dense_labels<T> dense_codes(const T* labels, int64_t n,
 
 template <typename T>
 void encode_against(const T* labels, int64_t n, const T* classes, int64_t k,
-                    int32_t* codes, rmm::cuda_stream_view stream) {
+                    int32_t* codes, cuda::stream_ref stream) {
   thrust::for_each_n(rmm::exec_policy(stream),
                      thrust::counting_iterator<int64_t>(0), n,
                      encoded<T>{labels, classes, k, codes});
@@ -86,7 +86,7 @@ void encode_against(const T* labels, int64_t n, const T* classes, int64_t k,
 
 template <typename T>
 int64_t first_non_integral(const T* labels, int64_t n,
-                           rmm::cuda_stream_view stream) {
+                           cuda::stream_ref stream) {
   const auto begin = thrust::counting_iterator<int64_t>(0);
   const auto found = thrust::find_if(rmm::exec_policy(stream), begin, begin + n,
                                      non_integral<T>{labels});
@@ -96,11 +96,10 @@ int64_t first_non_integral(const T* labels, int64_t n,
 
 #define CUMLRKT_LABELS(T)                                               \
   template dense_labels<T> dense_codes<T>(const T*, int64_t,            \
-                                          rmm::cuda_stream_view);       \
+                                          cuda::stream_ref);            \
   template void encode_against<T>(const T*, int64_t, const T*, int64_t, \
-                                  int32_t*, rmm::cuda_stream_view);     \
-  template int64_t first_non_integral<T>(const T*, int64_t,             \
-                                         rmm::cuda_stream_view);
+                                  int32_t*, cuda::stream_ref);          \
+  template int64_t first_non_integral<T>(const T*, int64_t, cuda::stream_ref);
 
 CUMLRKT_LABELS(int32_t)
 CUMLRKT_LABELS(int64_t)

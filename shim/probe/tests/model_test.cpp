@@ -10,12 +10,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cuda/stream>
 #include <functional>
 #include <future>
 #include <memory>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/device_uvector.hpp>
 #include <stdexcept>
 #include <string>
@@ -83,7 +83,7 @@ session open_session() {
   return s;
 }
 
-rmm::cuda_stream_view stream_of(const session& s) {
+cuda::stream_ref stream_of(const session& s) {
   return raft::resource::get_cuda_stream(*s.handle);
 }
 
@@ -340,7 +340,7 @@ class payload_model final : public cumlrkt::model {
         payload_(static_cast<std::size_t>(payload_bytes),
                  raft::resource::get_cuda_stream(handle)) {
     EXPECT_EQ(
-        cudaStreamSynchronize(raft::resource::get_cuda_stream(handle).value()),
+        cudaStreamSynchronize(raft::resource::get_cuda_stream(handle).get()),
         cudaSuccess);
   }
 
@@ -351,10 +351,9 @@ class payload_model final : public cumlrkt::model {
  protected:
   void drop() noexcept override {
     try {
-      const rmm::cuda_stream_view stream =
-          raft::resource::get_cuda_stream(handle_);
+      const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle_);
       payload_ = rmm::device_uvector<std::byte>(0, stream);
-      static_cast<void>(cudaStreamSynchronize(stream.value()));
+      static_cast<void>(cudaStreamSynchronize(stream.get()));
     } catch (...) {
       static_cast<void>(cudaGetLastError());
     }
@@ -365,22 +364,22 @@ class payload_model final : public cumlrkt::model {
   rmm::device_uvector<std::byte> payload_;
 };
 
-void copy_under_a_use(const rr_view& anchor, rmm::cuda_stream_view stream,
+void copy_under_a_use(const rr_view& anchor, cuda::stream_ref stream,
                       std::byte* into, std::promise<void>& enqueued) {
   const auto use =
       cumlrkt::use_model<payload_model>(&anchor, "model", probe_a, stream);
-  EXPECT_EQ(cudaLaunchHostFunc(stream.value(), wait_for_gate, nullptr),
+  EXPECT_EQ(cudaLaunchHostFunc(stream.get(), wait_for_gate, nullptr),
             cudaSuccess);
   EXPECT_EQ(cudaMemcpyAsync(into, use->payload(),
                             static_cast<std::size_t>(payload_bytes),
-                            cudaMemcpyDeviceToDevice, stream.value()),
+                            cudaMemcpyDeviceToDevice, stream.get()),
             cudaSuccess);
   enqueued.set_value();
 }
 
 void block_release_while_the_callers_stream_reads(const session& creating) {
   const session caller = open_session();
-  const rmm::cuda_stream_view stream = stream_of(caller);
+  const cuda::stream_ref stream = stream_of(caller);
   {
     payload_model m(*creating.handle);
     const rr_view anchor = m.anchor_region();
@@ -400,7 +399,7 @@ void block_release_while_the_callers_stream_reads(const session& creating) {
     EXPECT_EQ(releasing.wait_for(settle_limit), std::future_status::ready);
     EXPECT_TRUE(releasing.get());
     using_it.get();
-    EXPECT_EQ(cudaStreamSynchronize(stream.value()), cudaSuccess);
+    EXPECT_EQ(cudaStreamSynchronize(stream.get()), cudaSuccess);
   }
   close_session(caller);
 }

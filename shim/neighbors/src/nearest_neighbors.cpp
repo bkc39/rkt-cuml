@@ -1,11 +1,11 @@
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/common/distance_type.hpp>
 #include <cuml/neighbors/knn.hpp>
 #include <format>
 #include <memory>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -44,7 +44,7 @@ struct measure {
 template <typename T>
 std::unique_ptr<buffer<float>> narrowed_checked(const matrix<T, int64_t>& x,
                                                 const measure& m,
-                                                rmm::cuda_stream_view stream) {
+                                                cuda::stream_ref stream) {
   if constexpr (std::is_same_v<T, float>) {
     require_rows("X", x, m.metric, m.p, stream);
     return std::make_unique<buffer<float>>(narrowed(x, stream));
@@ -66,7 +66,7 @@ struct fit_outputs {
 template <typename T>
 void fit_into(const raft::handle_t& handle, const rr_view* view,
               const fit_outputs& into, const index_options& o) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const staged<T> x = staged_rows<T>(view, "X", stream);
   require_shaped("X", o.metric, x.rows.d);
   require_index_fits(o, x.rows.n, x.rows.d);
@@ -100,7 +100,7 @@ void require_layout(int32_t layout) {
 search_parts brute_searched(const raft::handle_t& handle,
                             const matrix<float, int64_t>& x, float* query,
                             int64_t m, int64_t width, const search& s) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   search_parts found{scratch<float>(m * width, stream),
                      scratch<int64_t>(m * width, stream)};
   std::vector<float*> input{x.data};
@@ -139,7 +139,7 @@ search_parts indexed_searched(const raft::handle_t& handle,
 search_parts searched(const raft::handle_t& handle,
                       const matrix<float, int64_t>& x, float* query, int64_t m,
                       const search& s, bool self) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const int64_t width = s.k + (self ? 1 : 0);
   require_index("result", m, width);
   search_parts found =
@@ -188,7 +188,7 @@ template <typename T>
 void kneighbors_into(const raft::handle_t& handle,
                      const matrix<float, int64_t>& x, const rr_view* view,
                      rr_deposit* out, const search& s) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const staged<T> q = staged_rows<T>(view, "X", stream);
   if (q.rows.d != x.d) {
     throw logic_error(

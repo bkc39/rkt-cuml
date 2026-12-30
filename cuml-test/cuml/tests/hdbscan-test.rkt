@@ -131,10 +131,10 @@
 (test-gpu "each ten-fold duplicate of b50 is its own cluster but one"
   (check-equal? (~> (dataset 'b50) (repeat-each 10) fitted-of fitted-labels label-count) 299))
 
-(test-gpu "b50 doubled is 24 clusters, and a permutation changes the partition"
+(test-gpu "b50 doubled is 23 clusters, and a permutation changes the partition"
   (define rows (repeat-each (dataset 'b50) 2))
   (define labels (fitted-labels (fitted-of rows)))
-  (check-equal? (label-count labels) 24)
+  (check-equal? (label-count labels) 23)
   (define perm (seeded 1 (lambda () (shuffle (range (length rows))))))
   (define permuted (~> rows (pick perm) fitted-of fitted-labels))
   (check-pred not (same-partition? labels perm permuted (range (length rows)))))

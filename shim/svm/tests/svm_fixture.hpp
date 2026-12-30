@@ -281,7 +281,7 @@ rmm::device_uvector<T> on_device(const std::vector<T>& host,
   rmm::device_uvector<T> d(host.size(), stream_of(h));
   raftrkt::cuda_check(
       cudaMemcpyAsync(d.data(), host.data(), host.size() * sizeof(T),
-                      cudaMemcpyHostToDevice, stream_of(h).value()),
+                      cudaMemcpyHostToDevice, stream_of(h).get()),
       "cudaMemcpyAsync");
   return d;
 }
@@ -292,7 +292,7 @@ std::vector<T> on_host(const T* data, std::size_t count,
   std::vector<T> host(count);
   raftrkt::cuda_check(
       cudaMemcpyAsync(host.data(), data, count * sizeof(T),
-                      cudaMemcpyDeviceToHost, stream_of(h).value()),
+                      cudaMemcpyDeviceToHost, stream_of(h).get()),
       "cudaMemcpyAsync");
   settle(h);
   return host;
@@ -301,7 +301,8 @@ std::vector<T> on_host(const T* data, std::size_t count,
 template <typename T>
 bool bitwise(const std::vector<T>& a, const std::vector<T>& b) {
   return a.size() == b.size() &&
-         std::memcmp(a.data(), b.data(), a.size() * sizeof(T)) == 0;
+         (a.empty() ||
+          std::memcmp(a.data(), b.data(), a.size() * sizeof(T)) == 0);
 }
 
 inline ML::SVM::SvmParameter defaults() {

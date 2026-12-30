@@ -19,8 +19,7 @@ namespace {
 neighbors::padded_row padded(const std::vector<float>& d, int64_t m,
                              int64_t width) {
   const auto on = on_device(d);
-  return neighbors::first_padded_row(on.data(), m, width,
-                                     rmm::cuda_stream_default);
+  return neighbors::first_padded_row(on.data(), m, width, default_stream);
 }
 
 TEST(FirstPaddedRow, NamesTheFirstRowWithANonFiniteDistance) {
@@ -107,7 +106,7 @@ void expect_padding_refused(const resources& res,
 TEST(IvfPadding, ARowTheProbedListsCannotFillIsRefusedUnderEveryMetric) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
-  constexpr int64_t n = 64;
+  constexpr int64_t n = 512;
   constexpr int64_t d = 4;
   auto x = on_device(lcg_rows(n, d, 3U));
   for (const int32_t algorithm :

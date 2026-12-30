@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/stream>
 #include <rmm/device_uvector.hpp>
 
 namespace cumlrkt::manifold {
@@ -12,7 +12,6 @@ struct label_codes {
 };
 
 template <typename T>
-label_codes float_codes(const T* labels, int64_t n,
-                        rmm::cuda_stream_view stream);
+label_codes float_codes(const T* labels, int64_t n, cuda::stream_ref stream);
 
 }  // namespace cumlrkt::manifold

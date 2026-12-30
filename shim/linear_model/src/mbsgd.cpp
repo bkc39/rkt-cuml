@@ -1,12 +1,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/solvers/solver.hpp>
 #include <memory>
 #include <optional>
 #include <raft/core/handle.hpp>
 #include <random>
-#include <rmm/cuda_stream_view.hpp>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,7 +45,7 @@ struct classifier_outputs {
 };
 
 std::optional<buffer<int64_t>> row_order(const sgd_options& o, int64_t n,
-                                         rmm::cuda_stream_view stream) {
+                                         cuda::stream_ref stream) {
   if (o.shuffle == 0 || o.seeded == 0) {
     return std::nullopt;
   }
@@ -84,7 +84,7 @@ template <typename T>
 baseline baseline_of(const raft::handle_t& handle, const matrix<T, int64_t>& x,
                      const T* y, const sgd_options& o, bool ones,
                      bool regressor) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const int64_t cols = x.d + (ones ? 1 : 0);
   const objective_shape shape{x.n, x.d, ones, o.loss};
   const bool centred =
@@ -126,7 +126,7 @@ void require_improved(const raft::handle_t& handle, const matrix<T, int64_t>& x,
                       const T* y, const T* coef, T intercept,
                       const sgd_options& o, bool ones, bool regressor,
                       const baseline& base) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const int64_t cols = x.d + (ones ? 1 : 0);
   const std::vector<T> w = to_host(coef, cols, stream);
   const bool finite =
@@ -168,7 +168,7 @@ template <typename T>
 sgd_fit<T> solved(const raft::handle_t& handle, const matrix<T, int64_t>& x,
                   const T* targets, const sgd_options& o, bool ones,
                   bool regressor, const baseline& base) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const int64_t n = x.n;
   const int64_t cols = x.d + (ones ? 1 : 0);
   const std::optional<buffer<int64_t>> order = row_order(o, n, stream);
@@ -194,10 +194,9 @@ sgd_fit<T> solved(const raft::handle_t& handle, const matrix<T, int64_t>& x,
   buffer<T> b =
       to_device(std::vector<T>{upstream_intercept ? intercept : T{0}}, stream);
   if (ones) {
-    raftrkt::cuda_check(
-        cudaMemcpyAsync(b.data(), coef.data() + x.d, sizeof(T),
-                        cudaMemcpyDeviceToDevice, stream.value()),
-        "cudaMemcpyAsync");
+    raftrkt::cuda_check(cudaMemcpyAsync(b.data(), coef.data() + x.d, sizeof(T),
+                                        cudaMemcpyDeviceToDevice, stream.get()),
+                        "cudaMemcpyAsync");
   }
   settle(handle);
   return {std::move(coef), std::move(b), x.d};
@@ -206,7 +205,7 @@ sgd_fit<T> solved(const raft::handle_t& handle, const matrix<T, int64_t>& x,
 template <typename T>
 matrix<T, int64_t> checked_x(const rr_view* xv, const rr_view* yv,
                              const sgd_options& o, bool ones,
-                             rmm::cuda_stream_view stream) {
+                             cuda::stream_ref stream) {
   const matrix<T, int64_t> x =
       rows_of<T, int64_t>(xv, "X", raftrkt::any_extent, raftrkt::any_extent);
   require_sgd_options<T>(o);
@@ -219,7 +218,7 @@ matrix<T, int64_t> checked_x(const rr_view* xv, const rr_view* yv,
 template <typename T>
 void regress_into(const raft::handle_t& handle, const rr_view* xv,
                   const rr_view* yv, const sgd_options& o, rr_deposit* out) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const matrix<T, int64_t> x = checked_x<T>(xv, yv, o, false, stream);
   const T* y = raftrkt::vector_data<T, int32_t>(yv, "y", x.n);
   require_finite_elements("y", y, x.n, stream);
@@ -237,7 +236,7 @@ template <typename T, typename L>
 void classify_into(const raft::handle_t& handle, const rr_view* xv,
                    const rr_view* yv, bool y_is_codes, const sgd_options& o,
                    rr_deposit* out) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const bool ones =
       o.fit_intercept != 0 && o.loss != CUML_LINEAR_MODEL_SGD_SQUARED;
   const matrix<T, int64_t> x = checked_x<T>(xv, yv, o, ones, stream);

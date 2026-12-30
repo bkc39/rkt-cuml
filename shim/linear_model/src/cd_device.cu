@@ -1,8 +1,8 @@
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <vector>
 
 #include "cd_device.hpp"
@@ -111,7 +111,7 @@ staged_problem<T> stage_centred(const raft::handle_t& handle,
                                 const matrix<T, int64_t>& x, const T* y,
                                 const T* w, row_selection rows,
                                 const staging& s, const cd_centres& c) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const auto count = static_cast<int64_t>(s.kept.size());
   staged_problem<T> p{scratch<T>(rows.count * count, stream),
                       scratch<T>(rows.count, stream),
@@ -140,7 +140,7 @@ staged_problem<T> stage_centred(const raft::handle_t& handle,
 template <typename T>
 std::optional<cd_centres> centres_of(const T* y, const T* w, row_selection rows,
                                      const staging& s, bool fit_intercept,
-                                     rmm::cuda_stream_view stream) {
+                                     cuda::stream_ref stream) {
   if (!fit_intercept) {
     return std::nullopt;
   }
@@ -158,8 +158,7 @@ std::optional<cd_centres> centres_of(const T* y, const T* w, row_selection rows,
 }
 
 template <typename T>
-double weight_total(const T* w, row_selection rows,
-                    rmm::cuda_stream_view stream) {
+double weight_total(const T* w, row_selection rows, cuda::stream_ref stream) {
   return selected_weight(stream, rows, w);
 }
 
@@ -170,7 +169,7 @@ staged_problem<T> stage_weighted(const raft::handle_t& handle,
                                  const staging& s,
                                  const std::optional<cd_centres>& c,
                                  double total) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const auto count = static_cast<int64_t>(s.kept.size());
   staged_problem<T> p{scratch<T>(rows.count * count, stream),
                       scratch<T>(rows.count, stream), scratch<T>(0, stream)};
@@ -194,12 +193,12 @@ staged_problem<T> stage_weighted(const raft::handle_t& handle,
 template std::optional<cd_centres> centres_of<float>(const float*, const float*,
                                                      row_selection,
                                                      const staging&, bool,
-                                                     rmm::cuda_stream_view);
+                                                     cuda::stream_ref);
 template std::optional<cd_centres> centres_of<double>(const double*,
                                                       const double*,
                                                       row_selection,
                                                       const staging&, bool,
-                                                      rmm::cuda_stream_view);
+                                                      cuda::stream_ref);
 template staged_problem<float> stage_centred<float>(
     const raft::handle_t&, const matrix<float, int64_t>&, const float*,
     const float*, row_selection, const staging&, const cd_centres&);
@@ -207,9 +206,9 @@ template staged_problem<double> stage_centred<double>(
     const raft::handle_t&, const matrix<double, int64_t>&, const double*,
     const double*, row_selection, const staging&, const cd_centres&);
 template double weight_total<float>(const float*, row_selection,
-                                    rmm::cuda_stream_view);
+                                    cuda::stream_ref);
 template double weight_total<double>(const double*, row_selection,
-                                     rmm::cuda_stream_view);
+                                     cuda::stream_ref);
 template staged_problem<float> stage_weighted<float>(
     const raft::handle_t&, const matrix<float, int64_t>&, const float*,
     const float*, row_selection, const staging&,

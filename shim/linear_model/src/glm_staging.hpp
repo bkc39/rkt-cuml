@@ -3,11 +3,11 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <cuda/stream>
 #include <limits>
 #include <optional>
 #include <raft/core/handle.hpp>
 #include <ranges>
-#include <rmm/cuda_stream_view.hpp>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -38,10 +38,10 @@ struct row_selection {
 };
 
 template <typename T>
-buffer<T> zeroed(int64_t count, rmm::cuda_stream_view stream) {
+buffer<T> zeroed(int64_t count, cuda::stream_ref stream) {
   buffer<T> out = scratch<T>(count, stream);
   raftrkt::cuda_check(
-      cudaMemsetAsync(out.data(), 0, out.size() * sizeof(T), stream.value()),
+      cudaMemsetAsync(out.data(), 0, out.size() * sizeof(T), stream.get()),
       "cudaMemsetAsync");
   return out;
 }
@@ -107,14 +107,14 @@ bool constant_vector(const raft::handle_t& handle, const T* v, int64_t n,
                      const T* w, bool fit_intercept);
 
 template <typename T>
-int64_t first_positive(const T* w, int64_t n, rmm::cuda_stream_view stream);
+int64_t first_positive(const T* w, int64_t n, cuda::stream_ref stream);
 
 template <typename T>
-int64_t positive_count(const T* w, int64_t n, rmm::cuda_stream_view stream);
+int64_t positive_count(const T* w, int64_t n, cuda::stream_ref stream);
 
 template <typename T>
 void positive_rows(const T* w, int64_t n, int64_t* rows,
-                   rmm::cuda_stream_view stream);
+                   cuda::stream_ref stream);
 
 template <typename T>
 struct staged_problem {
@@ -135,7 +135,7 @@ int64_t unstage_coef(const raft::handle_t& handle, const T* staged,
 
 template <typename T>
 void require_finite_solution(const T* staged, int64_t d, T intercept,
-                             glm_solver solver, rmm::cuda_stream_view stream);
+                             glm_solver solver, cuda::stream_ref stream);
 
 template <typename T>
 void require_stationary(double cosine, glm_solver solver);

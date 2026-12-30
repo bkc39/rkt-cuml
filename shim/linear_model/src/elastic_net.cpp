@@ -1,12 +1,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/solvers/params.hpp>
 #include <cuml/solvers/solver.hpp>
 #include <memory>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 #include <vector>
 
@@ -49,7 +49,7 @@ double largest_of(const std::vector<T>& b) {
 
 template <typename T>
 double weight_of(const fit_inputs<T>& in, row_selection rows,
-                 rmm::cuda_stream_view stream) {
+                 cuda::stream_ref stream) {
   return in.w == nullptr ? static_cast<double>(rows.count)
                          : weight_total(in.w, rows, stream);
 }
@@ -58,7 +58,7 @@ template <typename T>
 zero_fit zero_fit_at(const raft::handle_t& handle, const fit_inputs<T>& in,
                      const fit_plan& plan, const staging& s,
                      const cd_request& request, int shared) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const row_selection rows = plan.counted.rows;
   const buffer<T> zeros =
       zeroed<T>(static_cast<int64_t>(s.kept.size()), stream);
@@ -114,7 +114,7 @@ template <typename T>
 cd_solution<T> zero_solved(const raft::handle_t& handle,
                            const fit_inputs<T>& in, const fit_plan& plan,
                            const staging& s) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   auto coef = std::make_unique<buffer<T>>(zeroed<T>(in.x.d, stream));
   T intercept{0};
   if (plan.fit_intercept) {
@@ -130,7 +130,7 @@ cd_solution<T> zero_solved(const raft::handle_t& handle,
 template <typename T>
 cd_solution<T> cd_solved(const raft::handle_t& handle, const fit_inputs<T>& in,
                          const fit_plan& plan, const cd_request& request) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const auto& [x, y, w] = in;
   const row_selection rows = plan.counted.rows;
   const cd_scale<T> scale = cd_scale_of<T>(plan.s, rows.count, request.alpha);

@@ -7,7 +7,7 @@
     treefmt-nix.inputs.nixpkgs.follows = "nixpkgs";
     # The shim links rkt-raft's RAPIDS set, which must be exactly the one
     # libraftrkt was built against: RAFT has no versioned namespace.
-    rkt-raft.url = "github:bkc39/rkt-raft/c2bc450d2134270b84022c5ec4576af0d953b283";
+    rkt-raft.url = "github:bkc39/rkt-raft/d9b2ef1e1792a255a224aaf0b95f3fa55cb7d2a6";
     rkt-raft.inputs.nixpkgs.follows = "nixpkgs";
     rkt-raft.inputs.treefmt-nix.follows = "treefmt-nix";
     # Ahead of rkt-raft's pin: the guide's digits are in datasets-uci.
@@ -69,8 +69,15 @@
         config.allowUnfree = true;
       };
       inherit (pkgs) lib;
+      # Only one libnvJitLink.so.13 loads per process, and libcuvs needs 13.4's
+      # versioned symbols, so every library gets the one rkt-raft's set carries,
+      # its output unspecified so that dependents pick theirs.
       cudaPackages = pkgs.cudaPackages_13.overrideScope (
-        _: _: { inherit (pkgs.cudaPackages_13_3) libnvjitlink; }
+        _: _: {
+          libnvjitlink = (lib.findFirst (p: p.pname == "libnvjitlink") null rapids.cudaLibs).out // {
+            outputSpecified = false;
+          };
+        }
       );
       racket = pkgs.racket;
 
@@ -97,8 +104,8 @@
       cumlSrc = pkgs.fetchFromGitHub {
         owner = "rapidsai";
         repo = "cuml";
-        rev = "265b9da6a0e75dbef071a3168398b993a5ff6f0e";
-        hash = "sha256-Dws7mYogG7X/1e+Dp6Z9jN2/rzhrpmLcSpYFiEuxrhI=";
+        rev = "26a99d4566bf278fb131a8799a87570397230613";
+        hash = "sha256-cDOV/9HRINhqTbJD7SofnXx9Cu6EzPyeexAPWsMWZqw=";
       };
 
       shim = cudaPackages.backendStdenv.mkDerivation {
@@ -121,6 +128,10 @@
           pkgs.gtest
         ]
         ++ cudaDevLibs;
+        # As rkt-raft's shim: with _FORTIFY_SOURCE and nixpkgs'
+        # -fno-strict-overflow, GCC 15 reports a null snprintf destination in
+        # raft/core/error.hpp.
+        hardeningDisable = [ "strictoverflow" ];
         cmakeFlags = [
           "-DBUILD_TESTING=ON"
           "-DCMAKE_CUDA_ARCHITECTURES=${cudaArchitectures}"
@@ -147,6 +158,7 @@
         hardeningDisable = [
           "fortify"
           "fortify3"
+          "strictoverflow"
         ];
         checkPhase = ''
           runHook preCheck
@@ -300,7 +312,7 @@
           racket scripts/check-layout.rkt
           raco test scripts/check-bindings.rkt
           racket scripts/check-bindings.rkt
-          raco test scripts/no-twin-copies-test.rkt scripts/no-noqa-test.rkt
+          raco test scripts/no-twin-copies-test.rkt scripts/no-noqa-test.rkt scripts/timed-tests-test.rkt
           runHook postCheck
         '';
         installPhase = "touch $out";
@@ -799,7 +811,12 @@
         done
         _drv_farm="$PWD/.cuda-driver"
         rm -rf "$_drv_farm"; mkdir -p "$_drv_farm"
-        for _l in libcuda.so.1 libnvidia-ml.so.1 libnvidia-ptxjitcompiler.so.1; do
+        # The driver opens its own libnvidia-gpucomp.so.<version> to finalise
+        # the kernels cuVS links at run time.
+        _gpucomp=$(/sbin/ldconfig -p 2>/dev/null \
+                     | grep -oE 'libnvidia-gpucomp\.so\.[0-9.]+' | head -1)
+        for _l in libcuda.so.1 libnvidia-ml.so.1 libnvidia-ptxjitcompiler.so.1 \
+                  "''${_gpucomp:-libnvidia-gpucomp.so}"; do
           _p=$(/sbin/ldconfig -p 2>/dev/null | grep -F "$_l (libc6,x86-64" \
                  | grep -oE '/[^ ]+' | head -1)
           if [ -n "$_p" ]; then

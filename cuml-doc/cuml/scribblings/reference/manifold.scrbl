@@ -192,7 +192,7 @@ The @racket[umap-result] of the fit that made @racket[estimator], or
 @section[#:tag "tsne"]{t-SNE}
 
 @examples[#:eval ev
-(define embedded (tsne-fit X #:perplexity 5))
+(define embedded (tsne-fit X #:perplexity 5 #:learning-rate 20))
 (shape (tsne-result-embedding embedded))
 (~> embedded
     tsne-result-embedding
@@ -337,7 +337,7 @@ The @racket[tsne-result] of the fit that made @racket[estimator], or
 (shape (spectral-embedding-result-embedding spectral))
 (~> spectral
     spectral-embedding-result-embedding
-    (kmeans-fit #:n-clusters 3)
+    (kmeans-fit #:n-clusters 3 #:n-init 10)
     kmeans-result-labels
     (adjusted-rand-score truth _))
 ]

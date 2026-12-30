@@ -37,7 +37,7 @@ digits, the cluster sizes and the noise:
 ]
 
 In 64 dimensions the digits' densities run together: six clusters, one of
-461 digits mixing 1s, 3s, 5s, 8s and 9s, and 633 digits noise.
+457 digits mixing 1s, 3s, 5s, 8s and 9s, and 636 digits noise.
 
 @section[#:tag "ex-embeddings-umap"]{UMAP, then HDBSCAN}
 
@@ -49,7 +49,7 @@ dimensions; HDBSCAN clusters the embedding with the same settings:
 (scored clusterer digit-ids embedded)
 ]
 
-Ten clusters, scoring 0.899 against 0.284 on the pixels, and 6 digits noise.
+Ten clusters, scoring 0.899 against 0.285 on the pixels, and 6 digits noise.
 Each cluster in the colour of the digit it holds most of:
 
 @examples[#:eval ev #:label #f
@@ -71,7 +71,7 @@ t-SNE, at its defaults and seed 0, draws the digits apart too:
 (scored clusterer digit-ids pictured)
 ]
 
-But t-SNE does not keep density: HDBSCAN on it scores 0.745 and calls 187
+But t-SNE does not keep density: HDBSCAN on it scores 0.734 and calls 199
 digits noise.
 
 @racket[trustworthiness] is 1 when each digit's 5 nearest neighbours in the

@@ -34,7 +34,10 @@
 (struct ncase (name n m d kind seed) #:transparent)
 
 (define ivfpq-launch-steps
-  '((euclidean 1 3 1) (euclidean 2 3 1) (euclidean 2 3 2) (euclidean 3 2 3) (sqeuclidean 1 3 1)))
+  '((euclidean 512 3 1) (euclidean 512 3 1)
+                        (euclidean 512 3 2)
+                        (euclidean 512 2 3)
+                        (sqeuclidean 512 3 1)))
 
 (define all-metrics
   '(sqeuclidean euclidean

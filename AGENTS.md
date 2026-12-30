@@ -5,7 +5,7 @@ the code.
 
 ## Project overview
 
-Racket bindings to NVIDIA cuML (RAPIDS 26.08), built on
+Racket bindings to NVIDIA cuML (RAPIDS 26.12), built on
 [rkt-raft](https://github.com/bkc39/rkt-raft): cuML runs on raft's device
 arrays, resources and jobs, and its errors are raft's. cuML is GPU-only.
 Scope: clustering (k-means, DBSCAN, single-linkage agglomerative,
@@ -99,7 +99,12 @@ both to the `tidy` target; `NO_LIBCUML` (preprocessing) links
 config needs Treelite and nvForest configs the prefix lacks). Shared C++
 lives in `shim/common/include/cumlrkt/` (`common.hpp`: the error slot,
 `check_abi`, `libcuml_release`, `on_floats`; `api.h`: `CUMLRKT_API`;
-`support.hpp`: `guarded`, `on_device`, `settle`, the shape and bound checks,
+`support.hpp`: `guarded`, `on_device`, `settle`, `with_cuda_errors` (in the
+`in_device_scope` every device entry runs in, except the probe's and
+`cuml_cluster_make_blobs`, which set up their own scope: a CUDA error that
+cuVS's linked kernels throw as a plain `std::runtime_error` gets kind
+`'out-of-memory` when it names `cudaErrorMemoryAllocation`, else `'cuda`, U-N31),
+the shape and bound checks,
 `require_basis`, the bound on raft Lanczos's n·ncv basis, and
 `require_lanczos_rows`, the 2(nev + 1) rows below which cuVS's Lanczos
 reads past its basis, both shared by spectral clustering, UMAP's spectral
@@ -215,9 +220,9 @@ only.
 A short (atomic) call is for sub-millisecond work only; anything longer is a
 job.
 
-The pin is rkt-raft v0.3 (c2bc450) for cuml-neighbors-lib, cuml-lib,
-cuml-test and cuml-doc; the other packages still declare 0.2, which 0.3
-satisfies. 0.3 adds CSR deposits (`raftrkt::deposit_csr`,
+The pin is rkt-raft 0.3 as ported to RAPIDS 26.12. cuml-neighbors-lib,
+cuml-lib, cuml-test and cuml-doc declare 0.3; the other packages still
+declare 0.2, which 0.3 satisfies. 0.3 adds CSR deposits (`raftrkt::deposit_csr`,
 `deposit->device-csr-matrix`) and cuts a native message to its first
 non-blank line (raft #69).
 
@@ -427,6 +432,8 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   IVF tests use recall bars (`neighbors-recall`), never twins. An ivfpq
   search can fail with a raw CUDA error that depends on earlier calls in
   the process (U-N23); it arrives as an `exn:fail:cuml` of kind `'cuda`.
+  ivfpq also refuses fewer rows than its codebooks need, by Python's rule
+  (`check-codebook-rows`, `require_codebook_rows`; U-N29).
 - *nn-rbc.* d ≤ 3 (refused at fit); when the searched width (k, k + 1 in
   self mode) exceeds the lesser of ⌊√n⌋ and 1024 (`most_rbc_width`; rbc
   returns garbage rows above it, U-N20) the search is brute force on the
@@ -459,7 +466,7 @@ For neighbors (`nearest-neighbors.rkt`; the full rules are `plans/layout.md`'s N
   when landmark 0 owns no rows, duplicated or not (U-N28), so for the build
   only the current device resource is a `front_padded_resource` over the
   previous one, which puts a zeroed 256-byte pad before each allocation and
-  strips it on free. rmm 26.08's `device_buffer` (under every
+  strips it on free. rmm 26.12's `device_buffer` (under every
   `device_uvector` and raft mdarray) keeps an owning `any_resource` copy of
   the resource it allocated from: a `resource_ref` converts to `any_resource`
   by copying its referent (CCCL `basic_any_value.h`, `__convert_from`), and
@@ -551,7 +558,7 @@ nix flake check --max-jobs 1 --cores 4   # the CI-equivalent; GPU cases print SK
 scripts/gpu-suite.sh               # on the GPU host: gtests (+ ASAN/UBSAN, memcheck),
                                    #   LD_BIND_NOW load, raco tests with the twin, the
                                    #   census; red on a SKIP not in allowed-skips.txt
-raco test --process --timeout 45 cuml-test cuml-glmnet-test
+scripts/timed-tests.sh cuml-test cuml-glmnet-test   # raco test, 180 s a file, listing those over 45 s
 scripts/render-docs.sh <dir>       # the manual, red on any warning, broken or missing link
 scripts/pkg-deps.sh <pkg> ...      # raco setup's dependency check, red on an unused one too
 nix run --max-jobs 1 --cores 4 .#copy-native-libs   # restage the shims after a C++ change
@@ -617,6 +624,10 @@ per family (its `families` list): every `cuml_<family>_` export of the staged li
 `_job`'s body excepted), every binding is exported, and
 `scripts/<family>-bindings.rktd`, keyed by issue, plans each export; a leg
 flips its planned entries to due.
+`test` and `gpu` run the Racket tests through `scripts/timed-tests.sh`: 180 s a
+file on a developer's host, 45 s where `CI` is set and in `nix flake check`, and at the
+end one `slow: <seconds> s <file>` line for each file over 45 s. Keep a new
+file under 45 s on an idle host.
 `sanitizers` builds the `shim-sanitizers` flake check (ASAN and UBSAN; without
 a GPU only Abi and Version run, and the GPU suite runs the sanitized gtests
 on the device). An LSan leak rooted only in libcuml or libcuda frames goes in
@@ -679,11 +690,12 @@ CI runs without it.
 `pattern-oracle-test.rkt` hold the exact cases, and its flake check runs the
 script under the flake's racket (`racketGate`).
 `no-twin-copies` refuses, under `cuml-test`, a `def host(`, `json.dump(` or `sys.argv[2]` in a `.py`
-file other than `python/twin_common.py`, and a quoted `"26.08.00"` or `"1.8.0"` in any file outside
+file other than `python/twin_common.py`, and a quoted `"26.12.00"` or `"1.8.0"` in any file outside
 `private/python-env.rkt`; it fails on a root without `cuml-test` and on a file grep cannot read;
 `scripts/no-twin-copies-test.rkt` runs it on the fixture tree `scripts/fixtures/no-twin-copies`
 and `scripts/no-noqa-test.rkt` runs `no-noqa` on a copy of the checkout's `.rkt` and `.scrbl` files
-with `scripts/fixtures/no-noqa` added (both in the `test` gate and the `racket` flake check; an
+with `scripts/fixtures/no-noqa` added, and `scripts/timed-tests-test.rkt` runs `timed-tests.sh` on
+files that fail, crash, are killed and time out (all three in the `test` gate and the `racket` flake check; an
 unreadable-file case prints a `SKIP:` line when the file still reads, as under root).
 `no-noqa` and `no-twin-copies` source `scripts/grep-gate.sh`: `hits` (grep, failing on its exit
 status 2) and `refuse` (one line per hit whose `file:text` matches none of the anchored regexes

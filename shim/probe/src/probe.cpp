@@ -8,12 +8,12 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <memory>
 #include <mutex>
 #include <numeric>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/device_uvector.hpp>
 #include <string>
 #include <utility>
@@ -45,12 +45,12 @@ tallies& counts() noexcept {
   return cumlrkt::never_destroyed<tallies>();
 }
 
-rmm::cuda_stream_view stream_of(const raft::handle_t& handle) {
+cuda::stream_ref stream_of(const raft::handle_t& handle) {
   return raft::resource::get_cuda_stream(handle);
 }
 
-void settle(rmm::cuda_stream_view stream) {
-  raftrkt::cuda_check(cudaStreamSynchronize(stream.value()),
+void settle(cuda::stream_ref stream) {
+  raftrkt::cuda_check(cudaStreamSynchronize(stream.get()),
                       "cudaStreamSynchronize");
 }
 
@@ -71,7 +71,7 @@ class probe_model final : public cumlrkt::model {
   }
   ~probe_model() override {
     counts().destroyed.fetch_add(1);
-    const cudaError_t status = cudaStreamQuery(stream_of(handle_).value());
+    const cudaError_t status = cudaStreamQuery(stream_of(handle_).get());
     if (status != cudaSuccess && status != cudaErrorNotReady) {
       counts().stale.fetch_add(1);
       static_cast<void>(cudaGetLastError());
@@ -85,13 +85,12 @@ class probe_model final : public cumlrkt::model {
   void fill() {
     std::vector<int32_t> values(region_.size());
     std::iota(values.begin(), values.end(), 0);
-    const rmm::cuda_stream_view stream = stream_of(handle_);
+    const cuda::stream_ref stream = stream_of(handle_);
     if (!values.empty()) {
-      raftrkt::cuda_check(
-          cudaMemcpyAsync(region_.data(), values.data(),
-                          values.size() * sizeof(int32_t),
-                          cudaMemcpyHostToDevice, stream.value()),
-          "cudaMemcpyAsync");
+      raftrkt::cuda_check(cudaMemcpyAsync(region_.data(), values.data(),
+                                          values.size() * sizeof(int32_t),
+                                          cudaMemcpyHostToDevice, stream.get()),
+                          "cudaMemcpyAsync");
     }
     settle(stream);
   }
@@ -100,10 +99,10 @@ class probe_model final : public cumlrkt::model {
     return raftrkt::region(region_);
   }
 
-  int64_t touch(rmm::cuda_stream_view stream) {
+  int64_t touch(cuda::stream_ref stream) {
     if (!payload_.is_empty()) {
       raftrkt::cuda_check(
-          cudaMemsetAsync(payload_.data(), 1, payload_.size(), stream.value()),
+          cudaMemsetAsync(payload_.data(), 1, payload_.size(), stream.get()),
           "cudaMemsetAsync");
     }
     return static_cast<int64_t>(payload_.size());
@@ -112,9 +111,9 @@ class probe_model final : public cumlrkt::model {
  protected:
   void drop() noexcept override {
     try {
-      const rmm::cuda_stream_view stream = stream_of(handle_);
+      const cuda::stream_ref stream = stream_of(handle_);
       payload_ = rmm::device_uvector<std::byte>(0, stream);
-      static_cast<void>(cudaStreamSynchronize(stream.value()));
+      static_cast<void>(cudaStreamSynchronize(stream.get()));
       counts().released.fetch_add(1);
     } catch (...) {
       static_cast<void>(cudaGetLastError());

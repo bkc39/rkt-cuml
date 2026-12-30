@@ -70,6 +70,12 @@
     [`(rbc-columns ,d) (format "algorithm 'rbc: X: expected at most 3 columns, got ~a" d)]
     [`(cosine-columns ,d)
      (format "metric 'cosine: algorithm 'ivfflat: X: expected at least 2 columns, got ~a" d)]
+    [`(codebook-rows ,least ,bits ,nlist ,rows)
+     (format "algorithm 'ivfpq: X: expected at least ~a rows for n-bits ~a and nlist ~a, got ~a"
+             least
+             bits
+             nlist
+             rows)]
     [`(whole-codes ,M ,bits) (whole-codes-message M bits)]
     [`(chosen-codes ,pq-dim ,d ,bits)
      (whole-codes-message (format "~a (cuVS's choice for d = ~a)" pq-dim d) bits)]

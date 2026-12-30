@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 #include <vector>
 
@@ -102,7 +102,7 @@ double squares(cublasHandle_t cublas, const buffer<double>& x) {
 double residual_squares(cublasHandle_t cublas, const std::vector<double>& v,
                         const std::vector<double>& av,
                         const std::vector<double>& h, int64_t d, int64_t k,
-                        rmm::cuda_stream_view stream) {
+                        cuda::stream_ref stream) {
   const buffer<double> dv = to_device(v, stream);
   const buffer<double> dh = to_device(h, stream);
   buffer<double> r = to_device(av, stream);
@@ -128,7 +128,7 @@ ritz::enclosure_norms enclosure_norms_of(const raft::handle_t& handle,
   if (d <= host_enclosure_columns) {
     return host_norms(m, e, d);
   }
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   cublasHandle_t cublas = cublas_on(handle);
   blas(cublasSetPointerMode(cublas, CUBLAS_POINTER_MODE_HOST));
   const lower_symmetric a = promoted(m, d);
@@ -184,7 +184,7 @@ std::optional<ritz::spectrum_interval> window_spectrum(
   if (!hs) {
     return std::nullopt;
   }
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   cublasHandle_t cublas = cublas_on(handle);
   blas(cublasSetPointerMode(cublas, CUBLAS_POINTER_MODE_HOST));
   const std::vector<double> v(w.basis.begin(), w.basis.begin() + (k * d));

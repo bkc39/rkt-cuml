@@ -190,7 +190,7 @@ TEST(FrontPadded, PadIsZeroed) {
   constexpr std::size_t n = 100;
   std::vector<float> ones(pad_floats + n, 1.0F);
   const neighbors::front_padded_window window;
-  rmm::device_uvector<float> buffer(n, rmm::cuda_stream_default);
+  rmm::device_uvector<float> buffer(n, default_stream);
   EXPECT_EQ(cudaMemcpy(buffer.data(), ones.data(), n * sizeof(float),
                        cudaMemcpyHostToDevice),
             cudaSuccess);
@@ -212,14 +212,13 @@ TEST(FrontPadded, BuffersFreeThroughTheirResource) {
   std::unique_ptr<rmm::device_uvector<std::byte>> inside;
   {
     const neighbors::front_padded_window window;
-    inside = std::make_unique<rmm::device_uvector<std::byte>>(
-        bytes, rmm::cuda_stream_default);
+    inside =
+        std::make_unique<rmm::device_uvector<std::byte>>(bytes, default_stream);
   }
   EXPECT_EQ(meter.current(),
             static_cast<int64_t>(bytes + neighbors::front_pad_bytes));
   {
-    const rmm::device_uvector<std::byte> outside(bytes,
-                                                 rmm::cuda_stream_default);
+    const rmm::device_uvector<std::byte> outside(bytes, default_stream);
     EXPECT_EQ(meter.current(),
               static_cast<int64_t>((2 * bytes) + neighbors::front_pad_bytes));
   }

@@ -1,15 +1,15 @@
 #include <thrust/copy.h>
 #include <thrust/count.h>
 #include <thrust/find.h>
-#include <thrust/functional.h>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/transform_reduce.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cuda/std/functional>
+#include <cuda/stream>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/exec_policy.hpp>
 #include <vector>
 
@@ -62,7 +62,7 @@ template <int Columns, typename T>
 std::vector<profile_sums<T>> profile_totals(const T* x, int64_t n, int64_t d,
                                             const T* w, row_selection rows,
                                             bool fit_intercept,
-                                            rmm::cuda_stream_view stream) {
+                                            cuda::stream_ref stream) {
   const int64_t reference =
       fit_intercept ? first_positive(w, n, stream) : int64_t{-1};
   return column_reduce<Columns>(
@@ -187,7 +187,7 @@ struct deviation_terms {
 template <typename T>
 profiles column_profiles(const matrix<T, int64_t>& x, const T* w,
                          row_selection rows, bool fit_intercept,
-                         rmm::cuda_stream_view stream) {
+                         cuda::stream_ref stream) {
   const std::vector<profile_sums<T>> sums = profile_totals<column_lanes>(
       x.data, x.n, x.d, w, rows, fit_intercept, stream);
   const double weights = fit_intercept ? selected_weight(stream, rows, w) : 0;
@@ -204,7 +204,7 @@ std::vector<spread_terms> column_spread(const matrix<T, int64_t>& x, const T* w,
                                         row_selection rows,
                                         const std::vector<int>& exponent,
                                         const profiles& p,
-                                        rmm::cuda_stream_view stream) {
+                                        cuda::stream_ref stream) {
   std::vector<power_of_two<double>> unit(exponent.size());
   std::ranges::transform(exponent, unit.begin(), power_of_two_of<double>);
   std::vector<double> mean(p.columns.size());
@@ -227,7 +227,7 @@ std::vector<spread_terms> column_spread(const matrix<T, int64_t>& x, const T* w,
 
 template <typename T>
 centre target_centre(const T* y, const T* w, row_selection rows, int y_exponent,
-                     rmm::cuda_stream_view stream) {
+                     cuda::stream_ref stream) {
   const staged_target<T> target{y, power_of_two_of<T>(y_exponent)};
   const weighted_total t =
       vector_reduce(stream, rows, weighted_target<T>{target, w}, add_totals{},
@@ -235,7 +235,7 @@ centre target_centre(const T* y, const T* w, row_selection rows, int y_exponent,
   const double mean = t.value / t.weight;
   const double deviation =
       vector_reduce(stream, rows, target_deviation<T>{target, w, mean},
-                    thrust::plus<double>{}, 0.0);
+                    cuda::std::plus<double>{}, 0.0);
   return {mean, deviation / t.weight};
 }
 
@@ -249,14 +249,14 @@ bool constant_vector(const raft::handle_t& handle, const T* v, int64_t n,
 
 template <typename T>
 double largest_counted(const T* v, int64_t n, const T* w,
-                       rmm::cuda_stream_view stream) {
+                       cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> i(0);
   return thrust::transform_reduce(rmm::exec_policy(stream), i, i + n,
                                   vector_magnitude<T>{v, w}, 0.0, larger{});
 }
 
 template <typename T>
-int64_t first_positive(const T* w, int64_t n, rmm::cuda_stream_view stream) {
+int64_t first_positive(const T* w, int64_t n, cuda::stream_ref stream) {
   if (w == nullptr) {
     return 0;
   }
@@ -266,7 +266,7 @@ int64_t first_positive(const T* w, int64_t n, rmm::cuda_stream_view stream) {
 }
 
 template <typename T>
-int64_t positive_count(const T* w, int64_t n, rmm::cuda_stream_view stream) {
+int64_t positive_count(const T* w, int64_t n, cuda::stream_ref stream) {
   if (w == nullptr) {
     return n;
   }
@@ -275,7 +275,7 @@ int64_t positive_count(const T* w, int64_t n, rmm::cuda_stream_view stream) {
 
 template <typename T>
 void positive_rows(const T* w, int64_t n, int64_t* rows,
-                   rmm::cuda_stream_view stream) {
+                   cuda::stream_ref stream) {
   const thrust::counting_iterator<int64_t> i(0);
   thrust::copy_if(rmm::exec_policy(stream), i, i + n, w, rows, positive<T>{});
 }
@@ -302,41 +302,38 @@ void unstage(const raft::handle_t& handle, const T* staged, const int64_t* slot,
 
 template profiles column_profiles<float>(const matrix<float, int64_t>&,
                                          const float*, row_selection, bool,
-                                         rmm::cuda_stream_view);
+                                         cuda::stream_ref);
 template profiles column_profiles<double>(const matrix<double, int64_t>&,
                                           const double*, row_selection, bool,
-                                          rmm::cuda_stream_view);
+                                          cuda::stream_ref);
 template std::vector<spread_terms> column_spread<float>(
     const matrix<float, int64_t>&, const float*, row_selection,
-    const std::vector<int>&, const profiles&, rmm::cuda_stream_view);
+    const std::vector<int>&, const profiles&, cuda::stream_ref);
 template std::vector<spread_terms> column_spread<double>(
     const matrix<double, int64_t>&, const double*, row_selection,
-    const std::vector<int>&, const profiles&, rmm::cuda_stream_view);
+    const std::vector<int>&, const profiles&, cuda::stream_ref);
 template centre target_centre<float>(const float*, const float*, row_selection,
-                                     int, rmm::cuda_stream_view);
+                                     int, cuda::stream_ref);
 template centre target_centre<double>(const double*, const double*,
-                                      row_selection, int,
-                                      rmm::cuda_stream_view);
+                                      row_selection, int, cuda::stream_ref);
 template bool constant_vector<float>(const raft::handle_t&, const float*,
                                      int64_t, const float*, bool);
 template bool constant_vector<double>(const raft::handle_t&, const double*,
                                       int64_t, const double*, bool);
 template double largest_counted<float>(const float*, int64_t, const float*,
-                                       rmm::cuda_stream_view);
+                                       cuda::stream_ref);
 template double largest_counted<double>(const double*, int64_t, const double*,
-                                        rmm::cuda_stream_view);
-template int64_t first_positive<float>(const float*, int64_t,
-                                       rmm::cuda_stream_view);
+                                        cuda::stream_ref);
+template int64_t first_positive<float>(const float*, int64_t, cuda::stream_ref);
 template int64_t first_positive<double>(const double*, int64_t,
-                                        rmm::cuda_stream_view);
-template int64_t positive_count<float>(const float*, int64_t,
-                                       rmm::cuda_stream_view);
+                                        cuda::stream_ref);
+template int64_t positive_count<float>(const float*, int64_t, cuda::stream_ref);
 template int64_t positive_count<double>(const double*, int64_t,
-                                        rmm::cuda_stream_view);
+                                        cuda::stream_ref);
 template void positive_rows<float>(const float*, int64_t, int64_t*,
-                                   rmm::cuda_stream_view);
+                                   cuda::stream_ref);
 template void positive_rows<double>(const double*, int64_t, int64_t*,
-                                    rmm::cuda_stream_view);
+                                    cuda::stream_ref);
 template void stage_matrix<float>(const raft::handle_t&,
                                   const matrix<float, int64_t>&, const float*,
                                   row_selection, staged_columns, float*);

@@ -1,7 +1,7 @@
-#include <thrust/functional.h>
 #include <thrust/transform_reduce.h>
 
 #include <cstdint>
+#include <cuda/std/functional>
 #include <raft/core/handle.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
 #include <rmm/exec_policy.hpp>
@@ -75,7 +75,7 @@ double squared_frobenius(const raft::handle_t& handle, const T* x,
                          int64_t count) {
   const auto stream = raft::resource::get_cuda_stream(handle);
   return thrust::transform_reduce(rmm::exec_policy(stream), x, x + count,
-                                  squared<T>{}, 0.0, thrust::plus<double>());
+                                  squared<T>{}, 0.0, cuda::std::plus<double>());
 }
 
 template void tsvd_post_fit<float>(const raft::handle_t&,

@@ -3,7 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/stream>
 #include <rmm/device_uvector.hpp>
 #include <rmm/exec_policy.hpp>
 #include <utility>
@@ -32,8 +32,7 @@ struct shifted {
 }  // namespace
 
 template <typename T>
-label_codes float_codes(const T* labels, int64_t n,
-                        rmm::cuda_stream_view stream) {
+label_codes float_codes(const T* labels, int64_t n, cuda::stream_ref stream) {
   dense_labels<T> found = dense_codes(labels, n, stream);
   const auto policy = rmm::exec_policy(stream);
   const T* first = found.values.data();
@@ -49,8 +48,8 @@ label_codes float_codes(const T* labels, int64_t n,
 }
 
 template label_codes float_codes<int32_t>(const int32_t*, int64_t,
-                                          rmm::cuda_stream_view);
+                                          cuda::stream_ref);
 template label_codes float_codes<int64_t>(const int64_t*, int64_t,
-                                          rmm::cuda_stream_view);
+                                          cuda::stream_ref);
 
 }  // namespace cumlrkt::manifold

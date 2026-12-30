@@ -55,7 +55,7 @@ rows<T> signed_rows(const rows<T>& components) {
       fit_arrays<T>{data<T>(out), s, s + m, s + (2 * m), data<T>(mean.array)},
       data<double>(totals), 0);
   EXPECT_EQ(
-      cudaStreamSynchronize(raft::resource::get_cuda_stream(handle).value()),
+      cudaStreamSynchronize(raft::resource::get_cuda_stream(handle).get()),
       cudaSuccess);
   return row_slices(out.read<T>(), cells);
 }

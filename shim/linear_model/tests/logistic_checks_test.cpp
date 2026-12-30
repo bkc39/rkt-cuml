@@ -28,8 +28,7 @@ constexpr double default_tol = 1e-4;
 
 template <typename T>
 std::string refusal_of(const resources& res, const std::vector<T>& values,
-                       void (*check)(const T*, int64_t,
-                                     rmm::cuda_stream_view)) {
+                       void (*check)(const T*, int64_t, cuda::stream_ref)) {
   const filled<T> v(res, values, {static_cast<int64_t>(values.size())});
   const auto stream =
       raft::resource::get_cuda_stream(raftrkt::handle_of(res.handle));

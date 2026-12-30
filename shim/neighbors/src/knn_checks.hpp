@@ -3,8 +3,8 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 
 #include "cumlrkt/common.hpp"
@@ -18,11 +18,11 @@ namespace cumlrkt::neighbors {
 template <typename T>
 std::pair<int64_t, double> first_flat_row(const T* x, int64_t n, int64_t d,
                                           double threshold,
-                                          rmm::cuda_stream_view stream);
+                                          cuda::stream_ref stream);
 
 template <typename T>
 void require_bounded(const char* name, const matrix<T, int64_t>& x,
-                     rmm::cuda_stream_view stream) {
+                     cuda::stream_ref stream) {
   require_finite(name, x, stream);
   const auto [row, squared] =
       first_large_row(x.data, x.n, x.d, most_squared_norm, stream);
@@ -35,7 +35,7 @@ void require_bounded(const char* name, const matrix<T, int64_t>& x,
 
 template <typename T>
 void require_normed(const char* name, const matrix<T, int64_t>& x,
-                    rmm::cuda_stream_view stream) {
+                    cuda::stream_ref stream) {
   const T least = static_cast<T>(static_cast<double>(x.d) * FLT_MIN);
   const auto [row, squared] =
       first_normless_row(x.data, x.n, x.d, least, stream);
@@ -50,7 +50,7 @@ void require_normed(const char* name, const matrix<T, int64_t>& x,
 
 template <typename T>
 void require_unflat(const char* name, const matrix<T, int64_t>& x,
-                    rmm::cuda_stream_view stream) {
+                    cuda::stream_ref stream) {
   const double threshold = correlation_threshold(x.d);
   const auto [row, ratio] = first_flat_row(x.data, x.n, x.d, threshold, stream);
   if (row >= 0) {
@@ -63,7 +63,7 @@ void require_unflat(const char* name, const matrix<T, int64_t>& x,
 
 template <typename T>
 void require_nonnegative(const char* name, const matrix<T, int64_t>& x,
-                         rmm::cuda_stream_view stream) {
+                         cuda::stream_ref stream) {
   const int64_t i = first_negative(x.data, x.n * x.d, stream);
   if (i >= 0) {
     throw logic_error(
@@ -116,7 +116,7 @@ inline void require_minkowski_sums(const char* name, double largest, double p,
 
 template <typename T>
 void require_searchable(const char* name, const matrix<T, int64_t>& x,
-                        int32_t metric, rmm::cuda_stream_view stream) {
+                        int32_t metric, cuda::stream_ref stream) {
   switch (metric) {
     case CUML_NEIGHBORS_METRIC_COSINE:
       require_normed(name, x, stream);
@@ -134,7 +134,7 @@ void require_searchable(const char* name, const matrix<T, int64_t>& x,
 
 template <typename T>
 void require_rows(const char* name, const matrix<T, int64_t>& x, int32_t metric,
-                  double p, rmm::cuda_stream_view stream) {
+                  double p, cuda::stream_ref stream) {
   require_bounded(name, x, stream);
   require_searchable(name, x, metric, stream);
   if (overflow_checked(metric, p)) {

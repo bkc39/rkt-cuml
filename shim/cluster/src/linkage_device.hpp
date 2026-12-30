@@ -1,12 +1,11 @@
 #pragma once
 
 #include <cstdint>
-#include <rmm/cuda_stream_view.hpp>
+#include <cuda/stream>
 
 namespace cumlrkt::cluster {
 
 template <typename Index>
-void ascending_pairs(Index* children, int64_t rows,
-                     rmm::cuda_stream_view stream);
+void ascending_pairs(Index* children, int64_t rows, cuda::stream_ref stream);
 
 }  // namespace cumlrkt::cluster

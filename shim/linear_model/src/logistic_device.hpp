@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <cuda/stream>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <vector>
 
 #include "cumlrkt/support.hpp"
@@ -40,23 +40,23 @@ buffer<double> effective_weights(const raft::handle_t& handle, const T* w,
                                  const int32_t* codes,
                                  const double* class_weight, int64_t n);
 
-std::vector<double> class_totals(rmm::cuda_stream_view stream,
-                                 const double* weights, const int32_t* codes,
-                                 row_selection rows, int64_t k);
+std::vector<double> class_totals(cuda::stream_ref stream, const double* weights,
+                                 const int32_t* codes, row_selection rows,
+                                 int64_t k);
 
 int64_t positive_weights(const double* weights, int64_t n, int64_t* index,
-                         rmm::cuda_stream_view stream);
+                         cuda::stream_ref stream);
 
 bool equal_weights(const double* weights, row_selection rows,
-                   rmm::cuda_stream_view stream);
+                   cuda::stream_ref stream);
 
 double weight_sum(const double* weights, row_selection rows,
-                  rmm::cuda_stream_view stream);
+                  cuda::stream_ref stream);
 
 template <typename T>
 column_stats column_stats_of(const matrix<T, int64_t>& x, const double* weights,
                              row_selection rows, bool fit_intercept,
-                             rmm::cuda_stream_view stream);
+                             cuda::stream_ref stream);
 
 template <typename T>
 void stage_rows(const raft::handle_t& handle, const matrix<T, int64_t>& x,

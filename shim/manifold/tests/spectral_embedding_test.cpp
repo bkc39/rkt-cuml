@@ -191,7 +191,7 @@ std::vector<float> sign_ruled_copy(const std::vector<float>& host, int64_t n,
   const filled<float> x(res, host, {n, k});
   const raft::handle_t& h = raftrkt::handle_of(res.handle);
   make_largest_positive<float>(h, static_cast<float*>(x.array.view.data), n, k);
-  EXPECT_EQ(cudaStreamSynchronize(raft::resource::get_cuda_stream(h).value()),
+  EXPECT_EQ(cudaStreamSynchronize(raft::resource::get_cuda_stream(h).get()),
             cudaSuccess);
   std::vector<float> back(host.size());
   EXPECT_EQ(cudaMemcpy(back.data(), x.array.view.data,

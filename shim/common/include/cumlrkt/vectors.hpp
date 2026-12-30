@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
-#include <rmm/cuda_stream_view.hpp>
 
 #include "cumlrkt/common.hpp"
 #include "cumlrkt/rows.hpp"
@@ -12,7 +12,7 @@ namespace cumlrkt {
 
 template <typename T>
 void require_finite_elements(const char* name, const T* x, int64_t n,
-                             rmm::cuda_stream_view stream) {
+                             cuda::stream_ref stream) {
   const int64_t i = first_non_finite(x, n, stream);
   if (i >= 0) {
     throw logic_error(
@@ -23,7 +23,7 @@ void require_finite_elements(const char* name, const T* x, int64_t n,
 
 template <typename T>
 void require_non_negative_elements(const char* name, const T* x, int64_t n,
-                                   rmm::cuda_stream_view stream) {
+                                   cuda::stream_ref stream) {
   const int64_t i = first_negative(x, n, stream);
   if (i >= 0) {
     throw logic_error(
@@ -33,8 +33,7 @@ void require_non_negative_elements(const char* name, const T* x, int64_t n,
 }
 
 template <typename T>
-double require_sample_weights(const T* w, int64_t n,
-                              rmm::cuda_stream_view stream) {
+double require_sample_weights(const T* w, int64_t n, cuda::stream_ref stream) {
   require_finite_elements("sample-weight", w, n, stream);
   require_non_negative_elements("sample-weight", w, n, stream);
   const double largest = largest_magnitude(w, n, stream);

@@ -4,12 +4,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
 #include <functional>
 #include <initializer_list>
 #include <limits>
 #include <numbers>
-#include <rmm/cuda_stream_view.hpp>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -299,7 +299,7 @@ std::string unlike_first_refusal(const std::vector<float>& host) {
   try {
     require_unlike_first("embedding",
                          static_cast<const float*>(y.array.view.data), rows, 2,
-                         "constant", rmm::cuda_stream_view{});
+                         "constant", cuda::stream_ref{cudaStream_t{}});
   } catch (const std::logic_error& e) {
     return e.what();
   }

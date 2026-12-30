@@ -7,8 +7,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cuda/stream>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <rmm/exec_policy.hpp>
 
 #include "cumlrkt/device.cuh"
@@ -48,7 +48,7 @@ struct partial_sums {
 template <typename F>
 buffer<double> column_sums(const raft::handle_t& handle, F entry, int64_t n,
                            int64_t d) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   const int64_t count =
       std::clamp((n + column_part_rows - 1) / column_part_rows, int64_t{1},
                  std::max(int64_t{1}, column_part_cells / d));

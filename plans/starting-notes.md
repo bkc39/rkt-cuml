@@ -17,14 +17,14 @@ These notes collect what rkt-raft milestone 1 established (bkc39/rkt-raft epic #
     - `raftrkt/abi.h`.
     - `raftrkt/job.hpp` (`run_job`) and `raftrkt/deposit.hpp` (#32, #22).
   - **The rule:** synchronise the handle's stream on every exit, including when an exception is thrown.
-- **One RAPIDS package set** exported by rkt-raft's flake: libraft, librmm and rapids-logger 26.8.0, libcuml 26.8.0, libcuvs 26.8.1, and nvJitLink 13.3. Build against exactly that set; RAFT has no versioned namespace, and `raft::handle_t`'s layout changed in 26.08.
+- **One RAPIDS package set** exported by rkt-raft's flake: libraft, librmm, libcuml and libcuvs 26.12.0, rapids-logger 0.3 and nvJitLink 13.4. Build against exactly that set; RAFT has no versioned namespace, and `raft::handle_t`'s layout changed in 26.08.
 - **The k-means canary,** `downstream/kmeans-canary/` in rkt-raft:
   - The C++ shim is `src/canary.cpp`. Racket binds it in `kmeans-canary/main.rkt`.
-  - The Python twin is `tests/python/kmeans_twin.py`, using cuml-cu13 26.8.0 and scikit-learn.
+  - The Python twin is `tests/python/kmeans_twin.py`, using cuml-cu13 26.12.0 and scikit-learn.
   - The twin cases: 17, including 9 seed-sensitive ones (2000×4, std 4.0, k=8, three inits × seeds 1–3). They give ARI 1.0, the same `n_iter`, and inertia within a relative 5e-7.
   - The 1,000-fit memory test stays flat; drop counters show every buffer freed.
 
-## The cuML C++ API we bind (checked against cuml release/26.10; re-check at v26.08.00 in ~/dev/rkt/cuml-upstream)
+## The cuML C++ API we bind (counts from cuml release/26.10; every entry point we call checked at v26.12.00, #194)
 
 - Most of the public API takes `const raft::handle_t&` plus raw pointers and row/column counts (51 of 85 public headers). Only 4 headers use RAFT mdspan types.
 - cuML's public headers contain no cuVS types. cuML calls cuVS internally, so no cuVS bindings are needed; `libcuvs.so` only has to be present at run time.

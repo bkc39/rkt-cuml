@@ -120,7 +120,7 @@ struct spectral_outputs {
 template <typename Fit>
 void fit_into(const raft::handle_t& handle, rr_deposit* out, int64_t n,
               Fit&& fit) {
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   auto outputs = std::make_unique<spectral_outputs>(spectral_outputs{
       rmm::device_uvector<int32_t>(static_cast<std::size_t>(n), stream)});
   fit(raft::make_device_vector_view<int, int>(outputs->labels.data(),

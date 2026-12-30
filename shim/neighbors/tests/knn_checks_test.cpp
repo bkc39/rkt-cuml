@@ -41,7 +41,7 @@ int64_t flat_row(const std::vector<double>& x, int64_t d) {
   const auto device = on_device(x);
   const auto n = static_cast<int64_t>(x.size()) / d;
   return first_flat_row(device.data(), n, d, correlation_threshold(d),
-                        rmm::cuda_stream_default)
+                        default_stream)
       .first;
 }
 

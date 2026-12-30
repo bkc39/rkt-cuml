@@ -3,9 +3,9 @@
 #include <cusolverDn.h>
 
 #include <cstdint>
+#include <cuda/stream>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <type_traits>
 #include <vector>
 
@@ -21,7 +21,7 @@ namespace {
 constexpr auto fill = CUBLAS_FILL_MODE_LOWER;
 
 template <typename S>
-std::optional<ritz::eigen_pairs> decomposed(rmm::cuda_stream_view stream,
+std::optional<ritz::eigen_pairs> decomposed(cuda::stream_ref stream,
                                             const buffer<S>& values,
                                             const buffer<int>& info,
                                             const buffer<S>& a) {
@@ -39,7 +39,7 @@ template <typename S>
 std::optional<ritz::eigen_pairs> eigen_of(const raft::handle_t& handle,
                                           const std::vector<S>& m, int64_t d,
                                           bool vectors) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   buffer<S> a = to_device(m, stream);
   buffer<S> values = scratch<S>(d, stream);
   cusolverDnHandle_t solver = cusolver_on(handle);
@@ -70,7 +70,7 @@ std::optional<ritz::eigen_pairs> pencil_of(const raft::handle_t& handle,
                                            const std::vector<double>& h,
                                            const std::vector<double>& s,
                                            int64_t d) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   buffer<double> a = to_device(h, stream);
   buffer<double> b = to_device(s, stream);
   buffer<double> values = scratch<double>(d, stream);

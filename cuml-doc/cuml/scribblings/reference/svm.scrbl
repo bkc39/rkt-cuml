@@ -90,7 +90,10 @@ device, so the default takes 1 GiB. A smaller cache can take another path to ano
 @racket[tol]. A cache whose index overflows int32 for X's rows is refused, naming the largest that
 fits. @racket[C], @racket[tol] and a numeric @racket[gamma] are refused unless their flonums, and for
 a float32 X their float32 values, are finite and positive (@racket[gamma]: at least 0);
-@racket[coef0] likewise must be finite, and so must a @racket['scale] γ in X's dtype. A row
+@racket[coef0] likewise must be finite, and so must a @racket['scale] γ in X's dtype. A fit may not
+reach a very small @racket[tol]: on float32 data at 1e-8, one of 300 rows raised, asking for a larger
+@racket[tol], and one of 2000 returned short of it, after @racket[nochange-steps] steps without
+progress. A row
 whose penalty C·wᵢ overflows X's dtype is refused. The
 sigmoid kernel is not positive semidefinite, so its fit is one stationary point among several.
 The fit repeats bitwise.
@@ -130,13 +133,12 @@ With k ≥ 3 it is an @racket[svc-multiclass-result] of k(k−1)/2 (@racket['ovo
 (@racket['ovr]) binary fits, each the fit above on its rows, fitted one after another.
 @racket['scale] γ is each binary fit's own, as Python cuML's; scikit-learn's SVC computes one over
 X. A @racket['precomputed] @racket['ovo] fit reads each pair's rows and columns of the matrix
-(Python cuML 26.08 refuses it). @racket[class-weight] multiplies each row's weight by its class's,
+(Python cuML 26.12 refuses it). @racket[class-weight] multiplies each row's weight by its class's,
 each rounded to X's dtype. @racket['balanced] gives class c n/(k·n_c), n_c its rows whatever their
 weights, as scikit-learn's @tt{compute_class_weight}. A hash gives its classes their values and the
 rest 1, and is refused when it misses a class and names a label that is none. Either is refused
 when a class's weight, or C times it, rounds to 0. The weights are
-the whole fit's in every binary fit, as scikit-learn's SVC; Python cuML recomputes them per binary
-fit and ignores @racket[sample-weight] when k ≥ 3.
+the whole fit's in every binary fit, as in scikit-learn's SVC and Python cuML 26.12.
 @examples[#:eval ev #:label #f
 (define m (svc-fit X3 y3 #:kernel 'linear))
 (length (svc-multiclass-result-estimators m))

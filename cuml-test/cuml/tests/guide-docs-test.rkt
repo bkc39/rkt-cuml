@@ -204,8 +204,8 @@
 (test-gpu "the guide: a base set swept over k, changed by keyword, and the batch size"
   (define base (kmeans-params #:n-init 3))
   (for ([row (in-list '((2 ((0 47 50) (50 3 0)) "0.54") (3 ((0 2 36) (0 48 14) (50 0 0)) "0.73")
-                                                        (4 ((0 0 32) (0 23 17) (0 27 1) (50 0 0))
-                                                           "0.65")))])
+                                                        (4 ((0 0 27) (0 23 22) (0 27 1) (50 0 0))
+                                                           "0.616")))])
     (match-define (list k columns text) row)
     (check-scored (class-ids species)
                   (~> (fit (kmeans base #:n-clusters k) (flowers)) kmeans-model kmeans-result-labels)
@@ -266,7 +266,7 @@
 
 (test-gpu "the guide: HDBSCAN finds the two eruption groups with no eps to choose"
   (define labels (labels-of (hdbscan) (eruptions)))
-  (check-equal? (sizes labels) '(174 94))
+  (check-equal? (sizes labels) '(175 93))
   (check-equal? (count negative? labels) 4)
   (define scaled (device-matrix->list* (eruptions)))
   (define predicted

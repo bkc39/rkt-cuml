@@ -76,11 +76,11 @@ done
 
 echo "== Racket tests"
 raco make -v cuml-lib/cuml/main.rkt scripts/check-layout.rkt
-raco test --process --timeout 45 cuml-test cuml-glmnet-test >"$racket_log" 2>&1 || {
+scripts/timed-tests.sh cuml-test cuml-glmnet-test >"$racket_log" 2>&1 || {
   cat "$racket_log"
   exit 1
 }
-grep -E "^SKIP|^twin |^memory: |^device memory: |tests? passed|failure" "$racket_log"
+grep -E "^SKIP|^twin |^memory: |^device memory: |tests? passed|failure|^timed-tests: |^slow: " "$racket_log"
 cat "$racket_log" >>"$log"
 
 echo "== binding census"

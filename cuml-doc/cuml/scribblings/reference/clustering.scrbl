@@ -39,7 +39,8 @@ The result of @racket[kmeans-fit]: the @racket[(n-clusters n-features)]
 @racket[labels], an @racket['int32] vector of values from @racket[0] to
 @racket[(- n-clusters 1)]; the @racket[inertia] of @racket[X] on the
 centroids, the weighted sum of squared distances from each sample to its
-nearest centroid, with the weights rescaled to sum to the number of samples;
+nearest centroid, with the weights rescaled to sum to the number of samples
+(Python cuML 26.12 and scikit-learn use them as given);
 and @racket[n-iter], the Lloyd iterations run.}
 
 @defproc[(kmeans-fit [X device-matrix?]
@@ -175,8 +176,9 @@ The nearest of the @racket[centroids] to each row of @racket[X], as an
          device-matrix?]{
 
 The @racket[(n n-clusters)] matrix of @emph{squared} Euclidean distances from
-each row of @racket[X] to each centroid, as cuML computes them, in the
-centroids' dtype.
+each row of @racket[X] to each centroid, in the centroids' dtype. The
+@tt{transform} of Python cuML 26.12 and of scikit-learn gives the distances,
+their square roots.
 
 @examples[#:eval ev #:label #f
 (~> (kmeans-transform cells X) device-matrix->list* car)
@@ -191,7 +193,8 @@ centroids' dtype.
          flonum?]{
 
 The negated inertia of @racket[X] on the @racket[centroids], with the weights
-rescaled to sum to the number of samples. On the data a result @racket[r]
+rescaled to sum to the number of samples; Python cuML 26.12 and scikit-learn
+use them as given. On the data a result @racket[r]
 was fitted on, it is @racket[(- (kmeans-result-inertia r))].
 
 @examples[#:eval ev #:label #f

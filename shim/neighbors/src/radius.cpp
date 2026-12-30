@@ -1,10 +1,10 @@
 #include <cmath>
 #include <cstdint>
+#include <cuda/stream>
 #include <format>
 #include <memory>
 #include <optional>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <utility>
 
 #include "approximate.hpp"
@@ -128,7 +128,7 @@ template <typename T>
 void radius_query_into(const raft::handle_t& h, const matrix<float, int64_t>& x,
                        const neighbors_model* model, const rr_view* view,
                        rr_deposit* out, const radius_search& s) {
-  const rmm::cuda_stream_view stream = stream_of(h);
+  const cuda::stream_ref stream = stream_of(h);
   const staged<T> q = staged_rows<T>(view, "X", stream);
   if (q.rows.d != x.d) {
     throw logic_error(

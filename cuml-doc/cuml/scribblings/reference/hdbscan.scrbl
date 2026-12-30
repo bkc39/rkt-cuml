@@ -111,8 +111,9 @@ caps the clusters @racket['eom] selects, @racket[alpha] scales the distances,
 and @racket[allow-single-cluster] lets the root be the one cluster. An
 @racket[alpha] that is 0 as a @racket['float32] is refused, and one below
 about 10@superscript{−17} leaves every sample noise. Every row must have a
-squared norm of at most 2@superscript{125}. Every argument is checked before
-any output is allocated.
+squared norm of at most 2@superscript{125}. Distances are ‖x‖²+‖y‖²−2x·y in
+@racket['float32], so equal rows can lie slightly apart and be labelled
+apart. Every argument is checked before any output is allocated.
 
 The result keeps @racket[X] by reference, for the prediction procedures:
 change it and they answer for the new rows. The arrays live on

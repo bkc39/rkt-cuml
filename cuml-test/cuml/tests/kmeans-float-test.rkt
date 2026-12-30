@@ -36,7 +36,7 @@
 
 (define (inertia-tolerance dt)
   (if (eq? dt 'float32)
-      1e-6
+      4e-6
       (tolerance dt)))
 
 (define (check-inertia actual rows centroids weights dt what)

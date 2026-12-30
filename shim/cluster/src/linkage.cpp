@@ -137,7 +137,7 @@ void fit(const raft::handle_t& handle, const rr_view* view, rr_deposit* out,
   } else {
     require_pairwise_rows(x.n);
   }
-  const rmm::cuda_stream_view stream = raft::resource::get_cuda_stream(handle);
+  const cuda::stream_ref stream = raft::resource::get_cuda_stream(handle);
   require_bounded_rows("X", x, stream);
   const auto n = static_cast<std::size_t>(x.n);
   auto outputs = std::make_unique<linkage_outputs>(
@@ -147,7 +147,7 @@ void fit(const raft::handle_t& handle, const rr_view* view, rr_deposit* out,
       handle, x.data, static_cast<int>(x.n), static_cast<int>(x.d),
       static_cast<std::size_t>(options.n_clusters),
       ML::distance::DistanceType::L2SqrtExpanded, outputs->children.data(),
-      outputs->labels.data(), knn, c);
+      outputs->labels.data(), nullptr, knn, c);
   ascending_pairs(outputs->children.data(), x.n - 1, stream);
   const std::initializer_list<rr_view> regions{
       raftrkt::region(outputs->labels),

@@ -38,9 +38,9 @@ std::vector<uint32_t> narrowed_bits(const std::vector<T>& host, int64_t n,
                                     int64_t col_stride) {
   const auto x = on_device(host);
   rmm::device_uvector<float> out(static_cast<std::size_t>(n * d),
-                                 rmm::cuda_stream_default);
+                                 default_stream);
   neighbors::narrowed_rows(x.data(), n, d, row_stride, col_stride, out.data(),
-                           rmm::cuda_stream_default);
+                           default_stream);
   std::vector<uint32_t> bits;
   for (const float f : read_back(out.data(), out.size())) {
     bits.push_back(std::bit_cast<uint32_t>(f));

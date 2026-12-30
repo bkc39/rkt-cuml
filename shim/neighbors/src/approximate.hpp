@@ -55,7 +55,7 @@ void require_model_matches(const neighbors_model& m,
 
 // A row the probed lists could not fill is padded with non-finite distances.
 void ivf_finish(search_parts& found, int64_t m, int64_t width, bool descending,
-                const char* name, rmm::cuda_stream_view stream);
+                const char* name, cuda::stream_ref stream);
 
 search_parts ivf_searched(const raft::handle_t& handle, neighbors_model& model,
                           float* query, int64_t m, int64_t width,

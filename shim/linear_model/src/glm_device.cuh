@@ -1,13 +1,12 @@
 #pragma once
 
-#include <thrust/functional.h>
-
 #include <algorithm>
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <cuda/std/functional>
+#include <cuda/stream>
 #include <limits>
-#include <rmm/cuda_stream_view.hpp>
 #include <vector>
 
 #include "cumlrkt/device.cuh"
@@ -101,7 +100,7 @@ __global__ void fold_chunks(Op op, V identity, int64_t chunks, int64_t d,
 }
 
 template <int Columns = column_lanes, typename V, typename F, typename Op>
-std::vector<V> column_reduce(rmm::cuda_stream_view stream, row_selection rows,
+std::vector<V> column_reduce(cuda::stream_ref stream, row_selection rows,
                              int64_t d, F f, Op op, V identity) {
   if (d == 0) {
     return {};
@@ -113,11 +112,11 @@ std::vector<V> column_reduce(rmm::cuda_stream_view stream, row_selection rows,
   buffer<V> totals = scratch<V>(d, stream);
   const dim3 grid(static_cast<unsigned>(chunks),
                   static_cast<unsigned>(std::min(tiles, most_blocks)));
-  chunk_totals<Columns, V><<<grid, block_threads, 0, stream.value()>>>(
+  chunk_totals<Columns, V><<<grid, block_threads, 0, stream.get()>>>(
       f, op, identity, rows, d, partial.data());
   raftrkt::cuda_check(cudaGetLastError(), "chunk_totals");
   fold_chunks<V><<<static_cast<unsigned>(std::min(d, most_blocks)),
-                   block_threads, 0, stream.value()>>>(
+                   block_threads, 0, stream.get()>>>(
       op, identity, chunks, d, partial.data(), totals.data());
   raftrkt::cuda_check(cudaGetLastError(), "fold_chunks");
   return to_host(totals, stream);
@@ -133,7 +132,7 @@ struct as_column {
 };
 
 template <typename V, typename F, typename Op>
-V vector_reduce(rmm::cuda_stream_view stream, row_selection rows, F f, Op op,
+V vector_reduce(cuda::stream_ref stream, row_selection rows, F f, Op op,
                 V identity) {
   return column_reduce<1>(stream, rows, 1, as_column<F>{f}, op, identity)[0];
 }
@@ -166,10 +165,10 @@ struct row_weight {
 };
 
 template <typename T>
-double selected_weight(rmm::cuda_stream_view stream, row_selection rows,
+double selected_weight(cuda::stream_ref stream, row_selection rows,
                        const T* w) {
-  return vector_reduce(stream, rows, row_weight<T>{w}, thrust::plus<double>{},
-                       0.0);
+  return vector_reduce(stream, rows, row_weight<T>{w},
+                       cuda::std::plus<double>{}, 0.0);
 }
 
 template <typename T>

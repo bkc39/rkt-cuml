@@ -23,6 +23,8 @@
 
 namespace cumlrkt::test {
 
+inline constexpr cuda::stream_ref default_stream{cudaStream_t{}};
+
 inline std::string gpu_unavailable_reason() {
   int32_t count = 0;
   if (rr_device_count(&count) != RR_OK) {
@@ -257,7 +259,7 @@ std::vector<T> read_back(const T* device, std::size_t count) {
 
 template <typename T>
 rmm::device_uvector<T> on_device(const std::vector<T>& host) {
-  rmm::device_uvector<T> out(host.size(), rmm::cuda_stream_default);
+  rmm::device_uvector<T> out(host.size(), default_stream);
   if (!host.empty()) {
     EXPECT_EQ(cudaMemcpy(out.data(), host.data(), host.size() * sizeof(T),
                          cudaMemcpyHostToDevice),

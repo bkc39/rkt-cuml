@@ -1,14 +1,15 @@
 #include "approximate.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <cuda/stream>
 #include <cuml/common/distance_type.hpp>
 #include <cuml/neighbors/knn.hpp>
 #include <format>
 #include <memory>
 #include <mutex>
 #include <raft/core/handle.hpp>
-#include <rmm/cuda_stream_view.hpp>
 #include <string>
 #include <utility>
 
@@ -35,7 +36,7 @@ constexpr int64_t bits_per_byte = 8;
 constexpr int64_t wide_pq_columns = 128;
 constexpr int64_t pq_dim_step = 32;
 
-// cuVS 26.8.1's index<IdxT>::calculate_pq_dim, the pq_dim it builds with for
+// cuVS 26.12's index<IdxT>::calculate_pq_dim, the pq_dim it builds with for
 // M 0 (cpp/src/neighbors/ivf_pq_index.cu).
 int64_t cuvs_pq_dim(int64_t d) {
   const int64_t halved = d >= wide_pq_columns ? d / 2 : d;
@@ -57,6 +58,21 @@ void require_whole_codes(const index_options& o, int64_t d) {
   throw logic_error(std::format(
       "M: expected M times n-bits to be a multiple of 8, got {} times {}",
       shown, o.n_bits));
+}
+
+// cuML trains cuVS's codebooks of 2^n_bits centroids on every row when n is
+// under 2 nlist, else on half of them, and cuVS 26.12 refuses more centroids
+// than training rows (U-N29). The rule is Python cuML 26.12's.
+void require_codebook_rows(const index_options& o, int64_t n) {
+  const int64_t codes = int64_t{1} << o.n_bits;
+  const int64_t halving = 2 * int64_t{o.nlist};
+  const int64_t least = std::max(n, codes) < halving ? codes : 2 * codes;
+  if (n < least) {
+    throw logic_error(std::format(
+        "algorithm 'ivfpq: X: expected at least {} rows for n-bits {} and "
+        "nlist {}, got {}",
+        least, o.n_bits, o.nlist, n));
+  }
 }
 
 bool ivf(int32_t algorithm) {
@@ -187,6 +203,7 @@ void require_index_fits(const index_options& o, int64_t n, int64_t d) {
   }
   if (o.algorithm == CUML_NEIGHBORS_ALGORITHM_IVFPQ) {
     require_whole_codes(o, d);
+    require_codebook_rows(o, n);
   }
 }
 
@@ -255,7 +272,7 @@ void require_model_matches(const neighbors_model& m,
 }
 
 void ivf_finish(search_parts& found, int64_t m, int64_t width, bool descending,
-                const char* name, rmm::cuda_stream_view stream) {
+                const char* name, cuda::stream_ref stream) {
   const padded_row padded =
       first_padded_row(found.distances.data(), m, width, stream);
   if (padded.row >= 0) {
@@ -271,7 +288,7 @@ void ivf_finish(search_parts& found, int64_t m, int64_t width, bool descending,
 search_parts ivf_searched(const raft::handle_t& handle, neighbors_model& model,
                           float* query, int64_t m, int64_t width,
                           const char* name) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   search_parts found{scratch<float>(m * width, stream),
                      scratch<int64_t>(m * width, stream)};
   ML::approx_knn_search(const_cast<raft::handle_t&>(handle),
@@ -288,7 +305,7 @@ search_parts ivf_searched(const raft::handle_t& handle, neighbors_model& model,
 search_parts rbc_searched(const raft::handle_t& handle,
                           const neighbors_model& model, const float* query,
                           int64_t m, int64_t width) {
-  const rmm::cuda_stream_view stream = stream_of(handle);
+  const cuda::stream_ref stream = stream_of(handle);
   search_parts found{scratch<float>(m * width, stream),
                      scratch<int64_t>(m * width, stream)};
   ML::rbc_knn_query(handle, model.rbc.get(), static_cast<uint32_t>(width),
