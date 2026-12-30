@@ -283,7 +283,7 @@ void expect_the_copy(const fit_shape& shape, int32_t bins) {
 TEST(ForestFitCentred, TheCopyIsCounted) {
   CUMLRKT_REQUIRE_GPU();
   constexpr fit_shape many_rows{.n = 1'000'000, .d = 1};
-  constexpr fit_shape many_columns{.n = 200'000, .d = 60};
+  constexpr fit_shape many_columns{.n = 100'000, .d = 200};
   constexpr int32_t most_bins = 1024;
   expect_the_copy(many_rows, 2);
   expect_the_copy(many_columns, most_bins);

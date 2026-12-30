@@ -226,6 +226,37 @@ TEST(RandomForestAccuracy, MeasurementsNearTheirMeanFitInFloat32) {
   }
 }
 
+constexpr fit_shape many_rows{.n = 100'000, .d = 1};
+constexpr int64_t unknown_rows = 5;
+
+// How well a tree fits 1e4 +- 1 where a few unknown targets are 0.
+template <typename T>
+double fit_of_the_known(const resources& res) {
+  constexpr double mean = 1e4;
+  one_column<T> call(res, mse, many_rows);
+  std::mt19937 random(1);
+  std::normal_distribution<double> normal(0, 1);
+  call.draw([&] { return static_cast<float>(normal(random)); },
+            [&](double x) { return static_cast<float>(mean + x); });
+  std::vector<T> y = call.labels;
+  std::fill_n(y.begin(), unknown_rows, T{0});
+  call.codes_like(y);
+  EXPECT_EQ(call.run(), "accepted");
+  const auto known = [](const std::vector<T>& of) {
+    return std::vector<T>(of.begin() + unknown_rows, of.end());
+  };
+  return r2(known(call.labels), known(regressed(res, call)));
+}
+
+// The outliers spoil the rows beside them, and as much in either dtype.
+TEST(RandomForestAccuracy, OutliersCostWhatTheyDoInFloat64) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr double most_apart = 0.001;
+  const resources res;
+  EXPECT_NEAR(fit_of_the_known<float>(res), fit_of_the_known<double>(res),
+              most_apart);
+}
+
 double mean_log_error(const std::vector<float>& y,
                       const std::vector<float>& predicted) {
   double off = 0;

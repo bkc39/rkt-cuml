@@ -4571,6 +4571,9 @@ The least R² inside is 0.948, for poisson at the lower end.
   The rule sees the whole tree's spread and not a node's: of targets 0 ± 1 and
   10⁴ ± 1, half each, float32 explains 0.956 of the upper group's own variance and
   float64 0.998. cuML from Python does the same.
+  One to 50 rows of 0 among 10⁵ of 10⁴ ± 1 spoil the rows beside them: centred
+  float32 is within 0.001 of float64's R² over the others, for eight seeds,
+  whatever that is.
 - **The smallest sides.** 2,000 targets from 10⁻⁹ to 10⁻³, one tree, float32: at
   10⁻⁹ inverse Gaussian explains 0.720 of the deviance, and 0.998 of the same
   targets times 1,000. A tree without noise loses nothing until the least target
