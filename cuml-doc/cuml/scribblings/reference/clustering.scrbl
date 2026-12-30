@@ -414,8 +414,9 @@ With @racket['pairwise], every pairwise distance is held on the device, so
 sample keeps its k = min(n, max(2, ⌊log₂ n⌋ + @racket[c])) nearest samples,
 its components joined; at k = n it is @racket['pairwise]'s graph, but merges
 at nearly equal distances can pair or order differently, since the two compute
-distances differently in @racket['float32]. When distances tie,
-@racket['knn] can give a different hierarchy from one run to the next.
+distances differently in @racket['float32]. @racket['knn] can give a
+different hierarchy from one run to the next: often when distances tie, rarely
+when none do.
 
 The distances are ‖x‖²+‖y‖²−2x·y in @racket['float32]: centre @racket[X] if
 it lies far from the origin. The outputs live on @racket[resources].

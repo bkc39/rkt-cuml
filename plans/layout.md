@@ -2525,7 +2525,7 @@ scratch, the source is `cpp/src/glm/qn/`.
     default max-iter (n-iter 14-25). Raw breast-cancer is refused at the
     default max-iter in both dtypes for every penalty (R2 again) but
     one: float32 l2 at C 0.01 is accepted in about 2 runs in 5 (18 of
-    48, and 5 of 12 in the r1 re-review), within its cap; under
+    48, and 5 of 12 in the r1 re-review), within the check's bound; under
     `'none` it fits to K <= 1e-7 max(F, 1) given room: float64 with an
     intercept at 20000 (n-iter 11717), without one at 6000 (4084),
     float32 with one at 6000 (2322-3134).
@@ -2539,7 +2539,8 @@ scratch, the source is `cpp/src/glm/qn/`.
     (the first solve, every run the same); f32 1.32e-1, 2.7e-1, 87/248;
     elastic net at 4000, f64 4.88e-2, 1e-1, 0/24; f32 1.47e-1, no cap,
     325/398; l2 at C 0.01, f64 at 4000 4.41e-4, 9e-4, 0/24; f32 at 4000
-    1.77e-3, 3.6e-3, 6/48; f32 at 1000 8.06e-4, 1.7e-3, 30/48. The
+    1.77e-3, 3.6e-3 until the next item, 6/48; f32 at 1000 8.06e-4,
+    1.7e-3 until then, 30/48. The
     float32 elastic-net tail grows with the runs: its worst was 1.17e-2
     over the first 24, 8.06e-2 over 48 and 1.47e-1 over 248 (the r1
     re-review's 200 more); the r2 re-review's 150 more were refused 128
@@ -2552,6 +2553,20 @@ scratch, the source is `cpp/src/glm/qn/`.
     accepted within its cap or that bound, and each has done both; any
     other error fails either kind. At max-iter 1000 every
     other penalised arm is refused in 24 of 24 runs.
+  - The float32 l2 arms have no cap either (#194): their tail grows too.
+    At 4000, 1000 fits a side in alternating processes gave, on 26.8 and
+    26.12: refused 157 and 146; gap median 1.96e-4 and 1.65e-4, 99th
+    percentile 2.51e-3 and 2.37e-3, worst 5.2e-3 and 1.43e-2; above 3.6e-3
+    4 and 2 (Fisher p 0.45). At 1000, 120 a side: refused 72 and 70, above
+    1.7e-3 0 and 1. So a run of the 4000 arm failed its cap about once in
+    330, on either version, and 4.39e-3, the gap of the run that failed,
+    came up on both. The gap is that loose because the check bounds the
+    gradient, and the raw problem is ill-conditioned: to first order, its
+    bound (7.4e-4 at the optimum) allows a gap of 0.24. By the oracle, the
+    202 distinct answers accepted at 4000 and the 12 at 1000 were all
+    within it, at most 0.99 of it.
+    The other arms keep their caps: each f64 arm gave one answer in 32
+    fits, and f32 l1 (240 fits, 104 refused) none worse than 1.32e-1.
   - The float32 standardised breast-cancer l1 fit does not repeat: 40
     runs at 099f0c1 and 40 at this branch put its gap to the float64 fit
     between 5.0e-3 and 1.42e-2; `float32-gap-checks` is per penalty. l1
