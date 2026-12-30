@@ -308,9 +308,10 @@ std::vector<float> shares_of_1() {
 TEST(RandomForestAccuracy, WeightsThatAddUpTo1FitManyRows) {
   CUMLRKT_REQUIRE_GPU();
   constexpr double nearly_all = 0.999;
+  constexpr int32_t rows_of_a_leaf = 100;
   const resources res;
   one_column<float> call(res, poisson, two_million);
-  call.options.min_samples_leaf = 100;
+  call.options.min_samples_leaf = rows_of_a_leaf;
   draw_counts(call);
   ASSERT_EQ(call.run(), "accepted");
   const std::vector<float> unweighted = regressed(res, call);
