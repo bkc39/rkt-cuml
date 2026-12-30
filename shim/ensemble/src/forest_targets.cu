@@ -1,5 +1,6 @@
 #include <thrust/find.h>
 #include <thrust/iterator/counting_iterator.h>
+#include <thrust/transform.h>
 #include <thrust/transform_reduce.h>
 
 #include <cmath>
@@ -28,6 +29,11 @@ __device__ double share(const target_rows<T>& rows, int64_t i) {
 }
 
 template <typename T>
+__device__ T target(const target_rows<T>& rows, int64_t i) {
+  return rows.y[i] - rows.centre;
+}
+
+template <typename T>
 struct profiled {
   target_rows<T> rows;
 
@@ -35,7 +41,7 @@ struct profiled {
     if (!counts(rows, i)) {
       return {infinity, -infinity, infinity, 0, 0, 0, 0};
     }
-    const auto y = static_cast<double>(rows.y[i]);
+    const auto y = static_cast<double>(target(rows, i));
     const double of_all = share(rows, i);
     const double part = of_all * y;
     return {y,
@@ -114,20 +120,32 @@ template <typename T, typename Unit>
 struct weighed {
   target_rows<T> rows;
   Unit unit;
+  double most_part;
 
   __device__ double operator()(int64_t i) const {
     const double of_all = counts(rows, i) ? share(rows, i) : 0;
-    return of_all > 0 ? of_all * unit(static_cast<double>(rows.y[i])) : 0;
+    const auto y = static_cast<double>(target(rows, i));
+    const double part = rows.summed ? rows.weights[i] * y : y;
+    return of_all > 0 && part <= most_part ? of_all * unit(y) : 0;
+  }
+};
+
+template <typename T>
+struct centred {
+  target_rows<T> rows;
+
+  __device__ T operator()(int64_t i) const {
+    return counts(rows, i) ? target(rows, i) : T{0};
   }
 };
 
 template <typename T, typename Unit>
 double mean_of(const target_rows<T>& rows, const Unit& unit,
-               cuda::stream_ref stream) {
+               cuda::stream_ref stream, double most_part = any_part) {
   const auto first = thrust::counting_iterator<int64_t>(0);
-  return thrust::transform_reduce(rmm::exec_policy(stream), first,
-                                  first + rows.n, weighed<T, Unit>{rows, unit},
-                                  0.0, cuda::std::plus<double>{});
+  return thrust::transform_reduce(
+      rmm::exec_policy(stream), first, first + rows.n,
+      weighed<T, Unit>{rows, unit, most_part}, 0.0, cuda::std::plus<double>{});
 }
 
 }  // namespace
@@ -165,14 +183,22 @@ double poisson_deviance(const target_rows<T>& rows, double mean,
 
 template <typename T>
 double gamma_deviance(const target_rows<T>& rows, double mean,
-                      cuda::stream_ref stream) {
-  return mean_of(rows, gamma_unit{mean}, stream);
+                      cuda::stream_ref stream, double most_part) {
+  return mean_of(rows, gamma_unit{mean}, stream, most_part);
 }
 
 template <typename T>
 double inverse_gaussian_deviance(const target_rows<T>& rows, double mean,
-                                 cuda::stream_ref stream) {
-  return mean_of(rows, inverse_gaussian{mean}, stream);
+                                 cuda::stream_ref stream, double most_part) {
+  return mean_of(rows, inverse_gaussian{mean}, stream, most_part);
+}
+
+template <typename T>
+void centre_targets(const target_rows<T>& rows, T* into,
+                    cuda::stream_ref stream) {
+  const auto first = thrust::counting_iterator<int64_t>(0);
+  thrust::transform(rmm::exec_policy(stream), first, first + rows.n, into,
+                    centred<T>{rows});
 }
 
 #define CUMLRKT_TARGETS(T)                                                    \
@@ -185,9 +211,10 @@ double inverse_gaussian_deviance(const target_rows<T>& rows, double mean,
   template double poisson_deviance<T>(const target_rows<T>&, double,          \
                                       cuda::stream_ref);                      \
   template double gamma_deviance<T>(const target_rows<T>&, double,            \
-                                    cuda::stream_ref);                        \
+                                    cuda::stream_ref, double);                \
   template double inverse_gaussian_deviance<T>(const target_rows<T>&, double, \
-                                               cuda::stream_ref);
+                                               cuda::stream_ref, double);     \
+  template void centre_targets<T>(const target_rows<T>&, T*, cuda::stream_ref);
 
 CUMLRKT_TARGETS(float)
 CUMLRKT_TARGETS(double)

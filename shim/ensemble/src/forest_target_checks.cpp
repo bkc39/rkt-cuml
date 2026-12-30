@@ -6,8 +6,8 @@
 #include <cuda/stream>
 #include <format>
 #include <limits>
+#include <optional>
 #include <string>
-#include <vector>
 
 #include "cumlrkt/ensemble.h"
 #include "cumlrkt/limits.hpp"
@@ -70,6 +70,10 @@ struct subject {
   target_profile y;
   tree_weight tree;
   int32_t criterion;
+  // Whether the tree adds up weights.
+  bool summed;
+  // Whether the targets are less their mean.
+  bool centred;
 
   [[nodiscard]] double largest() const {
     return std::max(std::fabs(y.least), std::fabs(y.most));
@@ -118,7 +122,7 @@ void require_mean(const subject<T>& s) {
                     s.tree.sum));
   }
   const double least = std::fabs(s.y.least) * s.tree.least;
-  if (s.tree.summed && s.y.least != 0 && !(least >= least_normal<double>)) {
+  if (s.summed && s.y.least != 0 && !(least >= least_normal<double>)) {
     throw too_small<T>(std::format("a value of {:.3g} with a weight of {:.3g}",
                                    s.y.least, s.tree.least));
   }
@@ -131,41 +135,41 @@ struct spread {
   double terms;
 };
 
-// The least spread, in roundings of its terms (decision E3-3). Nearer to one,
-// a tree may lose nearly every split.
-constexpr double least_spread = 64;
+// In roundings of the terms. On noisy targets of many columns a forest loses
+// 0.01 of its R² at 1,024 and half of it at 64 (plans/layout.md, leg E3).
+template <typename T>
+double roundings_of(const spread& in) {
+  return in.all / (rounding<T> * in.terms);
+}
+
+// Below this 'mse's targets are centred, and those of the others refused, which
+// no shift leaves the same (decision E3-3).
+constexpr double least_uncentred = 65536;
+constexpr double least_accepted = 2048;
 
 template <typename T>
 void require_resolved(const subject<T>& s, const spread& in) {
-  if (in.all >= least_spread * rounding<T> * in.terms) {
+  if (roundings_of<T>(in) >= least_accepted) {
     return;
   }
-  std::vector<std::string> remedies;
-  if (s.criterion == CUML_ENSEMBLE_CRITERION_MSE) {
-    remedies.emplace_back("subtract the mean");
-  }
-  if (sizeof(T) < sizeof(double)) {
-    remedies.emplace_back("use float64");
-  }
   throw logic_error(std::format(
-      "y: varies too little about its mean of {:.3g} for {}{}{}", s.mean(),
-      dtype<T>(), remedies.empty() ? "" : "; ", joined(remedies, " or ")));
+      "y: varies too little about its mean of {:.3g} for {} in {}; use "
+      "#:split-criterion 'mse{}",
+      s.mean(), s.name(), dtype<T>(),
+      sizeof(T) < sizeof(double) ? ", or float64 for X and y" : ""));
 }
 
+// The variance is in squares of the largest target.
 template <typename T>
-void require_mse(const target_rows<T>& rows, const subject<T>& s,
-                 cuda::stream_ref stream) {
-  const double square =
-      s.largest() * s.tree.sum * s.largest() * std::max(s.tree.sum, 1.0);
+void require_mse(const subject<T>& s, double variance) {
+  const double unit = s.largest();
+  const double square = unit * s.tree.sum * unit * std::max(s.tree.sum, 1.0);
   if (!(square <= most_sum<T>)) {
     throw too_large<T>(std::format(
-        "'mse squares sums of values up to {:.3g} over a weight of {:.3g}",
-        s.largest(), s.tree.sum));
+        "'mse squares sums of {} up to {:.3g} over a weight of {:.3g}",
+        s.centred ? "deviations" : "values", unit, s.tree.sum));
   }
-  const double unit = s.largest();
   const double mean = s.mean() / unit;
-  const double variance = variance_over(rows, s.mean(), unit, stream);
-  require_resolved(s, {variance, mean * mean});
   const double least = std::min(s.tree.sum, 1.0) * unit * std::sqrt(variance);
   if (!(least >= std::sqrt(least_normal<T>))) {
     throw too_small<T>(std::format(
@@ -175,8 +179,8 @@ void require_mse(const target_rows<T>& rows, const subject<T>& s,
   // A side's sum is the node's less the other side's, both rounded to T, and
   // its square is over as little as the least weight.
   const double noise = 2 * rounding<T>;
-  if (s.tree.summed && variance / noise * (s.tree.least / s.tree.sum) <
-                           noise * (variance + (mean * mean))) {
+  if (s.summed && variance / noise * (s.tree.least / s.tree.sum) <
+                      noise * (variance + (mean * mean))) {
     throw logic_error(std::format(
         "sample-weight: weights from {:.3g} that add up to {:.3g} lose 'mse's "
         "gains in {}; use {}#:bootstrap #t",
@@ -185,17 +189,60 @@ void require_mse(const target_rows<T>& rows, const subject<T>& s,
   }
 }
 
+// What 'mse's targets are to be less. Its gains are the same about any centre,
+// but for their rounding.
 template <typename T>
-void require_sides(const subject<T>& s) {
-  // On average, over the positive ones: a side of less is never split off.
-  const double each = s.tree.summed ? s.mean() * s.tree.sum /
-                                          static_cast<double>(s.y.positive_rows)
-                                    : s.mean() / s.y.positive_share;
-  if (!(each > least_side<T>)) {
-    throw too_small<T>(std::format(
-        "{} splits off no targets that add up to {:.3g} or less, and one adds "
-        "{:.3g} on average",
-        s.name(), least_side<T>, each));
+std::optional<T> mse_centre(const target_rows<T>& rows, const subject<T>& s,
+                            cuda::stream_ref stream) {
+  const auto variance_of = [&](const target_rows<T>& of, const subject<T>& t) {
+    return variance_over(of, t.mean(), t.largest(), stream);
+  };
+  const double mean = s.mean() / s.largest();
+  const double variance = variance_of(rows, s);
+  if (roundings_of<T>({variance, mean * mean}) >= least_uncentred) {
+    require_mse(s, variance);
+    return std::nullopt;
+  }
+  target_rows<T> about_mean = rows;
+  about_mean.centre = static_cast<T>(s.mean());
+  subject<T> centred = s;
+  centred.y = profile_targets(about_mean, stream);
+  centred.centred = true;
+  require_mse(centred, variance_of(about_mean, centred));
+  return about_mean.centre;
+}
+
+// The rows that a side may be asked to have: those of a leaf, or a share of the
+// rows too small to cost a forest its accuracy.
+int64_t rows_of_a_side(const tree_weight& tree, int32_t min_samples_leaf) {
+  constexpr int64_t leaves = 10000;
+  return std::max({int64_t{1}, int64_t{min_samples_leaf}, tree.rows / leaves});
+}
+
+// The weights are to blame where equal ones would do.
+template <typename T>
+logic_error too_small_a_side(const subject<T>& s, const std::string& added,
+                             bool weights) {
+  return logic_error(std::format(
+      "{}: too small for {}: {} splits off no targets that add up to {:.3g} or "
+      "less, and one adds {}; rescale {}",
+      weights ? "sample-weight" : "y", dtype<T>(), s.name(), least_side<T>,
+      added, weights ? "the weights" : "it"));
+}
+
+template <typename T>
+void require_sides(const subject<T>& s, int64_t rows) {
+  // On average, over the positive ones.
+  const double unweighted = s.mean() / s.y.positive_share;
+  const double each =
+      s.summed ? s.mean() * s.tree.sum / static_cast<double>(s.y.positive_rows)
+               : unweighted;
+  const auto reaches = [&](double one) {
+    return one * static_cast<double>(rows) > least_side<T>;
+  };
+  if (!reaches(each)) {
+    throw too_small_a_side(s, std::format("{:.3g} on average", each),
+                           reaches(unweighted));
   }
   const double others = s.y.other_parts * s.tree.sum;
   if (!(others > least_side<T>)) {
@@ -222,32 +269,73 @@ double largest_term(const subject<T>& s) {
   }
 }
 
+// Of the rows that add most_part or less, for the criteria that weigh those.
 template <typename T>
-spread spread_of(const target_rows<T>& rows, const subject<T>& s,
-                 cuda::stream_ref stream) {
-  const double mean = s.mean();
-  const double logarithm = std::max(1.0, std::fabs(std::log(mean)));
+double deviance_of(const target_rows<T>& rows, const subject<T>& s,
+                   cuda::stream_ref stream, double most_part = any_part) {
   switch (s.criterion) {
     case CUML_ENSEMBLE_CRITERION_POISSON:
-      return {poisson_deviance(rows, mean, stream), mean * logarithm};
+      return poisson_deviance(rows, s.mean(), stream);
     case CUML_ENSEMBLE_CRITERION_GAMMA:
-      return {gamma_deviance(rows, mean, stream), logarithm};
+      return gamma_deviance(rows, s.mean(), stream, most_part);
     default:
-      return {inverse_gaussian_deviance(rows, mean, stream), 1 / (2 * mean)};
+      return inverse_gaussian_deviance(rows, s.mean(), stream, most_part);
   }
 }
 
 template <typename T>
+double terms_of(const subject<T>& s) {
+  const double mean = s.mean();
+  const double logarithm = std::max(1.0, std::fabs(std::log(mean)));
+  switch (s.criterion) {
+    case CUML_ENSEMBLE_CRITERION_POISSON:
+      return mean * logarithm;
+    case CUML_ENSEMBLE_CRITERION_GAMMA:
+      return logarithm;
+    default:
+      return 1 / (2 * mean);
+  }
+}
+
+// 'gamma and 'inverse-gaussian measure a target against itself, so the
+// smallest may hold most of the deviance, and a side of them alone is lost: so
+// two of a side's rows must do.
+template <typename T>
+void require_small_sides(const target_rows<T>& rows, const subject<T>& s,
+                         const spread& in, int64_t rows_of_side,
+                         cuda::stream_ref stream) {
+  if (s.criterion == CUML_ENSEMBLE_CRITERION_POISSON) {
+    return;
+  }
+  constexpr double most_lost = 0.01;
+  const auto keeps = [&](const target_rows<T>& of) {
+    const double part =
+        least_side<T> / (2.0 * static_cast<double>(rows_of_side));
+    return deviance_of(of, s, stream, part) <= most_lost * in.all;
+  };
+  if (keeps(rows)) {
+    return;
+  }
+  target_rows<T> unweighted = rows;
+  unweighted.summed = false;
+  throw too_small_a_side(
+      s, std::format("as little as {:.3g}", s.y.least_positive * s.tree.least),
+      s.summed && keeps(unweighted));
+}
+
+template <typename T>
 void require_deviance(const target_rows<T>& rows, const subject<T>& s,
-                      cuda::stream_ref stream) {
-  require_sides(s);
+                      int32_t min_samples_leaf, cuda::stream_ref stream) {
+  const int64_t side = rows_of_a_side(s.tree, min_samples_leaf);
+  require_sides(s, side);
   if (const double term = largest_term(s); !(term <= most_sum<T>)) {
     throw logic_error(std::format(
         "y: {}'s terms reach {:.3g} in {}, for values from {:.3g} to {:.3g} "
         "over a weight of {:.3g}; rescale it",
         s.name(), term, dtype<T>(), s.y.least, s.y.most, s.tree.sum));
   }
-  const spread in = spread_of(rows, s, stream);
+  const spread in{deviance_of(rows, s, stream), terms_of(s)};
+  require_small_sides(rows, s, in, side, stream);
   require_resolved(s, in);
   const bool squares_weights =
       s.criterion == CUML_ENSEMBLE_CRITERION_INVERSE_GAUSSIAN;
@@ -266,26 +354,36 @@ void require_deviance(const target_rows<T>& rows, const subject<T>& s,
 }  // namespace
 
 template <typename T>
-void require_targets(const target_rows<T>& rows, const tree_weight& tree,
-                     const forest_options& options, cuda::stream_ref stream) {
+std::optional<T> checked_centre(const target_rows<T>& rows,
+                                const tree_weight& tree,
+                                const forest_options& options,
+                                cuda::stream_ref stream) {
   const int32_t criterion = options.criterion;
   require_domain(rows, criterion, stream);
-  const subject<T> s{profile_targets(rows, stream), tree, criterion};
+  const subject<T> s{.y = profile_targets(rows, stream),
+                     .tree = tree,
+                     .criterion = criterion,
+                     .summed = rows.summed,
+                     .centred = false};
   require_sum_over_trees(s, options.n_estimators);
   if (s.y.least == s.y.most) {
     require_mean(s);
-  } else if (criterion == CUML_ENSEMBLE_CRITERION_MSE) {
-    require_mse(rows, s, stream);
-  } else {
-    require_deviance(rows, s, stream);
+    return std::nullopt;
   }
+  if (criterion == CUML_ENSEMBLE_CRITERION_MSE) {
+    return mse_centre(rows, s, stream);
+  }
+  require_deviance(rows, s, options.min_samples_leaf, stream);
+  return std::nullopt;
 }
 
-template void require_targets<float>(const target_rows<float>&,
-                                     const tree_weight&, const forest_options&,
-                                     cuda::stream_ref);
-template void require_targets<double>(const target_rows<double>&,
-                                      const tree_weight&, const forest_options&,
-                                      cuda::stream_ref);
+template std::optional<float> checked_centre(const target_rows<float>&,
+                                             const tree_weight&,
+                                             const forest_options&,
+                                             cuda::stream_ref);
+template std::optional<double> checked_centre(const target_rows<double>&,
+                                              const tree_weight&,
+                                              const forest_options&,
+                                              cuda::stream_ref);
 
 }  // namespace cumlrkt::ensemble

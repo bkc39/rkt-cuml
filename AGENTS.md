@@ -223,8 +223,10 @@ trim elsewhere through `trimmed_when_full`, never between a trial and its fit. R
 break these rules in a process of its own.
 
 A regression's targets can spoil its forest without a word, so
-`forest_target_checks.cpp` refuses those that X's dtype cannot split; the rules
-and their margins are in `plans/layout.md`, leg E3. A new criterion needs its row
+`forest_target_checks.cpp` refuses those that X's dtype cannot split, or has
+`'mse` fit them less their mean, which `grow` adds back to the leaves
+(`training::centre`: read a model's leaves only after that); the rules and their
+margins are in `plans/layout.md`, leg E3. A new criterion needs its row
 in `criterion_of` (`forest_options.cpp`), its terms and its deviance there.
 
 Prediction (`forest_predict.hpp`): nvForest indexes in uint32 and returns

@@ -4478,13 +4478,14 @@ regression adds 8 bytes to each bin for its sum of targets, 16 in all, and 24
 for weights without bootstrap.
 
 **Can a target reach the region and silently spoil the forest?** Without checks,
-yes: a gain that overflows, vanishes or drowns in rounding leaves its node whole,
-and cuML says nothing. `require_targets` (`forest_target_checks.cpp`, over the
-reductions in `forest_targets.cu`) refuses those targets. It reads the rows of
-positive weight only. With u half of X's dtype's epsilon, ȳ the weighted mean, Y
-the largest |y|, W the weight of a tree's rows (their number with bootstrap or
-without weights), w the least weight, and D what all of a tree's splits can gain
-(the variance, or the criterion's deviance from ȳ):
+yes: a gain that overflows, vanishes or drowns in rounding leaves its node
+whole, and cuML says nothing. `checked_centre` (`forest_target_checks.cpp`, over
+the reductions in `forest_targets.cu`) refuses those targets, or has mse fit
+them less their mean. It reads the rows of positive weight only. With u half of
+X's dtype's epsilon, ȳ the weighted mean, Y the largest |y|, W the weight of a
+tree's rows (their number with bootstrap or without weights), w the least
+weight, and D what all of a tree's splits can gain (the variance, or the
+criterion's deviance from ȳ):
 
 | Rule | For | Without it |
 |---|---|---|
@@ -4493,18 +4494,34 @@ without weights), w the least weight, and D what all of a tree's splits can gain
 | trees · Y ≤ max/4 | all | the sum over the trees overflows and the forest predicts NaN |
 | W·Y ≤ max/4 and, unless 0, w·Y normal, both in float64 | constant targets, which skip the rest | the mean overflows or vanishes |
 | W·Y²·max(1, W) ≤ max/4 | mse | S² overflows |
-| D ≥ 64u · (ȳ² for mse, ȳ·max(1, \|ln ȳ\|) for poisson, max(1, \|ln ȳ\|) for gamma, 1/(2ȳ) for inverse Gaussian) | all | the gains are noise (E3-3) |
+| D ≥ 2¹¹u · (ȳ·max(1, \|ln ȳ\|) for poisson, max(1, \|ln ȳ\|) for gamma, 1/(2ȳ) for inverse Gaussian) | the other three | the gains are noise (E3-3) |
 | min(1, W)²·D normal | mse | S² vanishes |
 | 4u²·(D + ȳ²)·W/w ≤ D | mse, weights without bootstrap | a side's sum is the node's less the other's, both rounded; its square over a small weight beats every real gain |
-| the positive targets add more than 10ε each on average, and all but the largest more than 10ε together | the other three | cuML splits off no side whose targets add up to 10ε or less |
+| the positive targets add more than 10ε/m each on average, and all but the largest more than 10ε together | the other three | cuML splits off no side whose targets add up to 10ε or less |
+| the targets that add 5ε/m or less each hold at most a hundredth of D | gamma, inverse Gaussian | the same, for the smallest, which may hold most of the deviance |
 | W·Y·(max \|ln y\| + ln(W/w)), W·max \|ln y\|, or W² and W/min y, at most max/4; W·Y too | poisson, gamma, inverse Gaussian | a term overflows |
 | w² normal; min(1, W)·D normal | inverse Gaussian; the other three | a term vanishes |
 
 | id | question | taken | alternative |
 |---|---|---|---|
 | E3-1 | Targets outside a criterion's domain | Refused, in `require_domain` alone. The owner has not ruled on this yet. | Fit them, as cuML does. |
-| E3-3 | Targets that vary too little about their mean | Refused below 64 roundings: the constant `least_spread`, used in `require_resolved` alone, and for the other three criteria as for mse. The measurements and the cost are under Probes. The message advises only what helps: float64 for all, subtracting the mean for mse alone. Constant targets pass. The owner has not ruled on this yet. | One rounding, as the spec had it, which takes ruined forests; or subtract the mean; or fit them as cuML does. |
+| E3-3 | Targets that vary too little about their mean | mse: below 2¹⁶ roundings (`least_uncentred`) the fit grows from a copy of the targets less their weighted mean, and the mean is added back to every leaf, so predictions, each tree's values and the bytes are in y's units. Above it the forest is Python's bit for bit. No shift leaves the other three the same: refused below 2¹¹ (`least_accepted`), with the advice that works, `'mse` or float64. Constant targets pass. The measurements are under Probes. The owner has not ruled on this yet. | Refuse mse too, which would refuse 293 ± 0.5 K; or fit them as cuML does, which ruins forests. |
 | E3-4 | A criterion of the other task | Refused by the shim's options: it ends the process in cuML's region. | |
+
+Here m is the rows that a side may be asked to have: the larger of
+`min-samples-leaf` and a ten-thousandth of the rows, at least 1. One row's weight
+may be far below 10ε where there are many, as when the weights add up to 1.
+Both rules for sides use the same m, so neither refuses what the other lets
+pass for want of rows. They name the weights where equal ones would do.
+
+**The centre.** The model is Treelite's, one tree beside the next, so the mean
+goes back through `Tree::SetLeaf`: a prediction is the average of the trees, and
+each moves by the mean. An impurity is a variance, so `min-impurity-decrease`
+means the same. In mse's own rules Y, ȳ and D are then the centred targets'. The
+copy is made between the trial, which counts it
+(`forest_size::copied_targets`), and the region, and rows of weight 0 are 0 in
+it. No difference overflows: the largest target is at most a quarter of the
+dtype's.
 
 ### Probes
 
@@ -4516,32 +4533,54 @@ scaled: what the rules take, and in brackets what keeps an R² of 0.95.
 |---|---|---|---|---|
 | mse | −67 to 48 (−76 to 51) | −75 to 48 (−79 to 51) | −515 to 496 (−537 to 499) | −523 to 496 (−542 to 499) |
 | poisson | −24 to 105 (−23 to 108) | −24 to 108 (−23 to 113) | −53 to 998 (−52 to 1001) | −53 to 1004 |
-| gamma | −24 to 111 (−24 to 115) | −24 to 111 (−24 to 115) | −53 to 1007 (−53 to 1011) | −53 to 1007 |
-| inverse Gaussian | −24 to 111 (−24 to 120) | −24 to 54 (−24 to 55) | −53 to 1007 (−53 to 1016) | −53 to 502 (−53 to 503) |
+| gamma | −20 to 111 (−24 to 115) | −20 to 111 (−24 to 115) | −49 to 1007 (−53 to 1011) | −49 to 1007 |
+| inverse Gaussian | −20 to 111 (−24 to 120) | −20 to 54 (−24 to 55) | −49 to 1007 (−53 to 1016) | −49 to 502 (−53 to 503) |
 
 The least R² inside is 0.948, for poisson at the lower end.
 
-- **How much of the mean the targets may be (E3-3).** The same targets, plain and
-  with noise from three seeds, with 1 to 2²⁰ added in float32 and to 2³² in
-  float64, in steps of a quarter power of two. The least R² of a forest that the
-  rule takes at 1 and at 64 roundings, and the most roundings at which a forest
-  fell under 0.94:
+- **How much of the mean the targets may be (E3-3).** 20,000 rows of 20 uniform
+  columns, ten of which add up to a signal of variance 1, under noise of variance
+  9; 100 trees with bootstrap, of depth 8 and without limit; three seeds. The
+  most held-out R² that today's path loses against float64 on the same targets
+  less their mean, by the spread in roundings, in float32 at depth 8:
 
-  | | float32: 1 | 64 | lost up to | float64: 1 | 64 | lost up to |
-  |---|---|---|---|---|---|---|
-  | mse | 0.172 | 0.987 | 43 | 0.255 | 0.991 | 30 |
-  | poisson | 0.0004 | 0.984 | 60 | 0.0015 | 0.969 | 39 |
-  | gamma | 0.000 | 0.997 | 29 | 0.421 | 0.988 | 19 |
-  | inverse Gaussian | 0.000 | 0.985 | 60 | 0.097 | 0.983 | 45 |
+  | | 2⁶ | 2⁷ | 2⁸ | 2⁹ | 2¹⁰ | 2¹¹ | 2¹² and more |
+  |---|---|---|---|---|---|---|---|
+  | mse | 0.535 | 0.348 | 0.053 | 0.020 | 0.008 | 0.003 | 0.002 |
+  | poisson | 0.749 | 0.476 | 0.056 | 0.027 | 0.008 | 0.001 | 0.001 |
+  | gamma | 0.505 | 0.176 | 0.065 | 0.025 | 0.008 | 0.001 | 0.002 |
+  | inverse Gaussian | 0.735 | 0.614 | 0.082 | 0.024 | 0.010 | 0.002 | 0.002 |
 
-  The cost: targets are refused when their standard deviation over their mean is
-  below √(64u) for mse and inverse Gaussian, 2.0·10⁻³ in float32 and 8.4·10⁻⁸ in
-  float64, and below √(128u·max(1, \|ln ȳ\|)) for poisson and gamma, 2.8·10⁻³ and
-  1.2·10⁻⁷ times √max(1, \|ln ȳ\|). At one rounding each is an eighth of that. The
-  spec's targets of mean 10³ and variance 1.25, which kept an R² of 0.949, are at
-  21 roundings and so refused in float32: 310 ± 0.5 K would be too. In float64
-  the nearest real case found is Unix time in seconds: ten minutes of it, at 88
-  roundings, are taken, and less than about eight and a half are not.
+  In float64 at depth 8 the losses at 2⁹, 2¹⁰ and 2¹¹ are 0.015, 0.007 and 0.001
+  for mse, 0.019, 0.005 and 0.002 for poisson, 0.022, 0.009 and 0.003 for gamma,
+  and 0.020, 0.011 and 0.007 for inverse Gaussian. Trees without limit lose less
+  at 2⁹ and below, and scatter by up to 0.009 above it.
+
+  So the least spread that loses at most 0.01 is 2¹⁰, and 2¹¹ for inverse Gaussian
+  in float64. The refusals are at 2¹¹. Mse's centre, which costs nothing but
+  Python's exact bits, has a margin of 64. As a standard deviation over the mean:
+
+  | | float32 | float64 |
+  |---|---|---|
+  | mse is centred below | 0.0625 | 2.7·10⁻⁶ |
+  | inverse Gaussian is refused below | 0.011 | 4.8·10⁻⁷ |
+  | poisson and gamma are refused below, times √max(1, \|ln ȳ\|) | 0.016 | 6.7·10⁻⁷ |
+
+  A single column without noise, which the first measurements had, hides this: it
+  kept an R² of 0.98 at 2⁶.
+  The rule sees the whole tree's spread and not a node's: of targets 0 ± 1 and
+  10⁴ ± 1, half each, float32 explains 0.956 of the upper group's own variance and
+  float64 0.998. cuML from Python does the same.
+- **The smallest sides.** 2,000 targets from 10⁻⁹ to 10⁻³, one tree, float32: at
+  10⁻⁹ inverse Gaussian explains 0.720 of the deviance, and 0.998 of the same
+  targets times 1,000. A tree without noise loses nothing until the least target
+  is a sixteenth of 10ε, so the rule refuses up to 8 times too early, and
+  rescaling always helps.
+- **Many rows of little weight.** Eight trees of poisson and gamma targets of mean
+  1, their weights such that a side needs 1 to 1,024 rows. Of 2·10⁶ rows at
+  min-samples-leaf 1, up to 256 rows a side did better on held-out rows than
+  equal weights; at 100, up to 64 lost at most 0.001 of the deviance and 256 lost
+  0.010 for gamma. So a side may be asked for a ten-thousandth of the rows.
 - **The least weight.** In float32, with a mean of 10, weights of 2⁻⁴⁴ beside 1
   turned importances of 0.77, 0.19 and 0.04 into 0.30, 0.68 and 0.02. The bound
   of the table was 6,400 there and 410 in the worst fit that kept its

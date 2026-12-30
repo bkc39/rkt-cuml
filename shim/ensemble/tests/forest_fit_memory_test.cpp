@@ -257,6 +257,38 @@ TYPED_TEST(ForestFitLargest, TheRowsLeftOutAreCounted) {
   EXPECT_LE(fitted_peak(call, checked), estimate(checked));
 }
 
+// The copy of a regression's targets, beside its trees and its quantiles.
+void expect_the_copy(const fit_shape& shape, int32_t bins) {
+  constexpr float far = 4096;
+  const resources res;
+  regression_call<float> call(res, shape);
+  call.options.n_bins = bins;
+  call.options.max_depth = 1;
+  call.options.max_batch_size = 1;
+  call.options.n_streams = 1;
+  call.options.max_features = 1.0F / static_cast<float>(shape.d);
+  const int64_t alone = estimate(call.checked());
+  std::vector<float> y = call.labels;
+  std::ranges::transform(y, y.begin(), [](float v) { return v + far; });
+  call.codes_like(y);
+  const auto checked = call.checked();
+  const int64_t estimated = estimate(checked);
+  const int64_t fitted = fitted_peak(call, checked);
+  EXPECT_GE(estimated, alone + (shape.n * static_cast<int64_t>(sizeof(float))));
+  EXPECT_LE(fitted, estimated);
+  EXPECT_GT(fitted, estimated * 8 / 10);
+  EXPECT_TRUE(fits_within(call, checked, estimated));
+}
+
+TEST(ForestFitCentred, TheCopyIsCounted) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr fit_shape many_rows{.n = 1'000'000, .d = 1};
+  constexpr fit_shape many_columns{.n = 200'000, .d = 60};
+  constexpr int32_t most_bins = 1024;
+  expect_the_copy(many_rows, 2);
+  expect_the_copy(many_columns, most_bins);
+}
+
 // The most that Thrust holds at once, on any stream: its buffers are bytes and
 // odd in size, and cuML's hold wider values.
 template <typename L>

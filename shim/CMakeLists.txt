@@ -286,6 +286,8 @@ cumlrkt_family(ensemble
         ensemble/tests/forest_rows_test.cpp
         ensemble/tests/forest_scan_test.cpp
         ensemble/tests/host_bytes_test.cpp
+        ensemble/tests/random_forest_accuracy_test.cpp
+        ensemble/tests/random_forest_centre_test.cpp
         ensemble/tests/random_forest_checks_test.cpp
         ensemble/tests/random_forest_fit_test.cpp
         ensemble/tests/random_forest_regressor_test.cpp

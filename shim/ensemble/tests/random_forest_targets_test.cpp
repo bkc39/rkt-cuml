@@ -84,12 +84,12 @@ TEST(RandomForestTargets, TheirScaleIsAnyThatKeepsTheSplits) {
   CUMLRKT_REQUIRE_GPU();
   for (const reach& r :
        {reach{mse, -67, 48}, reach{poisson, -24, 105},
-        reach{gamma_deviance, -24, 111}, reach{inverse_gaussian, -24, 111}}) {
+        reach{gamma_deviance, -20, 111}, reach{inverse_gaussian, -20, 111}}) {
     expect_reach<float>(r, scale_targets<float>);
   }
   for (const reach& r :
        {reach{mse, -515, 496}, reach{poisson, -53, 998},
-        reach{gamma_deviance, -53, 1007}, reach{inverse_gaussian, -53, 1007}}) {
+        reach{gamma_deviance, -49, 1007}, reach{inverse_gaussian, -49, 1007}}) {
     expect_reach<double>(r, scale_targets<double>);
   }
 }
@@ -98,79 +98,104 @@ TEST(RandomForestTargets, TheWeightsScaleIsAnyThatKeepsTheSplits) {
   CUMLRKT_REQUIRE_GPU();
   for (const reach& r :
        {reach{mse, -75, 48}, reach{poisson, -24, 108},
-        reach{gamma_deviance, -24, 111}, reach{inverse_gaussian, -24, 54}}) {
+        reach{gamma_deviance, -20, 111}, reach{inverse_gaussian, -20, 54}}) {
     expect_reach<float>(r, scale_weights<float>);
   }
   for (const reach& r :
        {reach{mse, -523, 496}, reach{poisson, -53, 1004},
-        reach{gamma_deviance, -53, 1007}, reach{inverse_gaussian, -53, 502}}) {
+        reach{gamma_deviance, -49, 1007}, reach{inverse_gaussian, -49, 502}}) {
     expect_reach<double>(r, scale_weights<double>);
   }
 }
 
-// Added to the targets: the largest power of two that is taken, and one whose
-// spread is still a rounding of the terms, where a tree loses most of its
-// splits in silence.
-struct offset {
-  int32_t criterion;
-  int kept;
-  int ruined;
-};
-
+// Added to the targets: whether a tree finds what it must, or is refused.
 template <typename T>
-void expect_offsets(const std::array<offset, 4>& table) {
-  const resources res;
-  for (const offset& o : table) {
-    const auto grows = [&](int exponent) {
-      SCOPED_TRACE(::testing::Message()
-                   << "criterion " << o.criterion << ", 2^" << exponent);
-      whole_tree<T> call(res, o.criterion);
-      std::vector<T> y = call.labels;
-      for (T& v : y) {
-        v += std::ldexp(T{1}, exponent);
-      }
-      call.codes_like(y);
-      return is_grown_or_refused(res, call);
-    };
-    EXPECT_TRUE(grows(o.kept));
-    EXPECT_FALSE(grows(o.kept + 1));
-    EXPECT_FALSE(grows(o.ruined));
-  }
-}
-
-TEST(RandomForestTargets, AMeanTooLargeForTheirSpreadIsRefused) {
-  CUMLRKT_REQUIRE_GPU();
-  constexpr std::array in_float32{offset{mse, 13, 16}, offset{poisson, 11, 14},
-                                  offset{gamma_deviance, 11, 14},
-                                  offset{inverse_gaussian, 13, 16}};
-  constexpr std::array in_float64{offset{mse, 27, 30}, offset{poisson, 25, 28},
-                                  offset{gamma_deviance, 25, 28},
-                                  offset{inverse_gaussian, 27, 30}};
-  expect_offsets<float>(in_float32);
-  expect_offsets<double>(in_float64);
-}
-
-// Unix times over ten minutes: near the least spread that float64 takes.
-template <typename T>
-bool grows_from_times() {
-  constexpr double start = 1.77e9;
-  constexpr double seconds = 600;
-  const resources res;
-  whole_tree<T> call(res, mse);
-  const auto [first, last] = std::ranges::minmax(call.labels);
+bool grows_about(const resources& res, int32_t criterion, int exponent) {
+  SCOPED_TRACE(::testing::Message()
+               << "criterion " << criterion << ", 2^" << exponent);
+  whole_tree<T> call(res, criterion);
   std::vector<T> y = call.labels;
   for (T& v : y) {
-    v = static_cast<T>(start +
-                       std::floor(seconds * (v - first) / (last - first)));
+    v += std::ldexp(T{1}, exponent);
   }
   call.codes_like(y);
   return is_grown_or_refused(res, call);
 }
 
-TEST(RandomForestTargets, TimesOfTenMinutesNeedFloat64) {
+// The largest power of two that may be added.
+struct offset {
+  int32_t criterion;
+  int most;
+};
+
+template <typename T>
+void expect_offsets(const std::array<offset, 3>& table) {
+  const resources res;
+  for (const offset& o : table) {
+    EXPECT_TRUE(grows_about<T>(res, o.criterion, o.most));
+    EXPECT_FALSE(grows_about<T>(res, o.criterion, o.most + 1));
+  }
+}
+
+TEST(RandomForestTargets, AMeanTooLargeForTheirSpreadIsRefusedButByMse) {
   CUMLRKT_REQUIRE_GPU();
-  EXPECT_TRUE(grows_from_times<double>());
-  EXPECT_FALSE(grows_from_times<float>());
+  constexpr std::array in_float32{offset{poisson, 8}, offset{gamma_deviance, 8},
+                                  offset{inverse_gaussian, 10}};
+  constexpr std::array in_float64{offset{poisson, 22},
+                                  offset{gamma_deviance, 22},
+                                  offset{inverse_gaussian, 25}};
+  expect_offsets<float>(in_float32);
+  expect_offsets<double>(in_float64);
+  const resources res;
+  for (const int exponent : {8, 9, 11, 14, 17, 20}) {
+    EXPECT_TRUE(grows_about<float>(res, mse, exponent));
+  }
+  for (const int exponent : {22, 24, 26, 30, 40, 46}) {
+    EXPECT_TRUE(grows_about<double>(res, mse, exponent));
+  }
+}
+
+// 1 and as many on either side of it, whose deviance is a square to within a
+// thousandth.
+struct least_spread {
+  int32_t criterion;
+  double share;
+  double off;
+};
+
+template <typename T>
+bool takes_about_1(const resources& res, const least_spread& s, double times) {
+  whole_tree<T> call(res, s.criterion);
+  std::vector<T> y = every_row<T>(1);
+  const auto apart = static_cast<std::size_t>(s.share * default_rows);
+  for (std::size_t i = 0; i < apart; ++i) {
+    y[i] = static_cast<T>(1 + ((i % 2 == 0 ? s.off : -s.off) * times));
+  }
+  call.codes_like(y);
+  return call.run() == "accepted";
+}
+
+// 2,048 roundings of the terms.
+TEST(RandomForestTargets, TheOthersNeedALeastSpread) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr double some = 0.5;
+  constexpr double a_little = 0x1p-6;
+  const resources res;
+  const auto expect_least = [&]<typename T>(const least_spread& s, T /*of*/) {
+    SCOPED_TRACE(s.criterion);
+    EXPECT_TRUE(takes_about_1<T>(res, s, 1 + a_little));
+    EXPECT_FALSE(takes_about_1<T>(res, s, 1 - a_little));
+  };
+  for (const least_spread& s : {least_spread{poisson, 1, 0x1p-6},
+                                least_spread{gamma_deviance, 1, 0x1p-6},
+                                least_spread{inverse_gaussian, some, 0x1p-6}}) {
+    expect_least(s, 0.0F);
+  }
+  for (const least_spread& s : {least_spread{poisson, some, 0x1p-20},
+                                least_spread{gamma_deviance, some, 0x1p-20},
+                                least_spread{inverse_gaussian, 1, 0x1p-21}}) {
+    expect_least(s, 0.0);
+  }
 }
 
 // The targets of the plain fixture, 1 to 3, changed.
@@ -267,12 +292,19 @@ void refuses_what_float_loses(const std::vector<std::string>& messages) {
   const double large_sum = most / 1024;
   const double small_reciprocal = most / 8192;
   constexpr double some_mean = 32;
-  const double narrow = 16 * std::sqrt(eps);
+  constexpr double a_third = 1.0 / 3;
+  const double narrow = 64 * std::sqrt(eps);
+  const double least_side = 10 * eps;
   std::vector<refusal<call>> table{
       {"more than a sum over trees holds", targets<T>(mse, each(a_tenth)), ""},
       {"squares that overflow", targets<T>(mse, times(std::sqrt(most))), ""},
       {"squares that vanish", targets<T>(mse, times(least_deviation)), ""},
-      {"mse about a large mean", targets<T>(mse, plus(large_mean)), ""},
+      {"deviations that overflow",
+       targets<T>(mse,
+                  [=](std::size_t, double y) {
+                    return std::sqrt(most) * (large_mean + y);
+                  }),
+       ""},
       {"poisson about a large mean", targets<T>(poisson, plus(large_mean)), ""},
       {"gamma about a large mean", targets<T>(gamma_deviance, plus(large_mean)),
        ""},
@@ -281,6 +313,18 @@ void refuses_what_float_loses(const std::vector<std::string>& messages) {
       {"one row of little weight",
        targets<T>(mse, plus(some_mean), least_weight(eps * eps)), ""},
       {"targets that add up to too little", targets<T>(poisson, times(eps)),
+       ""},
+      {"weights that add up to too little",
+       targets<T>(poisson, times(1), [=](std::size_t) { return eps; }), ""},
+      {"targets that alone add up to too little",
+       targets<T>(
+           gamma_deviance,
+           [=](std::size_t, double y) { return least_side * a_third * y * y; }),
+       ""},
+      {"weights that alone add up to too little",
+       targets<T>(
+           inverse_gaussian, [](std::size_t, double y) { return y * y; },
+           [=](std::size_t) { return least_side * a_third; }),
        ""},
       {"one target that adds up to enough", targets<T>(poisson, one_of(1)), ""},
       {"terms that overflow", targets<T>(inverse_gaussian, times(large_sum)),
@@ -313,24 +357,33 @@ TEST(RandomForestTargets, WhatFloat32LosesIsRefused) {
        "5.53e+19 over a weight of 256; rescale it",
        "y: too small for float32: 'mse squares sums of a deviation of "
        "5.42e-21 over a weight of 256; rescale it",
-       "y: varies too little about its mean of 1.16e+04 for float32; "
-       "subtract the mean or use float64",
-       "y: varies too little about its mean of 1.16e+04 for float32; use "
-       "float64",
-       "y: varies too little about its mean of 1.16e+04 for float32; use "
-       "float64",
-       "y: varies too little about its mean of 1.16e+04 for float32; use "
-       "float64",
+       "y: too large for float32: 'mse squares sums of deviations up to "
+       "1.9e+19 over a weight of 256; rescale it",
+       "y: varies too little about its mean of 1.16e+04 for 'poisson in "
+       "float32; use #:split-criterion 'mse, or float64 for X and y",
+       "y: varies too little about its mean of 1.16e+04 for 'gamma in "
+       "float32; use #:split-criterion 'mse, or float64 for X and y",
+       "y: varies too little about its mean of 1.16e+04 for 'inverse-gaussian "
+       "in "
+       "float32; use #:split-criterion 'mse, or float64 for X and y",
        "sample-weight: weights from 1.42e-14 that add up to 255 lose "
        "'mse's gains in float32; use float64 or #:bootstrap #t",
        "y: too small for float32: 'poisson splits off no targets that add "
        "up to 1.19e-06 or less, and one adds 2.35e-07 on average; rescale "
        "it",
+       "sample-weight: too small for float32: 'poisson splits off no targets "
+       "that add up to 1.19e-06 or less, and one adds 2.35e-07 on average; "
+       "rescale the weights",
+       "y: too small for float32: 'gamma splits off no targets that add up to "
+       "1.19e-06 or less, and one adds as little as 3.97e-07; rescale it",
+       "sample-weight: too small for float32: 'inverse-gaussian splits off no "
+       "targets that add up to 1.19e-06 or less, and one adds as little as "
+       "3.97e-07; rescale the weights",
        "y: 'poisson splits off no targets that add up to 1.19e-06 or less "
        "in float32, and all but the largest add up to 0",
        "y: 'inverse-gaussian's terms reach 2.55e+38 in float32, for values"
        " from 3.32e+35 to 9.97e+35 over a weight of 256; rescale it",
-       "y: too small for float32: 'inverse-gaussian's gains are 2.27e-40 "
+       "y: too small for float32: 'inverse-gaussian's gains are 3.31e-39 "
        "at the most; rescale it",
        "sample-weight: 'inverse-gaussian squares a weight of 5.42e-20, "
        "which is 0 in float32; rescale the weights"});
@@ -345,22 +398,34 @@ TEST(RandomForestTargets, WhatFloat64LosesIsRefused) {
        "4.02e+154 over a weight of 256; rescale it",
        "y: too small for float64: 'mse squares sums of a deviation of "
        "7.46e-156 over a weight of 256; rescale it",
-       "y: varies too little about its mean of 2.68e+08 for float64; "
-       "subtract the mean",
-       "y: varies too little about its mean of 2.68e+08 for float64",
-       "y: varies too little about its mean of 2.68e+08 for float64",
-       "y: varies too little about its mean of 2.68e+08 for float64",
+       "y: too large for float64: 'mse squares sums of deviations up to "
+       "1.38e+154 over a weight of 256; rescale it",
+       "y: varies too little about its mean of 2.68e+08 for 'poisson in "
+       "float64; use #:split-criterion 'mse",
+       "y: varies too little about its mean of 2.68e+08 for 'gamma in "
+       "float64; use #:split-criterion 'mse",
+       "y: varies too little about its mean of 2.68e+08 for 'inverse-gaussian "
+       "in "
+       "float64; use #:split-criterion 'mse",
        "sample-weight: weights from 4.93e-32 that add up to 255 lose "
        "'mse's gains in float64; use #:bootstrap #t",
        "y: too small for float64: 'poisson splits off no targets that add "
        "up to 2.22e-15 or less, and one adds 4.37e-16 on average; rescale "
        "it",
+       "sample-weight: too small for float64: 'poisson splits off no targets "
+       "that add up to 2.22e-15 or less, and one adds 4.37e-16 on average; "
+       "rescale the weights",
+       "y: too small for float64: 'gamma splits off no targets that add up to "
+       "2.22e-15 or less, and one adds as little as 7.4e-16; rescale it",
+       "sample-weight: too small for float64: 'inverse-gaussian splits off no "
+       "targets that add up to 2.22e-15 or less, and one adds as little as "
+       "7.4e-16; rescale the weights",
        "y: 'poisson splits off no targets that add up to 2.22e-15 or less "
        "in float64, and all but the largest add up to 0",
        "y: 'inverse-gaussian's terms reach 1.35e+308 in float64, for "
        "values from 1.76e+305 to 5.27e+305 over a weight of 256; rescale "
        "it",
-       "y: too small for float64: 'inverse-gaussian's gains are 8.28e-319 "
+       "y: too small for float64: 'inverse-gaussian's gains are 1.33e-317 "
        "at the most; rescale it",
        "sample-weight: 'inverse-gaussian squares a weight of 7.46e-155, "
        "which is 0 in float64; rescale the weights"});

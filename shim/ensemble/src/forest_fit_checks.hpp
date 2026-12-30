@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cuml/ensemble/randomforest.hpp>
 #include <format>
+#include <optional>
 #include <raft/core/handle.hpp>
 
 #include "cumlrkt/support.hpp"
@@ -30,6 +31,8 @@ struct training {
   buffer<double> weights;
   ML::RF_params params;
   forest_size size;
+  // What a regression's targets are to be less, and its leaves more.
+  std::optional<T> centre;
 };
 
 // Balanced weights that this class has none to share. Its label is the

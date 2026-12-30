@@ -4,6 +4,7 @@
 #include <treelite/tree.h>
 
 #include <cstddef>
+#include <cuda/stream>
 #include <cuml/ensemble/randomforest.hpp>
 #include <memory>
 #include <raft/core/handle.hpp>
@@ -12,12 +13,14 @@
 #include <rmm/mr/pinned_host_memory_resource.hpp>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "cumlrkt/support.hpp"
 #include "fit_turn.hpp"
 #include "forest_fit_checks.hpp"
 #include "forest_fit_trial.hpp"
+#include "forest_targets.hpp"
 #include "raftrkt/view.hpp"
 
 namespace cumlrkt::ensemble {
@@ -37,24 +40,61 @@ inline raft::handle_t with_streams(const raft::handle_t& handle,
   return own;
 }
 
+template <typename T, typename L>
+buffer<T> centred_targets(const raft::handle_t& handle,
+                          const training<T, L>& t) {
+  const cuda::stream_ref stream = stream_of(handle);
+  buffer<T> centred = scratch<T>(t.centre ? t.size.n : 0, stream);
+  if constexpr (std::is_same_v<T, L>) {
+    if (t.centre) {
+      centre_targets<T>(
+          {.y = t.targets,
+           .weights = t.weights.is_empty() ? nullptr : t.weights.data(),
+           .n = t.size.n,
+           .weight_sum = 1,
+           .summed = false,
+           .centre = *t.centre},
+          centred.data(), stream);
+      settle(handle);
+    }
+  }
+  return centred;
+}
+
+// Of a forest of one output.
+template <typename T>
+void add_to_leaves(treelite::Model& model, T centre) {
+  for (auto& tree :
+       std::get<treelite::ModelPreset<T, T>>(model.variant_).trees) {
+    for (int node = 0; node < tree.num_nodes; ++node) {
+      if (tree.IsLeaf(node)) {
+        tree.SetLeaf(node, tree.LeafValue(node) + centre);
+      }
+    }
+  }
+}
+
 // libcuml grows the trees in an OpenMP region that catches nothing
 // (randomforest.cuh:518): whatever it throws there ends the process.
 template <typename T, typename L>
 void run_region(const raft::handle_t& handle, const training<T, L>& t,
                 TreeliteModelHandle* model, T* importances) {
+  const buffer<T> centred = centred_targets(handle, t);
   // cuML declares its inputs mutable and reads them alone.
   T* const x = const_cast<T*>(t.x);
-  L* const targets = const_cast<L*>(t.targets);
   const double* const weights =
       t.weights.is_empty() ? nullptr : t.weights.data();
   const auto n = static_cast<int>(t.size.n);
   const auto d = static_cast<int>(t.size.d);
   constexpr auto level = rapids_logger::level_enum::warn;
   if constexpr (std::is_integral_v<L>) {
+    L* const targets = const_cast<L*>(t.targets);
     ML::fit_treelite(handle, model, x, n, d, targets,
                      static_cast<int>(t.size.outputs), t.params, nullptr,
                      importances, level, weights, t.row_major);
   } else {
+    L* const targets =
+        t.centre ? const_cast<L*>(centred.data()) : const_cast<L*>(t.targets);
     ML::fit_treelite(handle, model, x, n, d, targets, t.params, nullptr,
                      importances, level, weights, t.row_major);
   }
@@ -71,6 +111,9 @@ fitted<T> grow(
   run_region(own, t, &model, out.importances.data());
   out.model.reset(static_cast<treelite::Model*>(model));
   settle_streams(own, t.size.streams);
+  if (t.centre) {
+    add_to_leaves(*out.model, *t.centre);
+  }
   return out;
 }
 

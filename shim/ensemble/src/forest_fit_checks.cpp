@@ -7,6 +7,7 @@
 #include <format>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <raft/core/handle.hpp>
 #include <type_traits>
 #include <utility>
@@ -278,7 +279,8 @@ template <typename T, typename L>
 training<T, L> training_on(const raft::handle_t& handle, const features<T>& f,
                            const L* targets, int64_t outputs,
                            buffer<double> weights, const tree_rows& rows,
-                           const forest_options& options, float columns) {
+                           const forest_options& options, float columns,
+                           std::optional<T> centre = std::nullopt) {
   constexpr forest_task task = std::is_floating_point_v<L>
                                    ? forest_task::regression
                                    : forest_task::classification;
@@ -302,9 +304,10 @@ training<T, L> training_on(const raft::handle_t& handle, const features<T>& f,
       .leaves = most_leaves(options, rows.count),
       .value_bytes = sizeof(T),
       .bin_bytes = bytes_of_a_bin<L>(weighted && !options.bootstrap),
-      .weighted_draws = weighted && options.bootstrap};
+      .weighted_draws = weighted && options.bootstrap,
+      .copied_targets = centre.has_value()};
   require_int_offsets(size);
-  return {f.x, targets, f.row_major, std::move(weights), params, size};
+  return {f.x, targets, f.row_major, std::move(weights), params, size, centre};
 }
 
 }  // namespace
@@ -373,12 +376,14 @@ training<T, T> checked_regression(const raft::handle_t& handle,
       weights, f.n, options.bootstrap, "sample-weight", stream);
   const tree_rows rows = rows_for(options, f.n, profile);
   const bool summed = !weights.is_empty() && !options.bootstrap;
-  require_targets<T>(
-      {y, weights.is_empty() ? nullptr : weights.data(), f.n, profile.sum},
-      {summed ? profile.sum : static_cast<double>(rows.count),
-       summed ? profile.least_positive : 1, summed},
-      options, stream);
-  return training_on(handle, f, y, 1, std::move(weights), rows, options, ratio);
+  const std::optional<T> centre =
+      checked_centre<T>({y, weights.is_empty() ? nullptr : weights.data(), f.n,
+                         profile.sum, summed},
+                        {summed ? profile.sum : static_cast<double>(rows.count),
+                         summed ? profile.least_positive : 1, rows.count},
+                        options, stream);
+  return training_on(handle, f, y, 1, std::move(weights), rows, options, ratio,
+                     centre);
 }
 
 template training<float, int32_t> checked_classification(const raft::handle_t&,

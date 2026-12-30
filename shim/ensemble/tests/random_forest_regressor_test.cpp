@@ -236,6 +236,24 @@ TYPED_TEST(ForestRegress, AForestOfClassesIsRefused) {
             "model: expected a forest of 1 output, got 3");
 }
 
+TYPED_TEST(ForestRegress, AnXUnlikeTheForestsIsRefused) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  regression_call<TypeParam> call(res, {});
+  ASSERT_EQ(call.run(), "accepted");
+  answer into(res);
+  rr_view integers = call.x;
+  integers.dtype = RR_DTYPE_INT32;
+  const std::string own =
+      sizeof(TypeParam) == sizeof(float) ? "float32" : "float64";
+  EXPECT_EQ(regress(res, call.model, integers, into),
+            "X: expected " + own + ", got int32");
+  rr_view three_columns = call.x;
+  three_columns.shape[1] = 3;
+  EXPECT_EQ(regress(res, call.model, three_columns, into),
+            "X: expected 4 columns, got 3");
+}
+
 TYPED_TEST(ForestRegress, AnXThatItCannotReadIsRefused) {
   CUMLRKT_REQUIRE_GPU();
   using T = TypeParam;

@@ -2,16 +2,21 @@
 
 #include <cstdint>
 #include <cuda/stream>
+#include <limits>
 
 namespace cumlrkt::ensemble {
 
-// The rows of positive weight. Null weights are equal ones.
+// The rows of positive weight, whose targets are y less the centre. Null
+// weights are equal ones.
 template <typename T>
 struct target_rows {
   const T* y;
   const double* weights;
   int64_t n;
   double weight_sum;
+  // Whether a tree adds up the weights, or counts each row as 1.
+  bool summed;
+  T centre = 0;
 };
 
 // A row's share is its weight over all of it.
@@ -45,11 +50,21 @@ double variance_over(const target_rows<T>& rows, double mean, double unit,
 template <typename T>
 double poisson_deviance(const target_rows<T>& rows, double mean,
                         cuda::stream_ref stream);
+
+// Of the rows that add most_part or less to a side's targets, where there is
+// one.
+constexpr double any_part = std::numeric_limits<double>::infinity();
 template <typename T>
 double gamma_deviance(const target_rows<T>& rows, double mean,
-                      cuda::stream_ref stream);
+                      cuda::stream_ref stream, double most_part = any_part);
 template <typename T>
 double inverse_gaussian_deviance(const target_rows<T>& rows, double mean,
-                                 cuda::stream_ref stream);
+                                 cuda::stream_ref stream,
+                                 double most_part = any_part);
+
+// The targets less the centre, and 0 for the rows of weight 0.
+template <typename T>
+void centre_targets(const target_rows<T>& rows, T* into,
+                    cuda::stream_ref stream);
 
 }  // namespace cumlrkt::ensemble
