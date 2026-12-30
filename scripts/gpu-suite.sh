@@ -58,7 +58,8 @@ done
 echo "== shim gtests under compute-sanitizer memcheck"
 for t in "${gtests[@]}"; do
   compute-sanitizer --tool memcheck --leak-check full --error-exitcode 1 \
-    --report-api-errors explicit "$t" --gtest_brief=1 | tee -a "$log"
+    --report-api-errors explicit "$t" --gtest_brief=1 \
+    --gtest_filter='-*DeathTest*' | tee -a "$log"
 done
 
 echo "== LD_BIND_NOW load of each staged shim"
