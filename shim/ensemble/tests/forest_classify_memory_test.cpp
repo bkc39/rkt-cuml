@@ -178,7 +178,8 @@ TYPED_TEST(ForestClassifyMemory, ARefusedRegressionGivesItsMemoryBackToo) {
   CUMLRKT_REQUIRE_GPU();
   constexpr int64_t rows = 2'000'000;
   const resources res;
-  regression_call<TypeParam> call(res, {.d = columns, .k = 64});
+  constexpr fit_shape many_targets{.d = columns, .k = 64};
+  regression_call<TypeParam> call(res, many_targets);
   ASSERT_EQ(call.run(), "accepted");
   auto x = on_device(call.handle(),
                      std::vector<TypeParam>(rows * columns, TypeParam{1}));

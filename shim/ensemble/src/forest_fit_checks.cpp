@@ -377,7 +377,7 @@ training<T, T> checked_regression(const raft::handle_t& handle,
       {y, weights.is_empty() ? nullptr : weights.data(), f.n, profile.sum},
       {summed ? profile.sum : static_cast<double>(rows.count),
        summed ? profile.least_positive : 1, summed},
-      options.criterion, options.n_estimators, stream);
+      options, stream);
   return training_on(handle, f, y, 1, std::move(weights), rows, options, ratio);
 }
 

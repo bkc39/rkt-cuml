@@ -1,8 +1,8 @@
 #pragma once
 
-#include <cstdint>
 #include <cuda/stream>
 
+#include "forest_options.hpp"
 #include "forest_targets.hpp"
 
 namespace cumlrkt::ensemble {
@@ -21,7 +21,6 @@ struct tree_weight {
 // nothing.
 template <typename T>
 void require_targets(const target_rows<T>& rows, const tree_weight& tree,
-                     int32_t criterion, int32_t n_estimators,
-                     cuda::stream_ref stream);
+                     const forest_options& options, cuda::stream_ref stream);
 
 }  // namespace cumlrkt::ensemble

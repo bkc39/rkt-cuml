@@ -7,11 +7,13 @@
 #include <format>
 #include <limits>
 #include <string>
+#include <vector>
 
 #include "cumlrkt/ensemble.h"
 #include "cumlrkt/limits.hpp"
 #include "cumlrkt/support.hpp"
 #include "device_leaves.hpp"
+#include "forest_options.hpp"
 #include "forest_targets.hpp"
 #include "raftrkt/view.hpp"
 
@@ -129,21 +131,25 @@ struct spread {
   double terms;
 };
 
-// The least spread, in roundings of its terms (decision E3-3). A tree loses
-// splits below about 64.
-constexpr double least_spread = 1;
+// The least spread, in roundings of its terms (decision E3-3). Nearer to one,
+// a tree may lose nearly every split.
+constexpr double least_spread = 64;
 
 template <typename T>
 void require_resolved(const subject<T>& s, const spread& in) {
   if (in.all >= least_spread * rounding<T> * in.terms) {
     return;
   }
-  const bool centred = s.criterion == CUML_ENSEMBLE_CRITERION_MSE;
-  const bool widens = sizeof(T) < sizeof(double);
+  std::vector<std::string> remedies;
+  if (s.criterion == CUML_ENSEMBLE_CRITERION_MSE) {
+    remedies.emplace_back("subtract the mean");
+  }
+  if (sizeof(T) < sizeof(double)) {
+    remedies.emplace_back("use float64");
+  }
   throw logic_error(std::format(
       "y: varies too little about its mean of {:.3g} for {}{}{}", s.mean(),
-      dtype<T>(), centred ? "; subtract the mean" : "",
-      widens ? (centred ? " or use float64" : "; use float64") : ""));
+      dtype<T>(), remedies.empty() ? "" : "; ", joined(remedies, " or ")));
 }
 
 template <typename T>
@@ -261,11 +267,11 @@ void require_deviance(const target_rows<T>& rows, const subject<T>& s,
 
 template <typename T>
 void require_targets(const target_rows<T>& rows, const tree_weight& tree,
-                     int32_t criterion, int32_t n_estimators,
-                     cuda::stream_ref stream) {
+                     const forest_options& options, cuda::stream_ref stream) {
+  const int32_t criterion = options.criterion;
   require_domain(rows, criterion, stream);
   const subject<T> s{profile_targets(rows, stream), tree, criterion};
-  require_sum_over_trees(s, n_estimators);
+  require_sum_over_trees(s, options.n_estimators);
   if (s.y.least == s.y.most) {
     require_mean(s);
   } else if (criterion == CUML_ENSEMBLE_CRITERION_MSE) {
@@ -276,10 +282,10 @@ void require_targets(const target_rows<T>& rows, const tree_weight& tree,
 }
 
 template void require_targets<float>(const target_rows<float>&,
-                                     const tree_weight&, int32_t, int32_t,
+                                     const tree_weight&, const forest_options&,
                                      cuda::stream_ref);
 template void require_targets<double>(const target_rows<double>&,
-                                      const tree_weight&, int32_t, int32_t,
+                                      const tree_weight&, const forest_options&,
                                       cuda::stream_ref);
 
 }  // namespace cumlrkt::ensemble

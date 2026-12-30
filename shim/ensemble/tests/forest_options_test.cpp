@@ -116,12 +116,36 @@ TEST(ForestOptions, TheStreamsThatRunAreAtMostTheTrees) {
       4096);
 }
 
+struct known {
+  int32_t code;
+  ML::CRITERION criterion;
+};
+
+void expect_taken(const std::vector<known>& criteria, forest_task task) {
+  constexpr tree_grid grid{
+      .bins = 1, .batch = 1, .columns_ratio = 1, .rows_ratio = 1};
+  forest_options options = one_tree;
+  for (const known& k : criteria) {
+    options.criterion = k.code;
+    EXPECT_EQ(forest_params(options, task, grid, 0).tree_params.split_criterion,
+              k.criterion);
+  }
+}
+
+void expect_refused(int32_t code, forest_task task) {
+  forest_options options = one_tree;
+  options.criterion = code;
+  EXPECT_THROW(require_options(options, task), logic_error) << code;
+}
+
+void expect_refused(const std::vector<known>& criteria, forest_task task) {
+  for (const known& k : criteria) {
+    expect_refused(k.code, task);
+  }
+}
+
 // A criterion of the other task would end the process in cuML's region.
 TEST(ForestOptions, EachTaskTakesItsOwnCriteria) {
-  struct known {
-    int32_t code;
-    ML::CRITERION criterion;
-  };
   const std::vector<known> classifiers{
       {CUML_ENSEMBLE_CRITERION_GINI, ML::GINI},
       {CUML_ENSEMBLE_CRITERION_ENTROPY, ML::ENTROPY}};
@@ -130,25 +154,10 @@ TEST(ForestOptions, EachTaskTakesItsOwnCriteria) {
       {CUML_ENSEMBLE_CRITERION_POISSON, ML::POISSON},
       {CUML_ENSEMBLE_CRITERION_GAMMA, ML::GAMMA},
       {CUML_ENSEMBLE_CRITERION_INVERSE_GAUSSIAN, ML::INVERSE_GAUSSIAN}};
-  const auto expect_split = [](const std::vector<known>& own,
-                               const std::vector<known>& others,
-                               forest_task task) {
-    constexpr tree_grid grid{
-        .bins = 1, .batch = 1, .columns_ratio = 1, .rows_ratio = 1};
-    forest_options options = one_tree;
-    for (const known& k : own) {
-      options.criterion = k.code;
-      EXPECT_EQ(
-          forest_params(options, task, grid, 0).tree_params.split_criterion,
-          k.criterion);
-    }
-    for (const known& k : others) {
-      options.criterion = k.code;
-      EXPECT_THROW(require_options(options, task), logic_error) << k.code;
-    }
-  };
-  expect_split(classifiers, regressors, forest_task::classification);
-  expect_split(regressors, classifiers, forest_task::regression);
+  expect_taken(classifiers, forest_task::classification);
+  expect_refused(regressors, forest_task::classification);
+  expect_taken(regressors, forest_task::regression);
+  expect_refused(classifiers, forest_task::regression);
 }
 
 }  // namespace

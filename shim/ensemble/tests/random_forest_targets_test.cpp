@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -23,16 +24,17 @@ constexpr int32_t poisson = CUML_ENSEMBLE_CRITERION_POISSON;
 constexpr int32_t gamma_deviance = CUML_ENSEMBLE_CRITERION_GAMMA;
 constexpr int32_t inverse_gaussian = CUML_ENSEMBLE_CRITERION_INVERSE_GAUSSIAN;
 
+constexpr double nearly_all = 0.94;
+
 // Whether a tree without limits is refused its targets. One that is not must
 // predict them, or its splits are lost in silence.
 template <typename T>
-bool is_grown_or_refused(const resources& res, whole_tree<T>& call,
-                         double least_r2 = 0.94) {
+bool is_grown_or_refused(const resources& res, whole_tree<T>& call) {
   const std::string said = call.run();
   if (said != "accepted") {
     return false;
   }
-  EXPECT_GE(r2(call.labels, regressed(res, call)), least_r2);
+  EXPECT_GE(r2(call.labels, regressed(res, call)), nearly_all);
   return true;
 }
 
@@ -106,20 +108,20 @@ TEST(RandomForestTargets, TheWeightsScaleIsAnyThatKeepsTheSplits) {
   }
 }
 
-// Added to the targets: the largest power of two that keeps the splits, and the
-// largest whose spread is a rounding of the terms or more. Splits are lost in
-// silence between the two.
+// Added to the targets: the largest power of two that is taken, and one whose
+// spread is still a rounding of the terms, where a tree loses most of its
+// splits in silence.
 struct offset {
   int32_t criterion;
   int kept;
-  int taken;
+  int ruined;
 };
 
 template <typename T>
-void expect_offsets(const std::vector<offset>& table) {
+void expect_offsets(const std::array<offset, 4>& table) {
   const resources res;
   for (const offset& o : table) {
-    const auto grows = [&](int exponent, double least_r2) {
+    const auto grows = [&](int exponent) {
       SCOPED_TRACE(::testing::Message()
                    << "criterion " << o.criterion << ", 2^" << exponent);
       whole_tree<T> call(res, o.criterion);
@@ -128,24 +130,47 @@ void expect_offsets(const std::vector<offset>& table) {
         v += std::ldexp(T{1}, exponent);
       }
       call.codes_like(y);
-      return is_grown_or_refused(res, call, least_r2);
+      return is_grown_or_refused(res, call);
     };
-    EXPECT_TRUE(grows(o.kept, 0.95));
-    EXPECT_TRUE(grows(o.taken, 0));
-    EXPECT_FALSE(grows(o.taken + 1, 0));
+    EXPECT_TRUE(grows(o.kept));
+    EXPECT_FALSE(grows(o.kept + 1));
+    EXPECT_FALSE(grows(o.ruined));
   }
 }
 
 TEST(RandomForestTargets, AMeanTooLargeForTheirSpreadIsRefused) {
   CUMLRKT_REQUIRE_GPU();
-  expect_offsets<float>({{mse, 13, 16},
-                         {poisson, 11, 14},
-                         {gamma_deviance, 12, 14},
-                         {inverse_gaussian, 13, 16}});
-  expect_offsets<double>({{mse, 28, 30},
-                          {poisson, 25, 28},
-                          {gamma_deviance, 25, 28},
-                          {inverse_gaussian, 27, 30}});
+  constexpr std::array in_float32{offset{mse, 13, 16}, offset{poisson, 11, 14},
+                                  offset{gamma_deviance, 11, 14},
+                                  offset{inverse_gaussian, 13, 16}};
+  constexpr std::array in_float64{offset{mse, 27, 30}, offset{poisson, 25, 28},
+                                  offset{gamma_deviance, 25, 28},
+                                  offset{inverse_gaussian, 27, 30}};
+  expect_offsets<float>(in_float32);
+  expect_offsets<double>(in_float64);
+}
+
+// Unix times over ten minutes: near the least spread that float64 takes.
+template <typename T>
+bool grows_from_times() {
+  constexpr double start = 1.77e9;
+  constexpr double seconds = 600;
+  const resources res;
+  whole_tree<T> call(res, mse);
+  const auto [first, last] = std::ranges::minmax(call.labels);
+  std::vector<T> y = call.labels;
+  for (T& v : y) {
+    v = static_cast<T>(start +
+                       std::floor(seconds * (v - first) / (last - first)));
+  }
+  call.codes_like(y);
+  return is_grown_or_refused(res, call);
+}
+
+TEST(RandomForestTargets, TimesOfTenMinutesNeedFloat64) {
+  CUMLRKT_REQUIRE_GPU();
+  EXPECT_TRUE(grows_from_times<double>());
+  EXPECT_FALSE(grows_from_times<float>());
 }
 
 // The targets of the plain fixture, 1 to 3, changed.
@@ -188,7 +213,8 @@ TEST(RandomForestTargets, TheirShapeDtypeAndValuesAreChecked) {
        "split-criterion: unknown code 0"},
       {"entropy", criterion(CUML_ENSEMBLE_CRITERION_ENTROPY),
        "split-criterion: unknown code 1"},
-      {"no criterion", criterion(6), "split-criterion: unknown code 6"},
+      {"no criterion", criterion(CUML_ENSEMBLE_CRITERION_INVERSE_GAUSSIAN + 1),
+       "split-criterion: unknown code 6"},
       {"too few", [](call& c) { --c.codes.shape[0]; },
        "y: expected 256 elements, got 255"},
       {"float64", [](call& c) { c.codes.dtype = RR_DTYPE_FLOAT64; },
@@ -235,30 +261,34 @@ void refuses_what_float_loses(const std::vector<std::string>& messages) {
   const double most = limits::max();
   const double least = limits::min();
   const double eps = limits::epsilon();
+  const double a_tenth = most / 10;
+  const double large_mean = 4 / std::sqrt(eps);
+  const double least_deviation = std::sqrt(least) / 16;
+  const double large_sum = most / 1024;
+  const double small_reciprocal = most / 8192;
+  constexpr double some_mean = 32;
+  const double narrow = 16 * std::sqrt(eps);
   std::vector<refusal<call>> table{
-      {"more than a sum over trees holds", targets<T>(mse, each(most * 0.26)),
-       ""},
+      {"more than a sum over trees holds", targets<T>(mse, each(a_tenth)), ""},
       {"squares that overflow", targets<T>(mse, times(std::sqrt(most))), ""},
-      {"squares that vanish", targets<T>(mse, times(std::sqrt(least) / 16)),
+      {"squares that vanish", targets<T>(mse, times(least_deviation)), ""},
+      {"mse about a large mean", targets<T>(mse, plus(large_mean)), ""},
+      {"poisson about a large mean", targets<T>(poisson, plus(large_mean)), ""},
+      {"gamma about a large mean", targets<T>(gamma_deviance, plus(large_mean)),
        ""},
-      {"mse about a large mean", targets<T>(mse, plus(4 / std::sqrt(eps))), ""},
-      {"poisson about a large mean",
-       targets<T>(poisson, plus(4 / std::sqrt(eps))), ""},
-      {"gamma about a large mean",
-       targets<T>(gamma_deviance, plus(4 / std::sqrt(eps))), ""},
       {"inverse-gaussian about a large mean",
-       targets<T>(inverse_gaussian, plus(4 / std::sqrt(eps))), ""},
+       targets<T>(inverse_gaussian, plus(large_mean)), ""},
       {"one row of little weight",
-       targets<T>(mse, plus(32), least_weight(eps * eps)), ""},
+       targets<T>(mse, plus(some_mean), least_weight(eps * eps)), ""},
       {"targets that add up to too little", targets<T>(poisson, times(eps)),
        ""},
       {"one target that adds up to enough", targets<T>(poisson, one_of(1)), ""},
-      {"terms that overflow", targets<T>(inverse_gaussian, times(most / 1024)),
+      {"terms that overflow", targets<T>(inverse_gaussian, times(large_sum)),
        ""},
       {"gains that vanish",
        targets<T>(inverse_gaussian,
                   [=](std::size_t, double y) {
-                    return most / 8192 * (1 + (y * 4 * std::sqrt(eps)));
+                    return small_reciprocal * (1 + (y * narrow));
                   }),
        ""},
       {"a weight whose square vanishes",
@@ -273,10 +303,11 @@ void refuses_what_float_loses(const std::vector<std::string>& messages) {
   expect_every_refusal(table);
 }
 
+// NOLINTBEGIN(bugprone-suspicious-missing-comma)
 TEST(RandomForestTargets, WhatFloat32LosesIsRefused) {
   CUMLRKT_REQUIRE_GPU();
   refuses_what_float_loses<float>(
-      {"y: too large for float32: values up to 8.85e+37 over 4 trees; "
+      {"y: too large for float32: values up to 3.4e+37 over 4 trees; "
        "rescale it",
        "y: too large for float32: 'mse squares sums of values up to "
        "5.53e+19 over a weight of 256; rescale it",
@@ -299,7 +330,7 @@ TEST(RandomForestTargets, WhatFloat32LosesIsRefused) {
        "in float32, and all but the largest add up to 0",
        "y: 'inverse-gaussian's terms reach 2.55e+38 in float32, for values"
        " from 3.32e+35 to 9.97e+35 over a weight of 256; rescale it",
-       "y: too small for float32: 'inverse-gaussian's gains are 1.46e-41 "
+       "y: too small for float32: 'inverse-gaussian's gains are 2.27e-40 "
        "at the most; rescale it",
        "sample-weight: 'inverse-gaussian squares a weight of 5.42e-20, "
        "which is 0 in float32; rescale the weights"});
@@ -308,7 +339,7 @@ TEST(RandomForestTargets, WhatFloat32LosesIsRefused) {
 TEST(RandomForestTargets, WhatFloat64LosesIsRefused) {
   CUMLRKT_REQUIRE_GPU();
   refuses_what_float_loses<double>(
-      {"y: too large for float64: values up to 4.67e+307 over 4 trees; "
+      {"y: too large for float64: values up to 1.8e+307 over 4 trees; "
        "rescale it",
        "y: too large for float64: 'mse squares sums of values up to "
        "4.02e+154 over a weight of 256; rescale it",
@@ -329,10 +360,21 @@ TEST(RandomForestTargets, WhatFloat64LosesIsRefused) {
        "y: 'inverse-gaussian's terms reach 1.35e+308 in float64, for "
        "values from 1.76e+305 to 5.27e+305 over a weight of 256; rescale "
        "it",
-       "y: too small for float64: 'inverse-gaussian's gains are 5.17e-320 "
+       "y: too small for float64: 'inverse-gaussian's gains are 8.28e-319 "
        "at the most; rescale it",
        "sample-weight: 'inverse-gaussian squares a weight of 7.46e-155, "
        "which is 0 in float64; rescale the weights"});
+}
+
+// NOLINTEND(bugprone-suspicious-missing-comma)
+
+void expect_the_constant(const resources& res, double y,
+                         const ensemble::forest_options& options) {
+  regression_call<double> call(res, {});
+  call.options = options;
+  call.codes_like(every_row(y));
+  ASSERT_EQ(call.run(), "accepted") << y << ", " << options.criterion;
+  EXPECT_EQ(regressed(res, call), call.labels);
 }
 
 // No split to lose, but a mean.
@@ -356,20 +398,17 @@ TEST(RandomForestTargets, AConstantNeedsOnlyItsMean) {
        "1.71e+302; rescale it"},
   });
   const resources res;
-  for (const double y : {small, large, -large, most}) {
-    for (const bool bootstrap : {true, false}) {
-      for (const int32_t criterion : every_regression) {
-        if (y < 0 && criterion != mse) {
-          continue;
-        }
-        regression_call<double> one(res, {});
-        one.options.criterion = criterion;
-        one.options.bootstrap = bootstrap;
-        one.codes_like(every_row(y));
-        ASSERT_EQ(one.run(), "accepted") << y << ", " << criterion;
-        EXPECT_EQ(regressed(res, one), one.labels);
+  ensemble::forest_options options = default_options();
+  for (const bool bootstrap : {true, false}) {
+    options.bootstrap = bootstrap;
+    for (const int32_t criterion : every_regression) {
+      options.criterion = criterion;
+      for (const double y : {small, large, most}) {
+        expect_the_constant(res, y, options);
       }
     }
+    options.criterion = mse;
+    expect_the_constant(res, -large, options);
   }
 }
 
