@@ -72,7 +72,7 @@ struct subject {
   int32_t criterion;
   // Whether the tree adds up weights.
   bool summed;
-  // Whether the targets are less their mean.
+  // Whether the targets are less their centre.
   bool centred;
 
   [[nodiscard]] double largest() const {
@@ -113,21 +113,6 @@ void require_sum_over_trees(const subject<T>& s, int32_t n_estimators) {
   }
 }
 
-// Whatever splits it, a leaf is the weighted mean, in double.
-template <typename T>
-void require_mean(const subject<T>& s) {
-  if (!(s.largest() * s.tree.sum <= most_sum<double>)) {
-    throw too_large<T>(
-        std::format("values up to {:.3g} over a weight of {:.3g}", s.largest(),
-                    s.tree.sum));
-  }
-  const double least = std::fabs(s.y.least) * s.tree.least;
-  if (s.summed && s.y.least != 0 && !(least >= least_normal<double>)) {
-    throw too_small<T>(std::format("a value of {:.3g} with a weight of {:.3g}",
-                                   s.y.least, s.tree.least));
-  }
-}
-
 // What a tree's splits can gain in all, and the size of the terms whose
 // difference each gain is.
 struct spread {
@@ -148,14 +133,15 @@ constexpr double least_uncentred = 65536;
 constexpr double least_accepted = 2048;
 
 template <typename T>
-void require_resolved(const subject<T>& s, const spread& in) {
+void require_resolved(const subject<T>& s, const spread& in,
+                      const std::string& centre) {
   if (roundings_of<T>(in) >= least_accepted) {
     return;
   }
   throw logic_error(std::format(
-      "y: varies too little about its mean of {:.3g} for {} in {}; use "
+      "y: varies too little about its {} for {} in {}; use "
       "#:split-criterion 'mse{}",
-      s.mean(), s.name(), dtype<T>(),
+      centre, s.name(), dtype<T>(),
       sizeof(T) < sizeof(double) ? ", or float64 for X and y" : ""));
 }
 
@@ -189,27 +175,75 @@ void require_mse(const subject<T>& s, double variance) {
   }
 }
 
+// The middle target, and the spread about it in which a normal sample has half
+// its rows, so that no few far targets hide how close the others are.
+template <typename T>
+struct middle {
+  T target;
+  double spread;
+};
+
+template <typename T>
+middle<T> middle_of(const target_rows<T>& rows, cuda::stream_ref stream) {
+  constexpr double half_of_normal = 0.6745;
+  const T target = middle_target(rows, stream);
+  return {target, middle_distance(rows, target, stream) / half_of_normal};
+}
+
+// In squares of the largest target.
+template <typename T>
+double variance_of(const target_rows<T>& rows, const subject<T>& s,
+                   cuda::stream_ref stream) {
+  return variance_over(rows, s.mean(), s.largest(), stream);
+}
+
+// Whether what tells 'mse's targets apart, or most of them, is small beside
+// their squares.
+template <typename T>
+bool needs_centre(const subject<T>& s, double variance, const middle<T>& m) {
+  const double mean = s.mean() / s.largest();
+  const double spread = m.spread / static_cast<double>(m.target);
+  return roundings_of<T>({variance, mean * mean}) < least_uncentred ||
+         roundings_of<T>({spread * spread, 1}) < least_uncentred;
+}
+
 // What 'mse's targets are to be less. Its gains are the same about any centre,
-// but for their rounding.
+// but for their rounding, and about a target whole numbers stay whole.
 template <typename T>
 std::optional<T> mse_centre(const target_rows<T>& rows, const subject<T>& s,
+                            double variance, const middle<T>& m,
                             cuda::stream_ref stream) {
-  const auto variance_of = [&](const target_rows<T>& of, const subject<T>& t) {
-    return variance_over(of, t.mean(), t.largest(), stream);
-  };
-  const double mean = s.mean() / s.largest();
-  const double variance = variance_of(rows, s);
-  if (roundings_of<T>({variance, mean * mean}) >= least_uncentred) {
+  if (!needs_centre(s, variance, m)) {
     require_mse(s, variance);
     return std::nullopt;
   }
-  target_rows<T> about_mean = rows;
-  about_mean.centre = static_cast<T>(s.mean());
+  target_rows<T> about_middle = rows;
+  about_middle.centre = m.target;
   subject<T> centred = s;
-  centred.y = profile_targets(about_mean, stream);
+  centred.y = profile_targets(about_middle, stream);
   centred.centred = true;
-  require_mse(centred, variance_of(about_mean, centred));
-  return about_mean.centre;
+  require_mse(centred, variance_of(about_middle, centred, stream));
+  return m.target;
+}
+
+// A prediction adds up a leaf of each tree in T, and what each sum rounds away
+// grows with the trees: at this least spread it is at most 0.01 of R²
+// (plans/layout.md, leg E3).
+template <typename T>
+void require_spread_over_trees(double spread, T middle, int32_t n_estimators) {
+  constexpr double few_trees = 12.5;
+  constexpr double of_a_tree = 0.2;
+  const double value = static_cast<double>(middle);
+  const double least = std::max(few_trees, of_a_tree * n_estimators) *
+                       rounding<T> * std::fabs(value);
+  if (n_estimators == 1 || spread >= least) {
+    return;
+  }
+  throw logic_error(std::format(
+      "y: varies by about {:.3g} about {:.3g}, which a sum over {} trees "
+      "rounds away in {}; use {}fewer trees",
+      spread, value, n_estimators, dtype<T>(),
+      sizeof(T) < sizeof(double) ? "float64 for X and y, or " : ""));
 }
 
 // The rows that a side may be asked to have: those of a leaf, or a share of the
@@ -284,8 +318,7 @@ double deviance_of(const target_rows<T>& rows, const subject<T>& s,
 }
 
 template <typename T>
-double terms_of(const subject<T>& s) {
-  const double mean = s.mean();
+double terms_of(const subject<T>& s, double mean) {
   const double logarithm = std::max(1.0, std::fabs(std::log(mean)));
   switch (s.criterion) {
     case CUML_ENSEMBLE_CRITERION_POISSON:
@@ -323,9 +356,28 @@ void require_small_sides(const target_rows<T>& rows, const subject<T>& s,
       s.summed && keeps(unweighted));
 }
 
+// Near a target each deviance is half of a square.
+template <typename T>
+void require_most_resolved(const subject<T>& s, const middle<T>& m) {
+  const auto target = static_cast<double>(m.target);
+  if (target == 0) {
+    return;
+  }
+  const double half_square = std::pow(m.spread / target, 2) / 2;
+  double unit = 1;
+  if (s.criterion == CUML_ENSEMBLE_CRITERION_POISSON) {
+    unit = target;
+  } else if (s.criterion == CUML_ENSEMBLE_CRITERION_INVERSE_GAUSSIAN) {
+    unit = 1 / target;
+  }
+  require_resolved(s, {half_square * unit, terms_of(s, target)},
+                   std::format("median of {:.3g}", target));
+}
+
 template <typename T>
 void require_deviance(const target_rows<T>& rows, const subject<T>& s,
-                      int32_t min_samples_leaf, cuda::stream_ref stream) {
+                      const middle<T>& m, int32_t min_samples_leaf,
+                      cuda::stream_ref stream) {
   const int64_t side = rows_of_a_side(s.tree, min_samples_leaf);
   require_sides(s, side);
   if (const double term = largest_term(s); !(term <= most_sum<T>)) {
@@ -334,9 +386,10 @@ void require_deviance(const target_rows<T>& rows, const subject<T>& s,
         "over a weight of {:.3g}; rescale it",
         s.name(), term, dtype<T>(), s.y.least, s.y.most, s.tree.sum));
   }
-  const spread in{deviance_of(rows, s, stream), terms_of(s)};
+  const spread in{deviance_of(rows, s, stream), terms_of(s, s.mean())};
   require_small_sides(rows, s, in, side, stream);
-  require_resolved(s, in);
+  require_resolved(s, in, std::format("mean of {:.3g}", s.mean()));
+  require_most_resolved(s, m);
   const bool squares_weights =
       s.criterion == CUML_ENSEMBLE_CRITERION_INVERSE_GAUSSIAN;
   if (squares_weights && !(s.tree.least >= std::sqrt(least_normal<T>))) {
@@ -366,15 +419,22 @@ std::optional<T> checked_centre(const target_rows<T>& rows,
                      .summed = rows.summed,
                      .centred = false};
   require_sum_over_trees(s, options.n_estimators);
+  // Nothing splits targets of 0.
   if (s.y.least == s.y.most) {
-    require_mean(s);
-    return std::nullopt;
+    return static_cast<T>(s.y.least);
   }
+  const middle<T> m = middle_of(rows, stream);
+  const double variance = variance_of(rows, s, stream);
+  std::optional<T> centre;
   if (criterion == CUML_ENSEMBLE_CRITERION_MSE) {
-    return mse_centre(rows, s, stream);
+    centre = mse_centre(rows, s, variance, m, stream);
+  } else {
+    require_deviance(rows, s, m, options.min_samples_leaf, stream);
   }
-  require_deviance(rows, s, options.min_samples_leaf, stream);
-  return std::nullopt;
+  require_spread_over_trees(
+      std::min(m.spread, s.largest() * std::sqrt(variance)), m.target,
+      options.n_estimators);
+  return centre;
 }
 
 template std::optional<float> checked_centre(const target_rows<float>&,

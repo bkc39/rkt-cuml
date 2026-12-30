@@ -36,6 +36,16 @@ template <typename T>
 target_profile profile_targets(const target_rows<T>& rows,
                                cuda::stream_ref stream);
 
+// The least target that is no less than half of the rows' weight.
+template <typename T>
+T middle_target(const target_rows<T>& rows, cuda::stream_ref stream);
+
+// The same of the targets' distances from the middle one. Where most are 0 it
+// is that of the others, so it is 0 for equal targets alone.
+template <typename T>
+double middle_distance(const target_rows<T>& rows, T middle,
+                       cuda::stream_ref stream);
+
 // The first row whose target is below 0, or is 0 where that is refused too, or
 // -1.
 template <typename T>

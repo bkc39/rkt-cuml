@@ -6,9 +6,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cuda/functional>
+#include <cuda/std/bit>
 #include <cuda/stream>
 #include <limits>
+#include <numeric>
 #include <rmm/exec_policy.hpp>
+#include <type_traits>
 
 #include "forest_targets.hpp"
 
@@ -78,6 +81,84 @@ struct below {
            (rows.y[i] < 0 || (refuses_zero && rows.y[i] == 0));
   }
 };
+
+// The bits of a T that is no NaN, as an integer in the T's order.
+template <typename T>
+using rank_of =
+    std::conditional_t<sizeof(T) == sizeof(float), int32_t, int64_t>;
+
+template <typename T>
+__host__ __device__ rank_of<T> flipped(rank_of<T> rank) {
+  return rank < 0 ? std::numeric_limits<rank_of<T>>::min() - rank : rank;
+}
+
+template <typename T>
+__device__ rank_of<T> ranked(T value) {
+  return flipped<T>(cuda::std::bit_cast<rank_of<T>>(value));
+}
+
+template <typename T>
+struct itself {
+  __device__ bool takes(T) const {
+    return true;
+  }
+  __device__ T operator()(T y) const {
+    return y;
+  }
+};
+
+template <typename T>
+struct distance {
+  T from;
+  bool takes_zero;
+
+  __device__ bool takes(T y) const {
+    return takes_zero || y != from;
+  }
+  __device__ T operator()(T y) const {
+    return y < from ? from - y : y - from;
+  }
+};
+
+template <typename T, typename Of>
+struct weight_up_to {
+  target_rows<T> rows;
+  Of of;
+  rank_of<T> most;
+
+  __device__ double operator()(int64_t i) const {
+    const T y = target(rows, i);
+    const bool in = counts(rows, i) && of.takes(y) && ranked(of(y)) <= most;
+    if (!in) {
+      return 0;
+    }
+    return rows.weights == nullptr ? 1 : rows.weights[i];
+  }
+};
+
+// Bisects the values' bits, so it needs no memory to sort them in.
+template <typename T, typename Of>
+T lower_median(const target_rows<T>& rows, const Of& of,
+               cuda::stream_ref stream) {
+  const auto first = thrust::counting_iterator<int64_t>(0);
+  const auto weight = [&](rank_of<T> most) {
+    return thrust::transform_reduce(
+        rmm::exec_policy(stream), first, first + rows.n,
+        weight_up_to<T, Of>{rows, of, most}, 0.0, cuda::std::plus<double>{});
+  };
+  auto least = std::numeric_limits<rank_of<T>>::min();
+  auto most = std::numeric_limits<rank_of<T>>::max();
+  const double half = weight(most) / 2;
+  while (least < most) {
+    const auto middle = std::midpoint(least, most);
+    if (weight(middle) >= half) {
+      most = middle;
+    } else {
+      least = middle + 1;
+    }
+  }
+  return cuda::std::bit_cast<T>(flipped<T>(most));
+}
 
 struct squared {
   double mean;
@@ -160,6 +241,18 @@ target_profile profile_targets(const target_rows<T>& rows,
 }
 
 template <typename T>
+T middle_target(const target_rows<T>& rows, cuda::stream_ref stream) {
+  return lower_median(rows, itself<T>{}, stream);
+}
+
+template <typename T>
+double middle_distance(const target_rows<T>& rows, T middle,
+                       cuda::stream_ref stream) {
+  const T all = lower_median(rows, distance<T>{middle, true}, stream);
+  return all > 0 ? all : lower_median(rows, distance<T>{middle, false}, stream);
+}
+
+template <typename T>
 int64_t first_target_below(const target_rows<T>& rows, bool refuses_zero,
                            cuda::stream_ref stream) {
   const auto first = thrust::counting_iterator<int64_t>(0);
@@ -204,6 +297,9 @@ void centre_targets(const target_rows<T>& rows, T* into,
 #define CUMLRKT_TARGETS(T)                                                    \
   template target_profile profile_targets<T>(const target_rows<T>&,           \
                                              cuda::stream_ref);               \
+  template T middle_target<T>(const target_rows<T>&, cuda::stream_ref);       \
+  template double middle_distance<T>(const target_rows<T>&, T,                \
+                                     cuda::stream_ref);                       \
   template int64_t first_target_below<T>(const target_rows<T>&, bool,         \
                                          cuda::stream_ref);                   \
   template double variance_over<T>(const target_rows<T>&, double, double,     \

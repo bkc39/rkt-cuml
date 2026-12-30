@@ -19,7 +19,8 @@ struct tree_weight {
 
 // Refuses the targets that cuML cannot split: where its gains overflow, vanish
 // or drown in rounding it leaves a node whole and says nothing. Returns what
-// 'mse's are to be less, where only that keeps its gains.
+// the targets are to be less, where only that keeps 'mse's gains or where they
+// are all equal.
 template <typename T>
 std::optional<T> checked_centre(const target_rows<T>& rows,
                                 const tree_weight& tree,

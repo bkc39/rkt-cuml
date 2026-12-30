@@ -358,7 +358,7 @@ TEST(RandomForestTargets, WhatFloat32LosesIsRefused) {
        "y: too small for float32: 'mse squares sums of a deviation of "
        "5.42e-21 over a weight of 256; rescale it",
        "y: too large for float32: 'mse squares sums of deviations up to "
-       "1.9e+19 over a weight of 256; rescale it",
+       "1.84e+19 over a weight of 256; rescale it",
        "y: varies too little about its mean of 1.16e+04 for 'poisson in "
        "float32; use #:split-criterion 'mse, or float64 for X and y",
        "y: varies too little about its mean of 1.16e+04 for 'gamma in "
@@ -399,7 +399,7 @@ TEST(RandomForestTargets, WhatFloat64LosesIsRefused) {
        "y: too small for float64: 'mse squares sums of a deviation of "
        "7.46e-156 over a weight of 256; rescale it",
        "y: too large for float64: 'mse squares sums of deviations up to "
-       "1.38e+154 over a weight of 256; rescale it",
+       "1.34e+154 over a weight of 256; rescale it",
        "y: varies too little about its mean of 2.68e+08 for 'poisson in "
        "float64; use #:split-criterion 'mse",
        "y: varies too little about its mean of 2.68e+08 for 'gamma in "
@@ -438,30 +438,20 @@ void expect_the_constant(const resources& res, double y,
   regression_call<double> call(res, {});
   call.options = options;
   call.codes_like(every_row(y));
-  ASSERT_EQ(call.run(), "accepted") << y << ", " << options.criterion;
-  EXPECT_EQ(regressed(res, call), call.labels);
+  for (const double weight : {1.0, 0x1p-660, 0x1p1000}) {
+    call.weigh(every_row(weight));
+    ASSERT_EQ(call.run(), "accepted")
+        << y << ", " << weight << ", " << options.criterion;
+    EXPECT_EQ(regressed(res, call), call.labels);
+  }
 }
 
-// No split to lose, but a mean.
-TEST(RandomForestTargets, AConstantNeedsOnlyItsMean) {
+// Whatever the weights: there is no split to lose.
+TEST(RandomForestTargets, AConstantIsTaken) {
   CUMLRKT_REQUIRE_GPU();
-  using call = regression_call<double>;
   constexpr double small = 0x1p-660;
   constexpr double large = 0x1p498;
   constexpr double most = 0x1p1013;
-  const auto constant = [](double y, double w) {
-    return targets<double>(
-        mse, [=](std::size_t, double) { return y; },
-        [=](std::size_t) { return w; });
-  };
-  expect_every_refusal<call>({
-      {"a product that vanishes", constant(small, small),
-       "y: too small for float64: a value of 2.09e-199 with a weight of "
-       "2.09e-199; rescale it"},
-      {"a sum that overflows", constant(large, large * large),
-       "y: too large for float64: values up to 8.18e+149 over a weight of "
-       "1.71e+302; rescale it"},
-  });
   const resources res;
   ensemble::forest_options options = default_options();
   for (const bool bootstrap : {true, false}) {

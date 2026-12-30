@@ -8,6 +8,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "cumlrkt/ensemble.h"
@@ -29,6 +30,11 @@ template <typename To, typename From>
 std::vector<To> converted(const std::vector<From>& values) {
   return {values.begin(), values.end()};
 }
+
+struct far_rows {
+  double share;
+  double by;
+};
 
 struct trial {
   int32_t criterion;
@@ -60,6 +66,19 @@ class weak_columns {
         s->y.push_back(sum + (noise * normal(random)));
       }
     }
+  }
+
+  // The first share of the rows: y is so far from the mean, and only their last
+  // column is not 0.
+  void set_far(const far_rows& far) {
+    const auto apart = static_cast<std::size_t>(shape.n * far.share);
+    for (sample* s : {&train_, &held_out_}) {
+      for (std::size_t last = shape.d - 1; last < s->x.size();
+           last += shape.d) {
+        s->x[last] = s == &train_ && last < apart * shape.d ? 1 : 0;
+      }
+    }
+    std::fill_n(train_.y.begin(), apart, far.by);
   }
 
   // The targets are float32 values in both, about the mean.
@@ -170,6 +189,40 @@ TEST(RandomForestAccuracy, NorDoesMseAboutAnyLargerMean) {
   }
 }
 
+// The last column marks them.
+TEST(RandomForestAccuracy, FarTargetsDoNotSpoilTheOthers) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  constexpr double mean = 5000;
+  for (const double share : {0.01, 0.3}) {
+    SCOPED_TRACE(share);
+    weak_columns data;
+    data.set_far({share, -mean});
+    expect_no_worse_than_float64(res, data, {mse, mean});
+  }
+}
+
+// Which these cannot be centred for.
+TEST(RandomForestAccuracy, NorHideHowCloseTheOthersAre) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr double mean = 5000;
+  constexpr double few = 0.01;
+  const resources res;
+  weak_columns data;
+  data.set_far({few, 1 - mean});
+  for (const auto& [criterion, name] :
+       {std::pair{poisson, "poisson"}, std::pair{gamma_deviance, "gamma"},
+        std::pair{inverse_gaussian, "inverse-gaussian"}}) {
+    regression_call<float> call(res, weak_columns::shape);
+    data.ask(call, {criterion, mean});
+    EXPECT_EQ(call.run(),
+              "y: varies too little about its median of 5e+03 for '" +
+                  std::string(name) +
+                  " in float32; use #:split-criterion 'mse, or float64 for X "
+                  "and y");
+  }
+}
+
 // A column of n values and what a target is of each.
 template <typename T>
 class one_column : public regression_call<T> {
@@ -255,6 +308,105 @@ TEST(RandomForestAccuracy, OutliersCostWhatTheyDoInFloat64) {
   const resources res;
   EXPECT_NEAR(fit_of_the_known<float>(res), fit_of_the_known<double>(res),
               most_apart);
+}
+
+struct sum_of_trees {
+  double about;
+  int32_t trees;
+};
+
+constexpr fit_shape few_rows{.n = 2000, .d = 1};
+
+template <typename T>
+void draw_about(one_column<T>& call, const sum_of_trees& of, double spread) {
+  constexpr int32_t depth = 8;
+  call.options.bootstrap = true;
+  call.options.n_estimators = of.trees;
+  call.options.max_depth = depth;
+  std::mt19937 random(1);
+  std::normal_distribution<float> normal(0, 1);
+  call.draw(
+      [&] { return normal(random); },
+      [&](double x) { return static_cast<float>(of.about + (spread * x)); });
+}
+
+double least_spread(const resources& res, const sum_of_trees& of) {
+  constexpr int steps = 14;
+  constexpr double none = 0x1p-24;
+  constexpr double plenty = 0x1p-4;
+  double least = of.about * none;
+  double most = of.about * plenty;
+  one_column<float> call(res, mse, few_rows);
+  for (int i = 0; i < steps; ++i) {
+    const double spread = std::sqrt(least * most);
+    draw_about(call, of, spread);
+    try {
+      static_cast<void>(call.checked());
+      most = spread;
+    } catch (const logic_error&) {
+      least = spread;
+    }
+  }
+  return most;
+}
+
+template <typename T>
+double fit_of_a_sum(const resources& res, const sum_of_trees& of,
+                    double spread) {
+  one_column<T> call(res, mse, few_rows);
+  draw_about(call, of, spread);
+  EXPECT_EQ(call.run(), "accepted");
+  return r2(call.labels, regressed(res, call));
+}
+
+TEST(RandomForestAccuracy, ASumOverManyTreesKeepsWhatIsAccepted) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr double most_lost = 0.01;
+  const resources res;
+  for (const int32_t trees : {3, 30, 1000}) {
+    for (const double about : {293.15, 1.4e9, 1.77e9}) {
+      SCOPED_TRACE(::testing::Message() << trees << ", " << about);
+      const sum_of_trees of{about, trees};
+      const double spread = least_spread(res, of);
+      EXPECT_GE(fit_of_a_sum<float>(res, of, spread),
+                fit_of_a_sum<double>(res, of, spread) - most_lost);
+    }
+  }
+}
+
+struct targets_about {
+  double spread;
+  std::size_t zeros = 0;
+};
+
+std::string answer_about(const resources& res, const sum_of_trees& of,
+                         const targets_about& targets) {
+  one_column<float> call(res, mse, few_rows);
+  draw_about(call, of, targets.spread);
+  std::vector<float> y = call.labels;
+  std::fill_n(y.begin(), targets.zeros, 0.0F);
+  call.codes_like(y);
+  return call.run();
+}
+
+TEST(RandomForestAccuracy, WhatItRoundsAwayIsRefused) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr double unix_time = 1.77e9;
+  constexpr double an_hour = 2000;
+  constexpr std::size_t some_far = 20;
+  const resources res;
+  const auto hidden = [](const std::string& spread) {
+    return "y: varies by about " + spread +
+           " about 1.77e+09, which a sum over 1000 trees rounds away in "
+           "float32; use float64 for X and y, or fewer trees";
+  };
+  EXPECT_EQ(answer_about(res, {293.15, 1000}, {0.5}), "accepted");
+  EXPECT_EQ(answer_about(res, {unix_time, 30}, {an_hour}), "accepted");
+  EXPECT_EQ(answer_about(res, {unix_time, 1000}, {an_hour}),
+            hidden("2.04e+03"));
+  EXPECT_EQ(answer_about(res, {unix_time, 1000}, {an_hour, some_far}),
+            hidden("2.09e+03"));
+  EXPECT_EQ(answer_about(res, {unix_time, 1}, {200}), "accepted");
 }
 
 double mean_log_error(const std::vector<float>& y,

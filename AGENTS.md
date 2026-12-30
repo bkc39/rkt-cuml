@@ -224,10 +224,11 @@ break these rules in a process of its own.
 
 A regression's targets can spoil its forest without a word, so
 `forest_target_checks.cpp` refuses those that X's dtype cannot split, or has
-`'mse` fit them less their mean, which `grow` adds back to the leaves
-(`training::centre`: read a model's leaves only after that); the rules and their
-margins are in `plans/layout.md`, leg E3. A new criterion needs its row
-in `criterion_of` (`forest_options.cpp`), its terms and its deviance there.
+`'mse` fit them less their median, which `grow` adds back to the leaves
+(`training::centre`: read a model's leaves only after that). Equal targets are
+centred for every criterion, so their importances are 0. The rules and their
+margins are in `plans/layout.md`, leg E3. A new criterion needs its row in
+`criterion_of` (`forest_options.cpp`), its terms and its deviance there.
 
 Prediction (`forest_predict.hpp`): nvForest indexes in uint32 and returns
 garbage when a row's outputs do not fit a block's shared memory, without a
