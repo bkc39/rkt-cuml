@@ -127,7 +127,7 @@ The bump to 26.12 (#194) did not re-check them all. A row that names 26.12 says 
 | 4 #26 | n_clusters = 0 wraps a size inside RMM | single linkage | refused |
 | 4 #26 | NaN, Inf and overflowing rows fail as "KNN graph could not be connected" or "Number of edges found by MST is invalid" | single linkage | refused |
 | 4 #26 | `build_k` sums ⌊log₂ n⌋ + c in `size_t`, so a negative c wraps to k = n | `knn_graph.cuh:24` | c clamped |
-| 4 #26 | at small k the knn path is not the MST (k = 2: 20–37% off scipy), and it is nondeterministic on ties | single linkage | documented |
+| 4 #26 | at small k the knn path is not the MST (k = 2: 20–37% off scipy), and it is nondeterministic: often on ties, and rarely without them (26.12: 4096 distinct uniform float32 points in 2 dimensions, k = 2, gave a second tree in 28 of 68,000 calls, 27 of its 4,095 clusters not in the usual one; the gtest that compared two calls also failed on 26.08) | single linkage | documented; the gtest compares hierarchies by the clusters they share |
 | 4 #26 | the knn join is capped at 10 iterations: 1024 separated groups fail at the default c | single linkage | documented |
 | 5 #29 | k-means++ allocates its (2+⌈ln k⌉)·n buffer with int extents | `kmeans.cuh:105,121` | refused past 2³¹−1 |
 | A2 #34 | a silhouette chunk size of 0 or −1 hangs forever in a host loop | `stats/detail/batched/silhouette_score.cuh` | refused below 1 |
