@@ -291,6 +291,7 @@ cumlrkt_family(ensemble
         ensemble/tests/random_forest_checks_test.cpp
         ensemble/tests/random_forest_fit_test.cpp
         ensemble/tests/random_forest_regressor_test.cpp
+        ensemble/tests/random_forest_rounding_test.cpp
         ensemble/tests/random_forest_targets_test.cpp
         ensemble/tests/treelite_crossing_test.cpp
         ensemble/tests/treelite_refusal_test.cpp

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <numeric>
 #include <string>
 #include <vector>
@@ -31,6 +32,30 @@ class whole_tree : public regression_call<T> {
     this->options.criterion = criterion;
     this->options.n_estimators = 1;
     this->options.bootstrap = false;
+  }
+};
+
+// A column of n values and what a target is of each.
+template <typename T>
+class one_column : public regression_call<T> {
+ public:
+  one_column(const resources& res, int32_t criterion, const fit_shape& shape)
+      : regression_call<T>(res, shape) {
+    this->options.criterion = criterion;
+    this->options.n_estimators = 1;
+    this->options.bootstrap = false;
+  }
+  template <typename Draw>
+  void draw(Draw&& x, const std::function<double(double)>& target) {
+    std::vector<T> xs;
+    std::vector<T> y;
+    for (int64_t i = 0; i < this->shape.n; ++i) {
+      const double v = x();
+      xs.push_back(static_cast<T>(v));
+      y.push_back(static_cast<T>(target(v)));
+    }
+    this->features_like(xs);
+    this->codes_like(y);
   }
 };
 
