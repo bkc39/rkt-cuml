@@ -96,9 +96,9 @@
 (define-codes classify-mode [labels 0] [proba 1] [log-proba 2])
 
 (define (criterion-value who criterion)
-  (if (memq criterion '(gini entropy))
-      (criterion-code criterion)
-      (logic-error "~a: split-criterion: expected 'gini or 'entropy, got ~e" who criterion)))
+  (match (criterion-code criterion)
+    [-1 (logic-error "~a: split-criterion: expected 'gini or 'entropy, got ~e" who criterion)]
+    [code code]))
 
 (define/who (random-forest-classifier-fit who
                                           X

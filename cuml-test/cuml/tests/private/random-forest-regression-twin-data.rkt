@@ -2,7 +2,6 @@
 
 (require (only-in cuml random-forest-regressor random-forest-regressor-model)
          (only-in cuml/estimator estimator-set-params fit predict score)
-         (only-in racket/dict in-dict)
          (only-in racket/match match-define struct*)
          (only-in racket/math sqr)
          (only-in rackunit check-equal? check-true)
@@ -21,12 +20,16 @@
                   check-python-twins
                   doubled-rows
                   fixture
+                  options-of
                   query-rows
                   rows
+                  shared-options
                   trial)
          (only-in "real-mbsgd-data.rkt" diabetes))
 
-(provide fitted
+(provide check-python
+         fitted
+         python-answers
          regression->fixture
          test-option-twins
          test-real-twins
@@ -84,26 +87,10 @@
                          (regression (doubled-rows features 1) targets)
                          (doubled-rows query 101))))
 
-(define options
-  '(() (max-depth 3)
-       (max-leaf-nodes 6)
-       (max-features sqrt)
-       (max-features log2)
-       (max-features 4)
-       (max-features 0.7)
-       (n-bins 5)
-       (min-samples-leaf 4)
-       (min-samples-leaf 0.07)
-       (min-samples-split 11)
-       (min-samples-split 0.19)
-       (min-impurity-decrease 0.015625)
-       (bootstrap #f)
-       (max-samples 0.6)
-       (random-state 1)
-       (random-state 4294967295)))
+(define options (list* '() '(max-features sqrt) shared-options))
 
 (define (trial-of f criterion more [weights #f])
-  (trial f (apply hash-set* (hasheq 'n-estimators 4 'split-criterion criterion) more) weights))
+  (trial f (options-of (list* 'split-criterion criterion more)) weights))
 
 (define (test-option-twins dt)
   (test-twin (format "each option grows Python's forest, and one of its own, ~a" dt)
@@ -114,24 +101,25 @@
                        (length options))))
 
 (define weightings
-  (list (cons (real-weights rows) '())
-        (cons (real-weights rows) '(max-samples 0.6 max-leaf-nodes 9))
-        (cons (dyadic-weights rows 6 #:zeros? #t) '(bootstrap #f))
-        (cons (dyadic-weights rows 7) '(bootstrap #f max-features 3 min-samples-leaf 3))
-        (cons #f '(max-batch-size 7 n-streams 1))))
+  (list (list (real-weights rows) '())
+        (list (real-weights rows) '(max-samples 0.6 max-leaf-nodes 9))
+        (list (dyadic-weights rows 6 #:zeros? #t) '(bootstrap #f))
+        (list (dyadic-weights rows 7) '(bootstrap #f max-features 3 min-samples-leaf 3))
+        (list #f '(max-batch-size 7 n-streams 1))))
 
 (define (test-weighted-twins dt)
   (test-twin (format "weights, batches and streams grow Python's forest, ~a" dt)
-    (check-twins dt
-                 (for*/list ([criterion (in-list criteria)]
-                             [(weights more) (in-dict weightings)])
-                   (trial-of synthetic criterion more weights)))))
+    (void (check-twins dt
+                       (for*/list ([criterion (in-list criteria)]
+                                   [weighting (in-list weightings)])
+                         (match-define (list weights more) weighting)
+                         (trial-of synthetic criterion more weights))))))
 
 (define (test-real-twins dt)
   (test-twin (format "diabetes grows Python's forests, ~a" dt)
     (define-values (features targets) (diabetes))
     (define f (regression->fixture 'diabetes (regression features targets) features))
-    (check-twins dt
-                 (list* (trial f (hasheq) #f)
-                        (for/list ([criterion (in-list criteria)])
-                          (trial-of f criterion '(n-estimators 10 max-features 0.33)))))))
+    (void (check-twins dt
+                       (list* (trial f (hasheq) #f)
+                              (for/list ([criterion (in-list criteria)])
+                                (trial-of f criterion '(n-estimators 10 max-features 0.33))))))))

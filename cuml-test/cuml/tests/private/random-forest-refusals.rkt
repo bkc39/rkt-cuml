@@ -46,8 +46,6 @@
   (for/list ([bad (in-list bads)])
     (list (format "~a: expected ~a, got ~e" key wanted bad) (cons key bad))))
 
-;; What every random forest's options refuse: each row a message, and the options
-;; that it is of.
 (define option-rows
   `(,@(count-rows 'n-estimators '(0 1.5 #f 2147483648))
     ,@(count-rows 'n-streams '(0 2.0 #f))
@@ -132,8 +130,6 @@
                         (lambda () (fit-of (hash-remove row 'message))))
       (check-equal? (grown-of (small-fit)) before))))
 
-;; fit takes a matrix, as many numbers as it has rows to learn from, and
-;; keywords.
 (define (test-shape-refusals name fit)
   (define (check-refused message X ys)
     (check-cuml-error 'logic (format "~a: ~a" name message) (lambda () (fit X ys))))

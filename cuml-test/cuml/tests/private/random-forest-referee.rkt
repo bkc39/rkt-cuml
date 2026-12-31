@@ -4,6 +4,7 @@
          (only-in racket/list partition range rest)
          (only-in racket/match match match-define)
          (only-in racket/vector vector-copy)
+         (only-in threading ~>)
          (only-in "common-data.rkt" columns-of)
          (only-in "forest-predict-referee.rkt" indexed left?)
          (only-in "forest-referee.rkt" host-forest))
@@ -25,9 +26,8 @@
 (define (split-visit? v)
   (and (visit-left v) #t))
 
-;; A root that splits all of rows so.
 (define (split-rows rows feature threshold)
-  (define column (list->vector (list-ref (columns-of rows) feature)))
+  (define column (~> rows columns-of (list-ref feature) list->vector))
   (define all (range (length rows)))
   (define-values (left right) (partition (lambda (i) (<= (vector-ref column i) threshold)) all))
   (visit #f 0 0 all left right))

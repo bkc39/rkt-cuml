@@ -12,7 +12,7 @@
                   fitted-parts
                   grid-problem
                   grown-of
-                  repeat-each
+                  repeat-by-counts
                   result->host-forest
                   some-counts)
          (only-in "private/random-forest-regression-data.rkt"
@@ -43,7 +43,7 @@
 
 (define (repeated p counts)
   (match-define (regression features targets) p)
-  (regression (repeat-each features counts) (repeat-each targets counts)))
+  (regression (repeat-by-counts features counts) (repeat-by-counts targets counts)))
 
 (test-gpu "without bootstrap a whole weight is as many copies of its row"
   (for* ([dt (in-list dtypes)]

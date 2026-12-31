@@ -18,7 +18,6 @@
                       (match-define (list streams batch layout) schedule)
                       (grown-of (fit (hasheq 'n-streams streams 'max-batch-size batch) layout)))))
 
-;; Weights of so many rows, each with whether to bootstrap them.
 (define (weightings rows)
   (list (list #f #t)
         (list #f #f)

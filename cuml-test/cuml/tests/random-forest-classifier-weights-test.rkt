@@ -19,7 +19,7 @@
                   problem-codes
                   problem-features
                   problem-n-classes
-                  repeat-each
+                  repeat-by-counts
                   result->host-forest
                   some-counts))
 
@@ -70,7 +70,7 @@
 
 (define (repeated p counts)
   (match-define (problem features codes k) p)
-  (problem (repeat-each features counts) (repeat-each codes counts) k))
+  (problem (repeat-by-counts features counts) (repeat-by-counts codes counts) k))
 
 (define (without-counts r)
   (result->host-forest r #:without '(data-count)))

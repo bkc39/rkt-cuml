@@ -5,7 +5,7 @@
          (only-in cuml/core/private/hyperparameters bound-params define-codes define-hyperparameters)
          (only-in cuml/core/private/labels weight-view/who y-targets/who)
          (only-in cuml/core/private/logic-error logic-error)
-         (only-in racket/match match-define)
+         (only-in racket/match match match-define)
          (only-in raft current-device-resources device-vector? dtype)
          (only-in raft/unsafe deposit->list)
          (only-in "forest.rkt"
@@ -60,11 +60,12 @@
 (define-codes criterion-code [mse 2] [poisson 3] [gamma 4] [inverse-gaussian 5])
 
 (define (criterion-value who criterion)
-  (if (memq criterion '(mse poisson gamma inverse-gaussian))
-      (criterion-code criterion)
-      (logic-error "~a: split-criterion: expected 'mse, 'poisson, 'gamma or 'inverse-gaussian, got ~e"
-                   who
-                   criterion)))
+  (match (criterion-code criterion)
+    [-1
+     (logic-error "~a: split-criterion: expected 'mse, 'poisson, 'gamma or 'inverse-gaussian, got ~e"
+                  who
+                  criterion)]
+    [code code]))
 
 (define/who (random-forest-regressor-fit who
                                          X

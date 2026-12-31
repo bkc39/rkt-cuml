@@ -36,6 +36,7 @@
                   list*->device-matrix
                   list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in threading ~>)
          (only-in "private/cuml-error.rkt" check-cuml-error)
          (only-in "private/forest-data.rkt" documented-forest)
          (only-in "private/forest-referee.rkt" host-forest->bytes))
@@ -138,6 +139,6 @@
   (check-equal? (format "~a" rfr)
                 "#<random-forest-regressor fitted #:n-estimators 10 #:bootstrap #f>")
   (check-equal? (score rfr Xt yr) 1.0)
-  (check-equal? (format "~a"
-                        (random-forest-regressor-result-forest (random-forest-regressor-model rfr)))
-                "#<forest-model float32 10 trees>"))
+  (check-equal?
+   (~> rfr random-forest-regressor-model random-forest-regressor-result-forest (format "~a" _))
+   "#<forest-model float32 10 trees>"))

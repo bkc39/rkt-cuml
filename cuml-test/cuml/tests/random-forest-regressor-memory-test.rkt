@@ -1,7 +1,7 @@
 #lang racket/base
 
 (require (only-in cuml/ensemble random-forest-regressor-fit random-forest-regressor-predict)
-         (only-in racket/list make-list)
+         (only-in racket/list list-set make-list)
          (only-in racket/match match-define)
          (only-in raft device-matrix)
          (only-in "private/common-data.rkt" on-vector)
@@ -19,7 +19,7 @@
   (define w (on-vector (make-list rows 0.5) 'float32))
   (define negative (on-vector (cons -1.0 (make-list (sub1 rows) 1.0)) 'float32))
   (define zeros (on-vector (make-list rows 0.0) 'float32))
-  (define with-zero (on-vector (cons 0.0 (cdr targets)) 'float32))
+  (define with-zero (on-vector (list-set targets 0 0.0) 'float32))
   (define wrong-columns (device-matrix 5 7 #:dtype 'float32))
   (define (fit #:targets [ys y] #:weights [weights w] #:split-criterion [criterion 'mse])
     (random-forest-regressor-fit X

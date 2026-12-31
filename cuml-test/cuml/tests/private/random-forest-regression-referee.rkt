@@ -3,6 +3,7 @@
 (require (only-in racket/dict in-dict)
          (only-in racket/list make-list rest)
          (only-in racket/match match match-define)
+         (only-in threading ~>)
          (only-in "common-data.rkt" columns-of)
          (only-in "random-forest-referee.rkt" exact-log visit-left visit-rows))
 
@@ -13,8 +14,6 @@
          split-gain
          threshold-gains)
 
-;; The rows of a fit in exact rationals: a vector for each column, the targets
-;; and the weights.
 (struct training (columns targets weights))
 
 (define (exact-vector xs)
@@ -25,7 +24,6 @@
             (exact-vector targets)
             (exact-vector (or weights (make-list (length targets) 1)))))
 
-;; The weight of some rows and the sum of their weighted targets.
 (struct side (weight total))
 
 ;; A value, and how far rounding may move what cuML has for it.
@@ -69,12 +67,11 @@
   (define right (rest-of all left))
   (define weight (side-weight all))
   (define mean (mean-of all))
-  (define (shared f
-            )
+  (define (over-sides f)
     (/ (+ (f left) (f right)) weight))
   (define (logs)
     (for/list ([s (in-list (list all left right))])
-      (abs (exact-log (mean-of s)))))
+      (~> s mean-of exact-log abs)))
   (define (times-log s)
     (* (side-total s) (exact-log (mean-of s))))
   (define (weighed-log s)
@@ -82,32 +79,16 @@
   (define least (min mean (mean-of left) (mean-of right)))
   (match criterion
     ['mse
-     (bounded (- (shared (lambda
-                          [s]
-                          [*
-                           (side-total s)
-                           (mean-of s)])
-                   )
-                 (* mean mean))
+     (bounded (- (over-sides (lambda (s) (* (side-total s) (mean-of s)))) (* mean mean))
               (* (+ (* 22 u) (* 8 sums)) largest magnitude))]
     ['poisson
-     (bounded (- (shared times-log
-                   )
-                 (* mean (exact-log mean)))
+     (bounded (- (over-sides times-log) (* mean (exact-log mean)))
               (* (+ (* 18 u) (* 4 sums)) magnitude (add1 (apply max (logs)))))]
     ['gamma
-     (bounded (- (exact-log mean)
-                 (shared weighed-log
-                   ))
+     (bounded (- (exact-log mean) (over-sides weighed-log))
               (+ (* 18 u (add1 (apply max (logs)))) (/ (* 4 sums magnitude) least)))]
     ['inverse-gaussian
-     (define halves
-       (shared (lambda
-                [s]
-                [/
-                 (side-weight s)
-                 (* 2 (mean-of s))])
-         ))
+     (define halves (over-sides (lambda (s) (/ (side-weight s) (* 2 (mean-of s))))))
      (bounded (- halves (/ (* 2 mean)))
               (+ (* 16 u halves) (/ (* 4 sums magnitude) (* least least))))]))
 

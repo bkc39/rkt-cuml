@@ -51,10 +51,12 @@
          fitted
          forest-bytes
          forest-params
+         options-of
          problem->fixture
          python-answers
          query-rows
          rows
+         shared-options
          sklearn-answers
          test-option-twins
          test-real-twins
@@ -93,27 +95,29 @@
 
 (define fixtures (map synthetic '(2 3 10)))
 
+(define shared-options
+  '((max-depth 3) (max-leaf-nodes 6)
+                  (max-features log2)
+                  (max-features 4)
+                  (max-features 0.7)
+                  (n-bins 5)
+                  (min-samples-leaf 4)
+                  (min-samples-leaf 0.07)
+                  (min-samples-split 11)
+                  (min-samples-split 0.19)
+                  (min-impurity-decrease 0.015625)
+                  (bootstrap #f)
+                  (max-samples 0.6)
+                  (random-state 1)
+                  (random-state 4294967295)))
+
 (define options
-  (list '()
-        '(split-criterion entropy)
-        '(max-depth 3)
-        '(max-leaf-nodes 6)
-        '(max-features log2)
-        '(max-features #f)
-        '(max-features 4)
-        '(max-features 0.7)
-        '(n-bins 5)
-        '(min-samples-leaf 4)
-        '(min-samples-leaf 0.07)
-        '(min-samples-split 11)
-        '(min-samples-split 0.19)
-        '(min-impurity-decrease 0.015625)
-        '(bootstrap #f)
-        '(max-samples 0.6)
-        '(class-weight balanced)
-        '(class-weight #hash((0 . 3.0) (1 . 0.25)))
-        '(random-state 1)
-        '(random-state 4294967295)))
+  (list* '()
+         '(split-criterion entropy)
+         '(max-features #f)
+         '(class-weight balanced)
+         '(class-weight #hash((0 . 3.0) (1 . 0.25)))
+         shared-options))
 
 (define (options-of more)
   (apply hash-set* (hasheq 'n-estimators 4) more))
@@ -235,7 +239,6 @@
     (test-case (format "~a ~a ~e~a" name dt options (if weights ", weighted" ""))
       (check dt t theirs))))
 
-;; Every size trials in turn grow as many forests.
 (define (check-own-forests all-theirs size)
   (for ([forests (in-slice size (map bytes-in all-theirs))])
     (check-equal? (length (remove-duplicates forests)) size)))

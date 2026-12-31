@@ -237,11 +237,13 @@
                      #:make make
                      #:weigh weigh))
 
+(define (sum-ranges ranges)
+  (cons (apply + (map car ranges)) (apply + (map cdr ranges))))
+
 ;; What each column's splits gain times their rows, as least and most, over the
 ;; sum of all columns'.
 (define (shares ranges)
-  (define least (apply + (map car ranges)))
-  (define most (apply + (map cdr ranges)))
+  (match-define (cons least most) (sum-ranges ranges))
   (for/list ([r (in-list ranges)])
     (match-define (cons low high) r)
     (if (zero? high)
@@ -265,8 +267,7 @@
   (define trees
     (for/list ([visits (in-list (visits-of p r))])
       (shares (tree-gains visits t criterion columns dt))))
-  (shares (for/list ([column (in-list (columns-of trees))])
-            (cons (apply + (map car column)) (apply + (map cdr column))))))
+  (shares (map sum-ranges (columns-of trees))))
 
 (define (check-importances p r weights criterion dt)
   (define-values (_ importances) (fitted-parts r))

@@ -26,7 +26,7 @@
          grown-of
          problem-rows
          real-weights
-         repeat-each
+         repeat-by-counts
          result->host-forest
          some-counts
          wide-columns
@@ -114,7 +114,6 @@
 
 (struct grown (bytes importances) #:transparent)
 
-;; Of either forest's result, its forest and its importances.
 (define (fitted-parts r)
   (match-define (or (struct* random-forest-classifier-result
                              ([forest forest] [feature-importances importances]))
@@ -130,14 +129,13 @@
 (define (check-one-forest forests)
   (check-equal? (length (remove-duplicates forests)) 1))
 
-;; The forest of a result, but for the fields of its trees that without names.
 (define (result->host-forest r #:without [without '()])
   (match-define (host-forest header trees) (~> r grown-of grown-bytes bytes->host-forest))
   (host-forest header
                (for/list ([tree (in-list trees)])
                  (hash-remove* tree without))))
 
-(define (repeat-each xs counts)
+(define (repeat-by-counts xs counts)
   (append* (for/list ([x (in-list xs)]
                       [n (in-list counts)])
              (make-list n x))))

@@ -60,29 +60,37 @@ the other two are positive.
                                          #:split-criterion 'gamma))
 ]
 
-Rounding hides the differences of targets that vary little beside their size.
-Where their standard deviation is less than about a sixteenth of their mean in
-@racket['float32], or 3e-6 of it in @racket['float64], @racket['mse] fits them
-less their median, and adds it back to the leaves: there its forests differ from
-those of Python's cuML, which fits the targets as they are. The other criteria
-refuse targets that vary less still. Targets too large or too small for their
-dtype are refused too.
+@racket['mse] fits targets that vary little beside their size less their median,
+and adds it back to the leaves. In @racket['float32] those are targets with a
+standard deviation under about 6% of their mean, or half of them within about 4%
+of their median; in @racket['float64] they are far closer. Such a forest can
+differ from that of Python's cuML.
 
-In @racket['float32], a few groups of targets far apart can still hide the
-differences within a group, and no error tells:
+Some targets are refused:
 
 @itemlist[
-@item{with a tenth or more of the targets far from the rest, @racket['poisson],
-@racket['gamma] and @racket['inverse-gaussian] may not fit the rest at all: use
-@racket['mse] or @racket['float64];}
-@item{with more than half of the targets far from the others, @racket['mse] may
-not either: use @racket['float64].}]
+@item{those that vary too little for the other criteria: use @racket['mse] or
+@racket['float64];}
+@item{those that vary so little that a sum over the trees rounds it away, with
+@racket['mse] too: use @racket['float64] or fewer trees;}
+@item{those too large or too small for their dtype: rescale them.}]
 
-The same @racket[random-state] gives the same forest when the sums of the
-targets are exact, as they are for whole numbers. Otherwise the GPU adds them in
-an order that varies: a @racket['float64] forest differs from run to run, in its
-last digits and sometimes in its splits, and a @racket['float32] one rarely
-does. Rounding the targets to a multiple of a power of two makes it repeat.}
+In @racket['float32], two kinds of targets give a poor forest and no error:
+
+@itemlist[
+@item{a tenth or more of them far from the rest, with @racket['poisson],
+@racket['gamma] or @racket['inverse-gaussian]: the forest may not fit the rest.
+Use @racket['mse] or @racket['float64].}
+@item{more than half of them far from the others, with @racket['mse]: the forest
+may not fit the others. Use @racket['float64].}]
+
+The same @racket[random-state] gives the same forest where the GPU's sums are
+exact, as those of small whole numbers are: the sums of the targets and, without
+@racket[bootstrap], of the weights and of their products with the targets.
+Elsewhere a @racket['float64] forest differs from run to run, in its last digits
+and sometimes in its splits, and a @racket['float32] one rarely does. To repeat
+it, round the targets and those weights to multiples of a power of two, such as
+1/64.}
 
 @defproc[(random-forest-regressor-params
           [base (or/c #f hash?) #f]
@@ -116,8 +124,10 @@ The hyperparameters of @racket[random-forest-regressor-fit] and
                                             [oob-prediction (or/c #f device-vector?)])]{
 
 A fitted regressor: its @tech{forest model}, of one output, and each column's
-importance, as in @racket[random-forest-classifier-result]. The last two fields
-are @racket[#f] in the result of a fit. Release @racket[forest] with
+importance, as in @racket[random-forest-classifier-result].
+@racket[oob-prediction] is for each row's mean prediction by the trees that did
+not draw it, in @racket['float64], and @racket[oob-score] for its R². Fits do not
+compute them yet: both are @racket[#f]. Release @racket[forest] with
 @racket[with-native-models]; predictions then refuse the result.
 
 @examples[#:eval ev #:label #f
