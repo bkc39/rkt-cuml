@@ -13,6 +13,15 @@
 
 namespace cumlrkt::ensemble {
 
+// The most answers, or values of X, that a prediction in batches of rows holds:
+// 16 MiB of float32 or 32 of float64.
+inline constexpr int64_t values_at_once = int64_t{1} << 22;
+
+inline int64_t rows_at_once(int64_t values_of_a_row,
+                            int64_t at_once = values_at_once) {
+  return std::max(int64_t{1}, at_once / values_of_a_row);
+}
+
 struct tree_size {
   int64_t tree;
   int64_t nodes;

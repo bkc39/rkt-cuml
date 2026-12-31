@@ -30,7 +30,7 @@ A multi-package repository in typed-racket's style: every package is
 | `cuml-manifold-lib/` | cuml-manifold-lib | `cuml/manifold` (`umap-params`, `umap-fit`, `umap-transform`, `umap-fit-transform`, the `umap-result` struct, `tsne-params`, `tsne-fit`, `tsne-fit-transform`, the `tsne-result` struct, `spectral-embedding-params`, `spectral-embedding-fit`, `spectral-embedding-fit-graph`, `spectral-embedding-fit-transform` and the `spectral-embedding-result` struct), `cuml/manifold/private/` (the bodies, their `/who` forms, `curve.rkt`'s a, b fit, `support.rkt`'s `finite-real?`, `metric-code`, `rows-of` and `boolean->int` (from `hyperparameters.rkt`), shared by UMAP, t-SNE and spectral embedding, and the loader of `libcumlrkt_manifold.so`) |
 | `cuml-linear-model-lib/` | cuml-linear-model-lib | `cuml/linear-model`: for each of `linear-regression`, `ridge`, `lasso` and `elastic-net`, its `-params` table, `-fit`, `-predict` and `-result` struct; `logistic-regression`'s table, `-fit`, `-decision-function`, `-predict`, `-predict-proba`, `-predict-log-proba` and `-result`; `mbsgd-regressor`'s table, `-fit`, `-predict` and `-result`; `mbsgd-classifier`'s table, `-fit`, `-decision-function`, `-predict` and `-result` |
 | `cuml-linear-model-lib/` (private) | cuml-linear-model-lib | `cuml/linear-model/private/`: the bodies and their `/who` forms; `glm.rkt`'s `glm-predict`, `intercept-flag`, `alpha-value` and `real-value`, shared by the linear models; `elastic-net.rkt`'s `define-cd-result`, each coordinate-descent result struct with its predict; `native.rkt`'s `linear-model-label-jobs` and `current-label-classes-job` (tests count the label jobs by parameterizing it); `mbsgd.rkt`, both MBSGD estimators over one `sgdFit` job; the loader of `libcumlrkt_linear_model.so` |
-| `cuml-ensemble-lib/` | cuml-ensemble-lib | `cuml/ensemble` (`forest-model`, a native model of its own struct type: `bytes->forest-model`, `forest-model->bytes`, `forest-model-predict`, `forest-model-predict-per-tree`, `forest-model-leaf-ids`, `forest-model-dtype`, `-n-trees`, `-n-features`, `-n-outputs`; `random-forest-classifier-params`, `-fit`, `-predict`, `-predict-proba`, `-predict-log-proba` and `-result`; `random-forest-regressor-params`, `-fit`, `-predict` and `-result`), `cuml/ensemble/private/` (the bodies; `random-forest.rkt`, the settings every random forest shares, as the fit jobs' last arguments, and the checks of X and of a result's importances; `host-bytes.rkt`, `with-host-bytes`, for bytes a job reads or writes; the loader of `libcumlrkt_ensemble.so`, which links Treelite and nvForest) |
+| `cuml-ensemble-lib/` | cuml-ensemble-lib | `cuml/ensemble` (`forest-model`, a native model of its own struct type: `bytes->forest-model`, `forest-model->bytes`, `forest-model-predict`, `forest-model-predict-per-tree`, `forest-model-leaf-ids`, `forest-model-dtype`, `-n-trees`, `-n-features`, `-n-outputs`; `random-forest-classifier-params`, `-fit`, `-predict`, `-predict-proba`, `-predict-log-proba` and `-result`; `random-forest-regressor-params`, `-fit`, `-predict` and `-result`), `cuml/ensemble/private/` (the bodies; `random-forest.rkt`, the settings every random forest shares, as the fit jobs' last arguments, and the checks of X and of a result's importances and out-of-bag results; `host-bytes.rkt`, `with-host-bytes`, for bytes a job reads or writes; the loader of `libcumlrkt_ensemble.so`, which links Treelite and nvForest) |
 | `cuml-svm-lib/` | cuml-svm-lib | `cuml/svm`: `svc-params`, `svc-fit`, `svc-decision-function`, `svc-predict` and the `svc-result` (binary) and `svc-multiclass-result` (k ≥ 3, its binary fits) structs; `#:class-weight`, `#:decision-function-shape`; `'precomputed` takes an n×n kernel matrix); `svr-params`, `svr-fit`, `svr-predict` and the `svr-result` struct (epsilon-SVR) |
 | `cuml-svm-lib/` (private) | cuml-svm-lib | `cuml/svm/private/`: `kernel.rkt` (the kernel and solver settings and their refusals), `apply.rkt` (`float-matrix`, the square check, the column check and the shared apply job), `svc.rkt` and `svr.rkt` (the bodies and `/who` forms), `svc-result.rkt` (the binary result, which `multiclass.rkt`'s guard reads), `multiclass.rkt` (the multiclass result, the problem order, class multipliers, the host vote), `native.rkt` (the loader of `libcumlrkt_svm.so`, `svm-label-jobs`, `current-label-classes-job`) |
 | `cuml-neighbors-lib/` | cuml-neighbors-lib | `cuml/neighbors`: `nearest-neighbors-params`, `nearest-neighbors-fit`, `nearest-neighbors-kneighbors`, `nearest-neighbors-kneighbors-graph`, `nearest-neighbors-radius-neighbors-graph` and the `nearest-neighbors-result` struct (brute force, ivfflat, ivfpq and rbc; the index a native model) |
@@ -117,6 +117,8 @@ the COO graph checks of spectral clustering and spectral embedding
 `largest_positive.hpp` with `common/src/largest_positive.cu`, linked into
 manifold: `make_largest_positive`, sklearn's sign rule on a row-major matrix
 in place;
+`r2.hpp` and `r2.cuh`: `r2_of`, which metrics and ensemble each compile, so that
+an out-of-bag score is `r2-score`'s bit for bit;
 `limits.hpp`: the index and squared-norm bounds; `rows.hpp` with
 `common/src/rows.cu`, linked into every family: `first_large_row`,
 `first_large_l1_row`, `total_spread`, `first_zero_row`, `first_non_finite`,
@@ -229,6 +231,13 @@ A regression's targets can spoil its forest without a word, so
 centred for every criterion, so their importances are 0. The rules and their
 margins are in `plans/layout.md`, leg E3. A new criterion needs its row in
 `criterion_of` (`forest_options.cpp`), its terms and its deviance there.
+
+With `oob-score`, `run_region` also allocates libcuml's marks, a bool for each
+row and tree, and `out_of_bag` (`forest_oob.hpp`) reads them once the forest is
+finished and before anything is published. All of it runs in the fit's turn, so
+use `then_trimmed` there and not `trimmed_when_full`, and count what it allocates
+in `oob_bytes` (`forest_fit_footprint.hpp`): `forest_oob_memory_test.cpp` compares
+that with the whole call's peak.
 
 Prediction (`forest_predict.hpp`): nvForest indexes in uint32 and returns
 garbage when a row's outputs do not fit a block's shared memory, without a
@@ -610,7 +619,8 @@ For MBSGD (`mbsgd.rkt`; the full rules are `plans/layout.md`'s L5 section):
 nix develop                        # the GPU shell; first entry provisions
 nix flake check --max-jobs 1 --cores 4   # the CI-equivalent; GPU cases print SKIP
 scripts/gpu-suite.sh               # on the GPU host: gtests (+ ASAN/UBSAN, memcheck),
-                                   #   memcheck without *DeathTest*, whose child never ends there;
+                                   #   memcheck without *DeathTest*, whose child never ends there,
+                                   #   and *TwoStreams*, which may crash it (#226);
                                    #   LD_BIND_NOW load, raco tests with the twin, the
                                    #   census; red on a SKIP not in allowed-skips.txt
 scripts/timed-tests.sh cuml-test cuml-glmnet-test   # raco test, 180 s a file, listing those over 45 s

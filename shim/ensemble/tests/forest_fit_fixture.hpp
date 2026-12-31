@@ -193,8 +193,20 @@ class fit_call {
     return host;
   }
 
+  // One for each row, or row and class.
+  [[nodiscard]] std::vector<double> oob_answers() const {
+    const rr_view& region = oob.regions[0];
+    EXPECT_EQ(region.dtype, RR_DTYPE_FLOAT64);
+    std::vector<double> host(static_cast<std::size_t>(
+        region.shape[0] * (region.rank == 2 ? region.shape[1] : 1)));
+    EXPECT_EQ(cudaMemcpy(host.data(), region.data, host.size() * sizeof(double),
+                         cudaMemcpyDeviceToHost),
+              cudaSuccess);
+    return host;
+  }
+
   void reset() {
-    for (rr_deposit* r : {&model, &importances}) {
+    for (rr_deposit* r : {&model, &importances, &oob}) {
       if (r->state == RR_DEPOSIT_FILLED) {
         r->release(r->owner);
       }
@@ -210,21 +222,23 @@ class fit_call {
     const ensemble::fit_views v = views();
     if constexpr (regresses) {
       return cuml_ensemble_random_forest_regressor_fit(
-          handle_, v.x, v.targets, v.sample_weight, &model, &importances,
+          handle_, v.x, v.targets, v.sample_weight, &model, &importances, &oob,
+          o.oob_score ? 1 : 0, o.criterion, o.n_estimators, o.max_depth,
+          o.max_leaf_nodes, o.max_features_mode, o.max_features, o.n_bins,
+          o.min_samples_leaf, o.min_samples_split, o.min_impurity_decrease,
+          o.bootstrap ? 1 : 0, o.max_samples, o.seed, o.n_streams,
+          o.max_batch_size, &dtype, &task, &n_trees, &n_features, &n_outputs,
+          &leaf_size, &opaque_bytes, &oob_value);
+    } else {
+      return cuml_ensemble_random_forest_classifier_fit(
+          handle_, v.x, v.targets, v.sample_weight, v.class_weight, &model,
+          &importances, &oob, o.oob_score ? 1 : 0, n_classes, balanced ? 1 : 0,
           o.criterion, o.n_estimators, o.max_depth, o.max_leaf_nodes,
           o.max_features_mode, o.max_features, o.n_bins, o.min_samples_leaf,
           o.min_samples_split, o.min_impurity_decrease, o.bootstrap ? 1 : 0,
           o.max_samples, o.seed, o.n_streams, o.max_batch_size, &dtype, &task,
-          &n_trees, &n_features, &n_outputs, &leaf_size, &opaque_bytes);
-    } else {
-      return cuml_ensemble_random_forest_classifier_fit(
-          handle_, v.x, v.targets, v.sample_weight, v.class_weight, &model,
-          &importances, n_classes, balanced ? 1 : 0, o.criterion,
-          o.n_estimators, o.max_depth, o.max_leaf_nodes, o.max_features_mode,
-          o.max_features, o.n_bins, o.min_samples_leaf, o.min_samples_split,
-          o.min_impurity_decrease, o.bootstrap ? 1 : 0, o.max_samples, o.seed,
-          o.n_streams, o.max_batch_size, &dtype, &task, &n_trees, &n_features,
-          &n_outputs, &leaf_size, &opaque_bytes, &empty_class);
+          &n_trees, &n_features, &n_outputs, &leaf_size, &opaque_bytes,
+          &empty_class, &oob_value);
     }
   }
 
@@ -245,6 +259,7 @@ class fit_call {
 
   rr_deposit model{};
   rr_deposit importances{};
+  rr_deposit oob{};
   int kind = 0;
   int32_t dtype = -1;
   int32_t task = -1;
@@ -254,6 +269,7 @@ class fit_call {
   int64_t leaf_size = 0;
   int64_t opaque_bytes = 0;
   int32_t empty_class = 0;
+  double oob_value = 0;
 
  private:
   rmm::device_uvector<T> x_;

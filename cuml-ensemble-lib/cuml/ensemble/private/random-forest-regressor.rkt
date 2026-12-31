@@ -5,6 +5,7 @@
          (only-in cuml/core/private/hyperparameters bound-params define-codes define-hyperparameters)
          (only-in cuml/core/private/labels weight-view/who y-targets/who)
          (only-in cuml/core/private/logic-error logic-error)
+         (only-in racket/list split-at-right)
          (only-in racket/match match match-define)
          (only-in raft current-device-resources device-vector? dtype)
          (only-in raft/unsafe deposit->list)
@@ -16,7 +17,13 @@
          (only-in "native.rkt"
                   cuml-ensemble-forest-regress-job
                   cuml-ensemble-random-forest-regressor-fit-job)
-         (only-in "random-forest.rkt" checked-importances/who feature-shape/who forest-arguments/who))
+         (only-in "random-forest.rkt"
+                  checked-importances/who
+                  checked-oob/who
+                  feature-shape/who
+                  forest-arguments/who
+                  oob-fields
+                  oob-flag/who))
 
 (provide (struct-out random-forest-regressor-result)
          random-forest-regressor-fit
@@ -31,15 +38,15 @@
     (cond
       [(not (and (forest-model? forest) (= (forest-model-n-outputs forest) 1)))
        (logic-error "~a: forest: expected a forest-model of one output, got ~e" name forest)]
-      [(not (or (not score) (flonum? score)))
-       (logic-error "~a: oob-score: expected a flonum or #f, got ~e" name score)]
-      [(and score (not (and (device-vector? prediction) (eq? (dtype prediction) 'float64))))
-       (logic-error "~a: oob-prediction: expected a device-vector of float64, got ~e"
-                    name
-                    prediction)]
-      [(and prediction (not score))
-       (logic-error "~a: oob-prediction: expected #f without an oob-score, got ~e" name prediction)]
-      [else (values forest (checked-importances/who name forest importances) score prediction)])))
+      [else
+       (define-values (oob-score oob-prediction)
+         (checked-oob/who name
+                          score
+                          'oob-prediction
+                          prediction
+                          (and (device-vector? prediction) (eq? (dtype prediction) 'float64))
+                          "a device-vector of float64"))
+       (values forest (checked-importances/who name forest importances) oob-score oob-prediction)])))
 
 (define-hyperparameters random-forest-regressor-params
   [n-estimators 100]
@@ -53,6 +60,7 @@
   [min-impurity-decrease 0.0]
   [bootstrap #t]
   [max-samples 1.0]
+  [oob-score #f]
   [random-state 0]
   [n-streams 4]
   [max-batch-size 4096])
@@ -75,12 +83,14 @@
                                          #:resources [resources (current-device-resources)])
   (match-define (list rows columns) (feature-shape/who who X))
   (define criterion (criterion-value who split-criterion))
-  (define arguments
-    (forest-arguments/who who (bound-params random-forest-regressor-params) rows columns))
+  (define params (bound-params random-forest-regressor-params))
+  (define arguments (forest-arguments/who who params rows columns))
+  (define oob (oob-flag/who who params))
   (y-targets/who who X y)
   (define w (weight-view/who who sample-weight))
   (define model-out (deposit-for/who who resources))
   (define importances-out (deposit-for/who who resources))
+  (define oob-out (deposit-for/who who resources))
   (define (fit)
     (apply cuml-ensemble-random-forest-regressor-fit-job
            who
@@ -90,11 +100,15 @@
            w
            model-out
            importances-out
+           oob-out
+           oob
            criterion
            arguments))
-  (define forest (forest-model-of/who who model-out fit))
+  (define-values (facts scores) (split-at-right (call-with-values fit list) 1))
+  (match-define (list score) scores)
+  (define forest (forest-model-of/who who model-out (lambda () (apply values facts))))
   (match-define (list importances) (deposit->list importances-out))
-  (random-forest-regressor-result forest importances #f #f))
+  (apply random-forest-regressor-result forest importances (oob-fields oob score oob-out)))
 
 (define/who (random-forest-regressor-predict who
                                              result

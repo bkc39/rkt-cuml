@@ -20,14 +20,16 @@
 (define columns 4)
 (define mse 2)
 
-(define sound (cons mse (forest-arguments/who 'fit (random-forest-regressor-params) rows columns)))
+(define names (cons 'oob-score argument-names))
+
+(define sound (list* 0 mse (forest-arguments/who 'fit (random-forest-regressor-params) rows columns)))
 
 (define ((run-fit #:weights [weights #f]) changes)
   (match-define (regression features targets) (grid-regression rows 1))
   (run-fit-job
    cuml-ensemble-random-forest-regressor-fit-job
    (list (on-matrix features 'float32) (on-vector targets 'float32) (on-vector weights 'float32))
-   (changed-arguments argument-names sound changes)))
+   (changed-arguments names sound changes)))
 
 (define criterion-refusals
   '(["split-criterion: unknown code 1" (split-criterion . 1)] ["split-criterion: unknown code 6"

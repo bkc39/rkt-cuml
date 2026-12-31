@@ -23,9 +23,9 @@
                   y-kind/who
                   y-rows/who)
          (only-in cuml/core/private/logic-error logic-error)
-         (only-in racket/list drop-right last)
+         (only-in racket/list rest split-at-right)
          (only-in racket/match match match-define struct*)
-         (only-in raft current-device-resources list->device-vector)
+         (only-in raft current-device-resources device-matrix? dtype list->device-vector shape)
          (only-in raft/unsafe deposit->list)
          (only-in "forest.rkt"
                   forest-model-n-outputs
@@ -36,7 +36,13 @@
                   cuml-ensemble-forest-classify-job
                   cuml-ensemble-random-forest-classifier-fit-job
                   ensemble-label-jobs)
-         (only-in "random-forest.rkt" checked-importances/who feature-shape/who forest-arguments/who))
+         (only-in "random-forest.rkt"
+                  checked-importances/who
+                  checked-oob/who
+                  feature-shape/who
+                  forest-arguments/who
+                  oob-fields
+                  oob-flag/who))
 
 (provide (struct-out random-forest-classifier-result)
          random-forest-classifier-fit
@@ -49,9 +55,10 @@
          random-forest-classifier-predict-proba/who
          random-forest-classifier-predict/who)
 
-(struct random-forest-classifier-result (forest classes label-kind feature-importances)
+(struct random-forest-classifier-result
+        (forest classes label-kind feature-importances oob-score oob-decision-function)
   #:guard
-  (lambda (forest classes kind importances name)
+  (lambda (forest classes kind importances score proba name)
     (cond
       [(not (forest-model? forest))
        (logic-error "~a: forest: expected a forest-model, got ~e" name forest)]
@@ -68,7 +75,23 @@
                     (length classes))]
       [(not (increasing-classes? kind classes))
        (logic-error "~a: classes: expected distinct labels in increasing order, got ~e" name classes)]
-      [else (values forest classes kind (checked-importances/who name forest importances))]))
+      [else
+       (define n-classes (length classes))
+       (define-values (oob-score oob-decision-function)
+         (checked-oob/who name
+                          score
+                          'oob-decision-function
+                          proba
+                          (and (device-matrix? proba)
+                               (eq? (dtype proba) 'float64)
+                               (equal? (rest (shape proba)) (list n-classes)))
+                          (format "a device-matrix of float64, ~a columns wide" n-classes)))
+       (values forest
+               classes
+               kind
+               (checked-importances/who name forest importances)
+               oob-score
+               oob-decision-function)]))
   #:property prop:label-codes
   (lambda (who result y resources)
     (match-define (struct* random-forest-classifier-result ([classes classes] [label-kind kind]))
@@ -87,6 +110,7 @@
   [min-impurity-decrease 0.0]
   [bootstrap #t]
   [max-samples 1.0]
+  [oob-score #f]
   [class-weight #f]
   [random-state 0]
   [n-streams 4]
@@ -109,8 +133,9 @@
   (match-define (list rows columns) (feature-shape/who who X))
   (define kind (y-kind/who who y))
   (define criterion (criterion-value who split-criterion))
-  (define arguments
-    (forest-arguments/who who (bound-params random-forest-classifier-params) rows columns))
+  (define params (bound-params random-forest-classifier-params))
+  (define arguments (forest-arguments/who who params rows columns))
+  (define oob (oob-flag/who who params))
   (define cw (class-weight-value/who who class-weight))
   (define w (weight-view/who who sample-weight))
   (y-rows/who who rows y)
@@ -122,6 +147,7 @@
                               #:resources resources)))
   (define model-out (deposit-for/who who resources))
   (define importances-out (deposit-for/who who resources))
+  (define oob-out (deposit-for/who who resources))
   (define (fit)
     (apply cuml-ensemble-random-forest-classifier-fit-job
            who
@@ -132,19 +158,24 @@
            weights
            model-out
            importances-out
+           oob-out
+           oob
            (length classes)
            (boolean->int (eq? cw 'balanced))
            criterion
            arguments))
-  (define (checked-fit)
-    (define answers (call-with-values fit list))
-    (define weightless (last answers))
-    (unless (= weightless -1)
-      (logic-error "~a: y: class ~e has no weight" who (list-ref classes weightless)))
-    (apply values (drop-right answers 1)))
-  (define forest (forest-model-of/who who model-out checked-fit))
+  (define-values (facts others) (split-at-right (call-with-values fit list) 2))
+  (match-define (list weightless score) others)
+  (unless (= weightless -1)
+    (logic-error "~a: y: class ~e has no weight" who (list-ref classes weightless)))
+  (define forest (forest-model-of/who who model-out (lambda () (apply values facts))))
   (match-define (list importances) (deposit->list importances-out))
-  (random-forest-classifier-result forest classes kind importances))
+  (apply random-forest-classifier-result
+         forest
+         classes
+         kind
+         importances
+         (oob-fields oob score oob-out)))
 
 (define (classified who result X mode resources)
   (unless (random-forest-classifier-result? result)

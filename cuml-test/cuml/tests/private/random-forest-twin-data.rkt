@@ -46,9 +46,11 @@
          answers
          bytes-in
          check-own-forests
+         check-python
          check-python-twins
          doubled-rows
          fitted
+         fixtures
          forest-bytes
          forest-params
          options-of

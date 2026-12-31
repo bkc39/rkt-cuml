@@ -55,11 +55,14 @@ for t in "${gtests[@]}"; do
     "$CUML_SHIM_SANITIZED_TESTS/$(basename "$t")" --gtest_brief=1 | tee -a "$log"
 done
 
+# A death test's child never ends under memcheck. A fit whose trees grow in two
+# streams may crash it after "0 errors" (#226), so the out-of-bag tests have one
+# stream, but for those named TwoStreams.
 echo "== shim gtests under compute-sanitizer memcheck"
 for t in "${gtests[@]}"; do
   compute-sanitizer --tool memcheck --leak-check full --error-exitcode 1 \
     --report-api-errors explicit "$t" --gtest_brief=1 \
-    --gtest_filter='-*DeathTest*' | tee -a "$log"
+    --gtest_filter='-*DeathTest*:*TwoStreams*' | tee -a "$log"
 done
 
 echo "== LD_BIND_NOW load of each staged shim"

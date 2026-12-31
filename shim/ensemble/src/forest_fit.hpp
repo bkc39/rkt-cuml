@@ -29,6 +29,8 @@ template <typename T>
 struct fitted {
   std::unique_ptr<treelite::Model> model;
   std::vector<T> importances;
+  // Which rows each tree drew, a tree after another; empty unless asked for.
+  buffer<bool> drawn;
 };
 
 inline raft::handle_t with_streams(const raft::handle_t& handle,
@@ -75,11 +77,15 @@ void add_to_leaves(treelite::Model& model, T centre) {
 }
 
 // libcuml grows the trees in an OpenMP region that catches nothing
-// (randomforest.cuh:518): whatever it throws there ends the process.
+// (randomforest.cuh:518): whatever it throws there ends the process. Returns
+// which rows each tree drew.
 template <typename T, typename L>
-void run_region(const raft::handle_t& handle, const training<T, L>& t,
-                TreeliteModelHandle* model, T* importances) {
+buffer<bool> run_region(const raft::handle_t& handle, const training<T, L>& t,
+                        TreeliteModelHandle* model, T* importances) {
   const buffer<T> centred = centred_targets(handle, t);
+  buffer<bool> drawn = scratch<bool>(marks(t.size), stream_of(handle));
+  settle(handle);
+  bool* const marked = drawn.is_empty() ? nullptr : drawn.data();
   // cuML declares its inputs mutable and reads them alone.
   T* const x = const_cast<T*>(t.x);
   const double* const weights =
@@ -90,14 +96,15 @@ void run_region(const raft::handle_t& handle, const training<T, L>& t,
   if constexpr (std::is_integral_v<L>) {
     L* const targets = const_cast<L*>(t.targets);
     ML::fit_treelite(handle, model, x, n, d, targets,
-                     static_cast<int>(t.size.outputs), t.params, nullptr,
+                     static_cast<int>(t.size.outputs), t.params, marked,
                      importances, level, weights, t.row_major);
   } else {
     L* const targets =
         t.centre ? const_cast<L*>(centred.data()) : const_cast<L*>(t.targets);
-    ML::fit_treelite(handle, model, x, n, d, targets, t.params, nullptr,
+    ML::fit_treelite(handle, model, x, n, d, targets, t.params, marked,
                      importances, level, weights, t.row_major);
   }
+  return drawn;
 }
 
 template <typename T, typename L>
@@ -105,10 +112,11 @@ fitted<T> grow(
     const raft::handle_t& handle, const training<T, L>& t,
     const host_resource& pinned = rmm::mr::pinned_host_memory_resource{}) {
   const raft::handle_t own = with_streams(handle, t.size.streams);
-  fitted<T> out{nullptr, std::vector<T>(static_cast<std::size_t>(t.size.d))};
+  fitted<T> out{nullptr, std::vector<T>(static_cast<std::size_t>(t.size.d)),
+                scratch<bool>(0, stream_of(handle))};
   TreeliteModelHandle model = nullptr;
   require_room(own, t.size, pinned);
-  run_region(own, t, &model, out.importances.data());
+  out.drawn = run_region(own, t, &model, out.importances.data());
   out.model.reset(static_cast<treelite::Model*>(model));
   settle_streams(own, t.size.streams);
   if (t.centre) {

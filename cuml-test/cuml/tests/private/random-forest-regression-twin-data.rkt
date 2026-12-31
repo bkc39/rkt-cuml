@@ -31,9 +31,12 @@
          fitted
          python-answers
          regression->fixture
+         score-bound
+         synthetic
          test-option-twins
          test-real-twins
-         test-weighted-twins)
+         test-weighted-twins
+         trial-of)
 
 (define (regression->fixture name p query)
   (match-define (regression features targets) p)

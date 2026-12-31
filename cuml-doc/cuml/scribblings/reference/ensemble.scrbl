@@ -143,6 +143,7 @@ copy
           [#:min-impurity-decrease min-impurity-decrease (and/c rational? (>=/c 0)) 0.0]
           [#:bootstrap bootstrap boolean? #t]
           [#:max-samples max-samples #,share 1.0]
+          [#:oob-score oob-score boolean? #f]
           [#:class-weight class-weight (or/c #f 'balanced hash?) #f]
           [#:random-state random-state (or/c #f (integer-in 0 18446744073709551615)) 0]
           [#:n-streams n-streams #,int32-count 4]
@@ -186,6 +187,17 @@ order that varies, unless every sum is exact.
 (eval:error (random-forest-classifier-fit Xt yt #:max-features 3))
 ]
 
+With @racket[oob-score], each row is also predicted by the trees that did not
+draw it, an estimate of the error on new rows. It needs @racket[bootstrap], and
+a byte of GPU memory for each row and tree during the fit. A fit whose trees
+all drew every row is refused.
+
+@examples[#:eval ev #:label #f
+(define o (random-forest-classifier-fit Xt yt #:n-estimators 50 #:oob-score #t))
+(random-forest-classifier-result-oob-score o)
+(device-matrix->list* (random-forest-classifier-result-oob-decision-function o))
+]
+
 Fits on one GPU run one at a time. Each stream holds a histogram for every node
 of its batch, so memory grows with @racket[n-streams], @racket[max-batch-size],
 @racket[n-bins] and the classes. The fit reserves what it needs first, and is
@@ -210,6 +222,7 @@ memory meanwhile, ends the process.}
           [#:min-impurity-decrease min-impurity-decrease (and/c rational? (>=/c 0)) 0.0]
           [#:bootstrap bootstrap boolean? #t]
           [#:max-samples max-samples #,share 1.0]
+          [#:oob-score oob-score boolean? #f]
           [#:class-weight class-weight (or/c #f 'balanced hash?) #f]
           [#:random-state random-state (or/c #f (integer-in 0 18446744073709551615)) 0]
           [#:n-streams n-streams #,int32-count 4]
@@ -221,7 +234,9 @@ The hyperparameters of @racket[random-forest-classifier-fit] and
 @defstruct*[random-forest-classifier-result ([forest forest-model?]
                                              [classes list?]
                                              [label-kind any/c]
-                                             [feature-importances device-vector?])]{
+                                             [feature-importances device-vector?]
+                                             [oob-score (or/c #f flonum?)]
+                                             [oob-decision-function (or/c #f device-matrix?)])]{
 
 A fitted classifier: its @tech{forest model}, whose outputs are the classes in
 order; the sorted distinct labels; and each column's share of the impurity that
@@ -229,6 +244,12 @@ its splits removed, averaged over the trees. The shares sum to 1, or are all 0
 if no tree has a split; they count rows, not weights. @racket[label-kind] is
 opaque. Release @racket[forest] with @racket[with-native-models]; predictions
 then refuse the result.
+
+With @racket[#:oob-score], also the mean probabilities from the trees that did
+not draw each row, a row-major @racket['float64] matrix, and the share of rows
+whose largest one is their class; otherwise both are @racket[#f]. A row that
+every tree drew has @racket[+nan.0] and does not count in the score. The score
+ignores the sample weights.
 
 @examples[#:eval ev #:label #f
 (random-forest-classifier-result-classes r)
@@ -296,6 +317,7 @@ The probabilities' natural logarithms; @racket[-inf.0] where one is 0.
           [#:min-impurity-decrease min-impurity-decrease (and/c rational? (>=/c 0)) 0.0]
           [#:bootstrap bootstrap boolean? #t]
           [#:max-samples max-samples #,share 1.0]
+          [#:oob-score oob-score boolean? #f]
           [#:class-weight class-weight (or/c #f 'balanced hash?) #f]
           [#:random-state random-state (or/c #f (integer-in 0 18446744073709551615)) 0]
           [#:n-streams n-streams #,int32-count 4]

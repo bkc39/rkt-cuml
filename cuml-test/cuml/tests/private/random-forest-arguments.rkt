@@ -32,7 +32,8 @@
                     max-batch-size))
 
 (define argument-refusals
-  '(["split-criterion: unknown code 71" (split-criterion . 71)]
+  '(["oob-score: given without bootstrap" (oob-score . 1) (bootstrap . 0)]
+    ["split-criterion: unknown code 71" (split-criterion . 71)]
     ["n-estimators: expected at least 1, got -72" (n-estimators . -72)]
     ["max-depth: expected at least 1, or -1 for no limit, got -73" (max-depth . -73)]
     ["max-leaf-nodes: expected at least 2, or -1 for no limit, got -74" (max-leaf-nodes . -74)]
@@ -53,14 +54,13 @@
     (match-define (cons name v) change)
     (list-set arguments (index-of names name) v)))
 
-;; data and arguments are what job takes before and after its two deposits.
+;; data and arguments are what job takes before and after its three deposits.
 (define (run-fit-job job data arguments)
   (define resources (current-device-resources))
-  (apply
-   job
-   'fit
-   resources
-   (append data (list (deposit-for/who 'fit resources) (deposit-for/who 'fit resources)) arguments)))
+  (define deposits
+    (for/list ([_ (in-range 3)])
+      (deposit-for/who 'fit resources)))
+  (apply job 'fit resources (append data deposits arguments)))
 
 (define (check-argument-refusals refusals run)
   (for ([refusal (in-list refusals)])

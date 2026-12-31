@@ -125,6 +125,8 @@
                     view
                     deposit
                     deposit
+                    deposit
+                    _int32
                     _int32
                     _int32
                     _int32
@@ -149,7 +151,8 @@
                     (out _int64)
                     (out _int64)
                     (out _int64)
-                    (out _int32))
+                    (out _int32)
+                    (out _double))
             #:exn exn:fail:cuml)
 
 (define-job cuml-ensemble-random-forest-regressor-fit-job
@@ -160,6 +163,8 @@
                     view
                     deposit
                     deposit
+                    deposit
+                    _int32
                     _int32
                     _int32
                     _int32
@@ -181,7 +186,8 @@
                     (out _int64)
                     (out _int64)
                     (out _int64)
-                    (out _int64))
+                    (out _int64)
+                    (out _double))
             #:exn exn:fail:cuml)
 
 (define-job cuml-ensemble-label-classes-job

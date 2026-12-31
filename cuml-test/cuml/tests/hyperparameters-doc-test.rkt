@@ -205,6 +205,7 @@
                  min-impurity-decrease
                  bootstrap
                  max-samples
+                 oob-score
                  class-weight
                  random-state
                  n-streams

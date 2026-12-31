@@ -21,6 +21,7 @@ struct forest_options {
   uint64_t seed;
   int32_t n_streams;
   int32_t max_batch_size;
+  bool oob_score = false;
 };
 
 inline constexpr int32_t no_limit = -1;

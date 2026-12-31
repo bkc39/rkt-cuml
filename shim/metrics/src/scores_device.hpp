@@ -3,22 +3,14 @@
 #include <cstdint>
 #include <cuda/stream>
 
-namespace cumlrkt::metrics {
+#include "cumlrkt/r2.hpp"
 
-struct sample_weights {
-  const float* single;
-  const double* wide;
-  int exponent;
-};
+namespace cumlrkt::metrics {
 
 struct matched {
   double correct;
   double total;
 };
-
-template <typename T, typename P>
-double r2_of(const T* y, const P* p, int64_t n, sample_weights w,
-             cuda::stream_ref stream);
 
 template <typename T, typename P>
 double squared_error_of(const T* y, const P* p, int64_t n, int64_t d,
