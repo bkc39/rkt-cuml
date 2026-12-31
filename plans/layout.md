@@ -4230,3 +4230,78 @@ The probes ran on a 3090 Ti against libcuml 26.8.0, cuVS 26.8.1, Python cuML 26.
   weights as given, as scikit-learn; the owner decides whether to follow.
 - **Re-pinned values.** The guide's values, the 23 HDBSCAN clusters and the spectral labels that this
   bump changed were compared with Python cuML 26.12 on the same data, and match.
+
+## Decisions recorded in leg E0 (#196): Treelite, nvForest and the ensemble scaffold
+
+A fitted forest is a `treelite::Model*` that libcuml's own copy of Treelite
+built. Python cuML serializes it with a second static copy, reloads the bytes
+in the `treelite` wheel's library and notes that passing the handle itself
+"only works if ABI compatible" (`randomforest_common.pyx`). E0 asked whether
+our copy may read and free libcuml's handle.
+
+### Verdict
+
+It may, while both copies are the same Treelite version. Measured on the
+3090 Ti, libcuml 26.12.00, Treelite 4.8.1, nvForest 26.12.00:
+
+| Question | Evidence |
+|---|---|
+| Version | cuML's and nvForest's `get_treelite.cmake` both pin tag 4.8.1 (79c2fe2); the model libcuml returns is stamped 4.8.1 |
+| Layout | the size and offset of every field of `Model`, `ModelPreset`, `Tree` and `ContiguousArray` agree under GCC 14 and 15, C++17 and C++20; `sizeof(Model)` is 320, and libcuml allocates 320 bytes for one |
+| C++ ABI | libcuml, libnvforest and the wheel's libtreelite are all built by Red Hat GCC 14.2.1 with the `__cxx11` strings; our shims by GCC 15.3 with the same |
+| Allocator | every library imports `malloc`, `free` and `operator new`/`delete`, and defines none, so there is one heap. `~Model` is virtual, so our `TreeliteFreeModel` runs libcuml's destructor |
+| Exceptions | Treelite's C API returns −1 on junk or truncated bytes and leaves the handle null; libcuml's `raft::exception` and nvForest's `type_error` and `model_import_error` are caught in our code |
+| Round trip | classification with 2 and 3 classes and regression, float32 and float64: serialize, free, reload, import, predict. The reloaded forest's bytes and predictions equal the original's bit for bit |
+| Python cuML | Python 26.12 loading the same bytes gives the same predictions, per-tree outputs and leaf ids, bit for bit (24 models). An independent Python fit gives the same bytes, importances and SHAP values too, float64 regression aside (below) |
+| Reverse | libcuml's `extract_path_info` and `gpu_treeshap` read a forest our Treelite reloaded |
+| ASAN, UBSAN | clean, leak check included, against the wheel's library and against a Treelite built from source under the same sanitizers. Leaking one handle on purpose is reported, so the leak check sees across the libraries |
+
+`shim/ensemble/tests/treelite_*_test.cpp` keep the round trip, the reverse
+crossing, single-leaf forests and the refusals, plain and sanitized.
+
+### Rules for E1 and later
+
+- `TreeliteSerializeModelToBytes` and `TreeliteDumpAsJSON` return a buffer
+  owned by the calling thread and overwritten by its next call: copy it
+  before the job returns.
+- **libcuml aborts the process when an exception leaves its tree builder.**
+  `randomforest.cuh:518` grows the trees in an OpenMP region with no `catch`.
+  Two ways in were hit: a handle without a stream pool, and running out of
+  device memory (`rmm::out_of_memory`, exit 134). The handle libraftrkt
+  gives has no pool, so a fit runs on a copy of it with one
+  (`with_stream_pool` in the fixture). Out of memory cannot be caught from
+  outside.
+- **Two OpenMP runtimes are mapped, and that is harmless.** The Treelite
+  wheel carries `libgomp-e985bcbb`, the RAPIDS wheels `libgomp-ab7583be`:
+  different sonames, the same 439 versioned symbols. `LD_DEBUG=bindings` in
+  one Racket process shows that loading the ensemble shim binds libtreelite's
+  OpenMP calls to libcuml's copy, so the wheel's is mapped and idle. With
+  libtreelite loaded alone first, each library keeps its own copy and both
+  run. Either way 10 rounds of an ivfpq and an HDBSCAN fit, then a threaded
+  Treelite prediction, match nvForest's predictions.
+- **float64 regression is not reproducible,** even with `n_streams` 1: 60
+  Python fits of one 600×8 problem gave 8 distinct tree structures and
+  predictions up to 0.118 apart. Classification and float32 regression gave
+  one model over 20 fits. A twin must compare one model's bytes, not two
+  fits.
+
+### Decisions
+
+| id | question | taken | alternative |
+|---|---|---|---|
+| E0-a | Which libtreelite | The PyPI wheel's library, pinned by hash, with the headers of the same tag: libcuml's own toolset, and how every RAPIDS library here arrives. | Build it from source (passes the same probe). `HIDE_CXX_SYMBOLS` must stay off: nvForest needs `treelite::ConcatenateModelObjects`. |
+| E0-b | nvForest's headers | Taken from the libnvforest wheel rkt-raft already pins, so library and headers cannot drift. They equal tag v26.12.00 (5502a58) but for two generated files. | Fetch the tag. |
+| E0-c | libnvforest | Nothing to add: libcuml needs it, so it is in the RAPIDS set. | |
+
+### Size and licences
+
+libnvforest.so adds nothing, as the RAPIDS set carries it already
+(22 323 280 bytes). Treelite adds 3 103 161 bytes: libtreelite.so
+2 849 872 and the wheel's own OpenMP runtime, `libgomp-e985bcbb.so.1.0.0`,
+253 289. The scaffold's `libcumlrkt_ensemble.so` is 5 818 440 bytes.
+A native package could drop the 253 289 by pointing libtreelite at the
+RAPIDS wheels' libgomp.
+
+To carry: Treelite and nvForest (Apache-2.0); mdspan (Apache-2.0 with LLVM
+exceptions), RapidJSON and nlohmann/json (both MIT), compiled into
+libtreelite; and libgomp (GPL-3.0 with the GCC runtime exception).

@@ -9,6 +9,7 @@
            "cuml-core-lib"
            "cuml-cluster-lib"
            "cuml-decomposition-lib"
+           "cuml-ensemble-lib"
            "cuml-linear-model-lib"
            "cuml-manifold-lib"
            "cuml-metrics-lib"
@@ -19,6 +20,7 @@
 (define implies
   '("cuml-core-lib" "cuml-cluster-lib"
                     "cuml-decomposition-lib"
+                    "cuml-ensemble-lib"
                     "cuml-linear-model-lib"
                     "cuml-manifold-lib"
                     "cuml-metrics-lib"

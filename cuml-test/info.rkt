@@ -10,6 +10,7 @@
                  "cuml-core-lib"
                  "cuml-decomposition-lib"
                  "cuml-doc"
+                 "cuml-ensemble-lib"
                  "cuml-lib"
                  "cuml-linear-model-lib"
                  "cuml-manifold-lib"

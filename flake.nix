@@ -47,6 +47,7 @@
       families = [
         "cluster"
         "decomposition"
+        "ensemble"
         "linear-model"
         "manifold"
         "metrics"
@@ -108,6 +109,10 @@
         hash = "sha256-cDOV/9HRINhqTbJD7SofnXx9Cu6EzPyeexAPWsMWZqw=";
       };
 
+      ensembleDeps = pkgs.callPackage ./nix/ensemble-deps.nix {
+        inherit (rapids) libnvforest;
+      };
+
       shim = cudaPackages.backendStdenv.mkDerivation {
         pname = "cumlrkt";
         inherit version;
@@ -125,6 +130,8 @@
           rapids
           raft.shim
           raft.raft-dev
+          ensembleDeps.treelite
+          ensembleDeps.nvforest-headers
           pkgs.gtest
         ]
         ++ cudaDevLibs;
@@ -908,6 +915,8 @@
             rapids
             raft.shim
             raft.raft-dev
+            ensembleDeps.treelite
+            ensembleDeps.nvforest-headers
             pkgs.binutils
             pkgs.clang-tools
             pkgs.cmake

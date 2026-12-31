@@ -30,6 +30,7 @@ A multi-package repository in typed-racket's style: every package is
 | `cuml-manifold-lib/` | cuml-manifold-lib | `cuml/manifold` (`umap-params`, `umap-fit`, `umap-transform`, `umap-fit-transform`, the `umap-result` struct, `tsne-params`, `tsne-fit`, `tsne-fit-transform`, the `tsne-result` struct, `spectral-embedding-params`, `spectral-embedding-fit`, `spectral-embedding-fit-graph`, `spectral-embedding-fit-transform` and the `spectral-embedding-result` struct), `cuml/manifold/private/` (the bodies, their `/who` forms, `curve.rkt`'s a, b fit, `support.rkt`'s `drawn-seed`, `finite-real?`, `metric-code`, `rows-of` and `boolean->int` (from `hyperparameters.rkt`), shared by UMAP, t-SNE and spectral embedding, and the loader of `libcumlrkt_manifold.so`) |
 | `cuml-linear-model-lib/` | cuml-linear-model-lib | `cuml/linear-model`: for each of `linear-regression`, `ridge`, `lasso` and `elastic-net`, its `-params` table, `-fit`, `-predict` and `-result` struct; `logistic-regression`'s table, `-fit`, `-decision-function`, `-predict`, `-predict-proba`, `-predict-log-proba` and `-result`; `mbsgd-regressor`'s table, `-fit`, `-predict` and `-result`; `mbsgd-classifier`'s table, `-fit`, `-decision-function`, `-predict` and `-result` |
 | `cuml-linear-model-lib/` (private) | cuml-linear-model-lib | `cuml/linear-model/private/`: the bodies and their `/who` forms; `glm.rkt`'s `glm-predict`, `flag`, `intercept-flag`, `alpha-value` and `real-value`, shared by the linear models; `elastic-net.rkt`'s `define-cd-result`, each coordinate-descent result struct with its predict; `native.rkt`'s `linear-model-label-jobs` and `current-label-classes-job` (tests count the label jobs by parameterizing it); `mbsgd.rkt`, both MBSGD estimators over one `sgdFit` job; the loader of `libcumlrkt_linear_model.so` |
+| `cuml-ensemble-lib/` | cuml-ensemble-lib | `cuml/ensemble`: the scaffold of the tree ensembles (#195), empty until #197; `cuml/ensemble/private/native.rkt` (the loader of `libcumlrkt_ensemble.so`, which links Treelite and nvForest) |
 | `cuml-svm-lib/` | cuml-svm-lib | `cuml/svm`: `svc-params`, `svc-fit`, `svc-decision-function`, `svc-predict` and the `svc-result` (binary) and `svc-multiclass-result` (k ≥ 3, its binary fits) structs; `#:class-weight`, `#:decision-function-shape`; `'precomputed` takes an n×n kernel matrix); `svr-params`, `svr-fit`, `svr-predict` and the `svr-result` struct (epsilon-SVR) |
 | `cuml-svm-lib/` (private) | cuml-svm-lib | `cuml/svm/private/`: `kernel.rkt` (the kernel and solver settings and their refusals), `apply.rkt` (`float-matrix`, the square check, the column check and the shared apply job), `svc.rkt` and `svr.rkt` (the bodies and `/who` forms), `svc-result.rkt` (the binary result, which `multiclass.rkt`'s guard reads), `multiclass.rkt` (the multiclass result, the problem order, class multipliers, the host vote), `native.rkt` (the loader of `libcumlrkt_svm.so`, `svm-label-jobs`, `current-label-classes-job`) |
 | `cuml-neighbors-lib/` | cuml-neighbors-lib | `cuml/neighbors`: `nearest-neighbors-params`, `nearest-neighbors-fit`, `nearest-neighbors-kneighbors`, `nearest-neighbors-kneighbors-graph`, `nearest-neighbors-radius-neighbors-graph` and the `nearest-neighbors-result` struct (brute force, ivfflat, ivfpq and rbc; the index a native model) |
@@ -138,6 +139,16 @@ as `CUML_SOURCE_DIR`, which `nix develop` exports; configure fails unless its
 the row weights, and `logistic_softmax.{hpp,cu}` runs it under qn's own
 L-BFGS/OWL-QN (`qn_fit`) for a weighted fit of 3 or more classes (#124); every
 other fit calls libcuml's `qnFit`.
+
+The ensemble family also links Treelite and nvForest, whose libraries and
+headers `nix/ensemble-deps.nix` supplies. Treelite must be the version
+libcuml is built with (cuML's `cpp/cmake/thirdparty/get_treelite.cmake`): a
+fitted `treelite::Model` passes from libcuml's copy of Treelite to ours, so
+its class layout must match. `treelite_crossing_test.cpp` compares the
+version libcuml stamps on a model with our headers', and
+`plans/layout.md` (leg E0) has the evidence and the rules for a handle.
+nvForest's headers come out of the wheel rkt-raft pins for `libnvforest.so`.
+A RAPIDS bump moves both.
 
 Each family exports `cuml_<family>_last_error`, `_last_error_kind`,
 `_check_abi` and `_libcuml_version`, which the shared Racket loader binds by
