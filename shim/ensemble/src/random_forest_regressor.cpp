@@ -1,0 +1,73 @@
+#include <cstdint>
+#include <raft/core/handle.hpp>
+#include <utility>
+
+#include "cumlrkt/common.hpp"
+#include "cumlrkt/ensemble.h"
+#include "cumlrkt/support.hpp"
+#include "forest_fit.hpp"
+#include "forest_fit_checks.hpp"
+#include "forest_options.hpp"
+#include "forest_publish.hpp"
+#include "raftrkt/job.hpp"
+#include "raftrkt/view.hpp"
+
+namespace {
+
+using namespace cumlrkt::ensemble;
+
+}  // namespace
+
+extern "C" {
+
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+int cuml_ensemble_random_forest_regressor_fit(
+    void* handle, const rr_view* X, const rr_view* y,
+    const rr_view* sample_weight, rr_deposit* model, rr_deposit* importances,
+    int32_t criterion, int32_t n_estimators, int32_t max_depth,
+    int32_t max_leaf_nodes, int32_t max_features_mode, double max_features,
+    int32_t n_bins, int32_t min_samples_leaf, int32_t min_samples_split,
+    double min_impurity_decrease, int32_t bootstrap, double max_samples,
+    uint64_t seed, int32_t n_streams, int32_t max_batch_size, int32_t* dtype,
+    int32_t* task, int64_t* n_trees, int64_t* n_features, int64_t* n_outputs,
+    int64_t* leaf_size, int64_t* opaque_bytes) {
+  // NOLINTEND(bugprone-easily-swappable-parameters)
+  return cumlrkt::guarded(
+      handle, {{"X", X}, {"y", y}, {"sample-weight", sample_weight}},
+      [&](const raft::handle_t& h) {
+        rr_deposit* const forest_out = raftrkt::require(model, "model");
+        rr_deposit* const importances_out =
+            raftrkt::require(importances, "importances");
+        const forest_options options{
+            .criterion = criterion,
+            .n_estimators = n_estimators,
+            .max_depth = max_depth,
+            .max_leaf_nodes = max_leaf_nodes,
+            .max_features_mode = max_features_mode,
+            .max_features = max_features,
+            .n_bins = n_bins,
+            .min_samples_leaf = min_samples_leaf,
+            .min_samples_split = min_samples_split,
+            .min_impurity_decrease = min_impurity_decrease,
+            .bootstrap = bootstrap != 0,
+            .max_samples = max_samples,
+            .seed = seed,
+            .n_streams = n_streams,
+            .max_batch_size = max_batch_size};
+        const fit_views views{X, y, sample_weight, nullptr};
+        cumlrkt::on_floats(X, "X", [&](auto tag) {
+          using T = decltype(tag);
+          fit_alone(
+              h, [&] { return checked_regression<T>(h, views, options); },
+              [&](fitted<T>&& grown) {
+                publish_fitted(h, std::move(grown), forest_out,
+                               {dtype, task, n_trees, n_features, n_outputs,
+                                leaf_size, opaque_bytes},
+                               importances_out);
+              });
+        });
+      });
+}
+
+CUMLRKT_JOB(cuml_ensemble_random_forest_regressor_fit)
+}

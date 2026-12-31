@@ -130,15 +130,15 @@ int64_t peak_of(Run&& run) {
   return meter.adaptor.get_bytes_counter().peak;
 }
 
-template <typename T>
-int64_t estimate(const ensemble::training<T, int32_t>& t) {
+template <typename T, typename L>
+int64_t estimate(const ensemble::training<T, L>& t) {
   return ensemble::total(ensemble::fit_blocks(t.size),
                          ensemble::memory::device);
 }
 
-template <typename T>
-int64_t fitted_peak(const fit_call<T>& call,
-                    const ensemble::training<T, int32_t>& checked) {
+template <typename T, typename L>
+int64_t fitted_peak(const fit_call<T, L>& call,
+                    const ensemble::training<T, L>& checked) {
   const raft::handle_t handle =
       ensemble::with_streams(call.handle(), checked.size.streams);
   std::vector<T> importances(static_cast<std::size_t>(call.shape.d));

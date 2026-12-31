@@ -7,7 +7,9 @@
 #include <format>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <raft/core/handle.hpp>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -19,6 +21,8 @@
 #include "forest_fit_footprint.hpp"
 #include "forest_fit_host.hpp"
 #include "forest_options.hpp"
+#include "forest_target_checks.hpp"
+#include "forest_targets.hpp"
 #include "forest_weights.hpp"
 #include "raftrkt/view.hpp"
 
@@ -66,6 +70,12 @@ void require_finite_features(const features<T>& f, cuda::stream_ref stream) {
         f.row_major ? i / f.d : i % f.n, f.row_major ? i % f.d : i / f.n,
         printed(static_cast<double>(read_one(f.x, i, stream)))));
   }
+}
+
+template <typename T>
+const T* weights_of(const rr_view* view, int64_t n) {
+  return view == nullptr ? nullptr
+                         : raftrkt::vector_data<T>(view, "sample-weight", n);
 }
 
 void require_codes(const int32_t* codes, int64_t n, int64_t k,
@@ -187,17 +197,37 @@ void require_scale(const weight_profile& w, bool bootstrap, const char* name) {
   }
 }
 
-int64_t rows_for(const forest_options& options, float ratio, int64_t n,
-                 const weight_profile& w, bool weighted) {
-  if (!options.bootstrap) {
-    return weighted ? w.positive : n;
+// Every row counts as 1 where there are no weights.
+template <typename T>
+weight_profile scaled_profile(const buffer<double>& weights, int64_t n,
+                              bool bootstrap, const char* name,
+                              cuda::stream_ref stream) {
+  if (weights.is_empty()) {
+    return {static_cast<double>(n), 1, n};
   }
+  const weight_profile profile = profile_of(weights.data(), n, stream);
+  require_scale<T>(profile, bootstrap, name);
+  return profile;
+}
+
+// What each tree trains on: its draws, or the rows of positive weight.
+struct tree_rows {
+  float ratio;
+  int64_t count;
+};
+
+tree_rows rows_for(const forest_options& options, int64_t n,
+                   const weight_profile& w) {
+  if (!options.bootstrap) {
+    return {1, w.positive};
+  }
+  const float ratio = rows_ratio(static_cast<float>(options.max_samples), n);
   const int64_t rows = drawn_rows(ratio, n);
   if (rows < 1) {
     throw logic_error(std::format("max-samples: {} of {} rows is none",
                                   printed(options.max_samples), n));
   }
-  return rows;
+  return {ratio, rows};
 }
 
 // Nodes of a batch hold disjoint rows, min-samples-split or more each.
@@ -235,6 +265,51 @@ void require_int_offsets(const forest_size& s) {
   }
 }
 
+template <typename L>
+constexpr int64_t bytes_of_a_bin(bool sums_weights) {
+  if constexpr (std::is_floating_point_v<L>) {
+    return sums_weights ? target_sum_and_weight_bytes : target_sum_bytes;
+  } else {
+    return sums_weights ? count_and_weight_bytes : count_bytes;
+  }
+}
+
+// The data are checked, and the options but for what depends on the rows.
+template <typename T, typename L>
+training<T, L> training_on(const raft::handle_t& handle, const features<T>& f,
+                           const L* targets, int64_t outputs,
+                           buffer<double> weights, const tree_rows& rows,
+                           const forest_options& options, float columns,
+                           std::optional<T> centre = std::nullopt) {
+  constexpr forest_task task = std::is_floating_point_v<L>
+                                   ? forest_task::regression
+                                   : forest_task::classification;
+  const tree_grid grid{.bins = std::min(int64_t{options.n_bins}, f.n),
+                       .batch = nodes_at_once(options, rows.count),
+                       .columns_ratio = columns,
+                       .rows_ratio = rows.ratio};
+  const ML::RF_params params =
+      forest_params(options, task, grid, raftrkt::device_of(handle));
+  const bool weighted = !weights.is_empty();
+  const forest_size size{
+      .n = f.n,
+      .d = f.d,
+      .outputs = outputs,
+      .rows = rows.count,
+      .rows_held = options.bootstrap ? rows.count : f.n,
+      .columns = sampled_columns(columns, f.d),
+      .bins = grid.bins,
+      .batch = grid.batch,
+      .streams = params.n_streams,
+      .leaves = most_leaves(options, rows.count),
+      .value_bytes = sizeof(T),
+      .bin_bytes = bytes_of_a_bin<L>(weighted && !options.bootstrap),
+      .weighted_draws = weighted && options.bootstrap,
+      .copied_targets = centre.has_value()};
+  require_int_offsets(size);
+  return {f.x, targets, f.row_major, std::move(weights), params, size, centre};
+}
+
 }  // namespace
 
 template <typename T>
@@ -245,10 +320,7 @@ training<T, int32_t> checked_classification(const raft::handle_t& handle,
   const cuda::stream_ref stream = stream_of(handle);
   const features<T> f = features_of<T>(views.x);
   const auto* codes = raftrkt::vector_data<int32_t>(views.targets, "y", f.n);
-  const T* own =
-      views.sample_weight == nullptr
-          ? nullptr
-          : raftrkt::vector_data<T>(views.sample_weight, "sample-weight", f.n);
+  const T* own = weights_of<T>(views.sample_weight, f.n);
   require_at_least("n-classes", n_classes, 2);
   const int64_t k = n_classes;
   const double* class_weight =
@@ -258,7 +330,7 @@ training<T, int32_t> checked_classification(const raft::handle_t& handle,
   if (balanced && class_weight != nullptr) {
     throw logic_error("class-weight: expected none with balanced");
   }
-  require_options(options);
+  require_options(options, forest_task::classification);
   const float ratio = columns_ratio(options, f.d);
   require_host_room<T, int32_t>({.trees = options.n_estimators, .outputs = k});
 
@@ -274,39 +346,44 @@ training<T, int32_t> checked_classification(const raft::handle_t& handle,
     by_class = given_class_weights(class_weight, k, stream);
   }
   buffer<double> weights = weights_for(own, codes, by_class, f.n, stream);
-  const bool weighted = !weights.is_empty();
-  weight_profile profile{};
-  if (weighted) {
-    profile = profile_of(weights.data(), f.n, stream);
-    require_scale<T>(profile, options.bootstrap,
-                     own == nullptr ? "class-weight" : "sample-weight");
-  }
+  const weight_profile profile = scaled_profile<T>(
+      weights, f.n, options.bootstrap,
+      own == nullptr ? "class-weight" : "sample-weight", stream);
+  const tree_rows rows = rows_for(options, f.n, profile);
+  return training_on(handle, f, codes, k, std::move(weights), rows, options,
+                     ratio);
+}
 
-  const float drawn = rows_ratio(static_cast<float>(options.max_samples), f.n);
-  const int64_t rows = rows_for(options, drawn, f.n, profile, weighted);
-  const tree_grid grid{.bins = std::min(int64_t{options.n_bins}, f.n),
-                       .batch = nodes_at_once(options, rows),
-                       .columns_ratio = ratio,
-                       .rows_ratio = options.bootstrap ? drawn : 1};
-  const ML::RF_params params =
-      forest_params(options, grid, raftrkt::device_of(handle));
-  const bool sums_weights = weighted && !options.bootstrap;
-  const forest_size size{
-      .n = f.n,
-      .d = f.d,
-      .outputs = k,
-      .rows = rows,
-      .rows_held = options.bootstrap ? rows : f.n,
-      .columns = sampled_columns(ratio, f.d),
-      .bins = grid.bins,
-      .batch = grid.batch,
-      .streams = params.n_streams,
-      .leaves = most_leaves(options, rows),
-      .value_bytes = sizeof(T),
-      .bin_bytes = sums_weights ? count_and_weight_bytes : count_bytes,
-      .weighted_draws = weighted && options.bootstrap};
-  require_int_offsets(size);
-  return {f.x, codes, f.row_major, std::move(weights), params, size};
+template <typename T>
+training<T, T> checked_regression(const raft::handle_t& handle,
+                                  const fit_views& views,
+                                  const forest_options& options) {
+  const cuda::stream_ref stream = stream_of(handle);
+  const features<T> f = features_of<T>(views.x);
+  const T* y = raftrkt::vector_data<T>(views.targets, "y", f.n);
+  const T* own = weights_of<T>(views.sample_weight, f.n);
+  require_options(options, forest_task::regression);
+  const float ratio = columns_ratio(options, f.d);
+  require_host_room<T, T>({.trees = options.n_estimators, .outputs = 1});
+
+  require_finite_elements("y", y, f.n, stream);
+  require_finite_features(f, stream);
+  if (own != nullptr) {
+    static_cast<void>(require_sample_weights(own, f.n, stream));
+  }
+  buffer<double> weights = weights_for(own, nullptr, {}, f.n, stream);
+  const weight_profile profile = scaled_profile<T>(
+      weights, f.n, options.bootstrap, "sample-weight", stream);
+  const tree_rows rows = rows_for(options, f.n, profile);
+  const bool summed = !weights.is_empty() && !options.bootstrap;
+  const std::optional<T> centre =
+      checked_centre<T>({y, weights.is_empty() ? nullptr : weights.data(), f.n,
+                         profile.sum, summed},
+                        {summed ? profile.sum : static_cast<double>(rows.count),
+                         summed ? profile.least_positive : 1, rows.count},
+                        options, stream);
+  return training_on(handle, f, y, 1, std::move(weights), rows, options, ratio,
+                     centre);
 }
 
 template training<float, int32_t> checked_classification(const raft::handle_t&,
@@ -316,5 +393,11 @@ template training<float, int32_t> checked_classification(const raft::handle_t&,
 template training<double, int32_t> checked_classification(
     const raft::handle_t&, const fit_views&, int32_t, bool,
     const forest_options&);
+template training<float, float> checked_regression(const raft::handle_t&,
+                                                   const fit_views&,
+                                                   const forest_options&);
+template training<double, double> checked_regression(const raft::handle_t&,
+                                                     const fit_views&,
+                                                     const forest_options&);
 
 }  // namespace cumlrkt::ensemble

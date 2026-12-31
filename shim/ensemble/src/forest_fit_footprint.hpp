@@ -29,11 +29,15 @@ struct forest_size {
   int64_t value_bytes;
   int64_t bin_bytes;
   bool weighted_draws;
+  // Whether the fit grows from a copy of its targets.
+  bool copied_targets = false;
 };
 
-// What cuML counts in each bin of each class (bins.cuh).
+// What cuML adds up in each bin of each output (bins.cuh).
 inline constexpr int64_t count_bytes = 8;
 inline constexpr int64_t count_and_weight_bytes = 16;
+inline constexpr int64_t target_sum_bytes = 16;
+inline constexpr int64_t target_sum_and_weight_bytes = 24;
 
 inline int64_t product(std::initializer_list<int64_t> factors) {
   int64_t all = 1;
@@ -145,6 +149,11 @@ inline std::vector<block> fit_blocks(const forest_size& s) {
   const int64_t quantiles =
       sum({aligned(product({s.value_bytes, s.d, s.bins})),
            aligned(product({int64_t{sizeof(int32_t)}, s.d}))});
+  const int64_t copy =
+      s.copied_targets ? aligned(product({s.value_bytes, s.n})) : 0;
+  if (s.copied_targets) {
+    add(memory::device, on_handle, copy);
+  }
   add(memory::device, on_handle, quantiles);
   if (s.weighted_draws) {
     add(memory::device, on_handle, product({index_bytes, s.n}));
@@ -162,7 +171,7 @@ inline std::vector<block> fit_blocks(const forest_size& s) {
     add(memory::device, stream, product({s.value_bytes, nodes, s.outputs}));
     add(memory::device, stream, tree_scratch(s));
   }
-  const int64_t reused = total(blocks, memory::device) - quantiles;
+  const int64_t reused = total(blocks, memory::device) - quantiles - copy;
   if (quantile_scratch(s) > reused) {
     add(memory::device, on_handle, quantile_scratch(s) - reused);
   }
@@ -205,11 +214,11 @@ inline std::string shortfall(const forest_size& s, memory where) {
     remedies.back() = "or " + remedies.back();
   }
   return std::format(
-      "needs about {} of {} memory for {}, batches of {}, {} classes and "
-      "{}{}{}",
+      "needs about {} of {} memory for {}, batches of {}{} and {}{}{}",
       printed_bytes(bytes), where == memory::device ? "GPU" : "pinned host",
       counted_as(s.streams, "stream", "streams"),
-      counted_as(s.batch, "node", "nodes"), s.outputs,
+      counted_as(s.batch, "node", "nodes"),
+      s.outputs == 1 ? "" : std::format(", {} classes", s.outputs),
       counted_as(s.bins, "bin", "bins"), remedies.empty() ? "" : "; lower ",
       joined(remedies, remedies.size() > 2 ? ", " : " "));
 }

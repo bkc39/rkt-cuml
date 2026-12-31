@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <vector>
 
 #include "cumlrkt/ensemble.h"
+#include "cumlrkt/support.hpp"
 
 namespace cumlrkt::ensemble {
 namespace {
@@ -71,27 +73,30 @@ TEST(ForestOptions, OnlyDevice0TakesMoreThanOneStream) {
   EXPECT_EQ(streams_on(1, 1), 1);
 }
 
+constexpr int32_t many = 1'000'000;
+
+constexpr forest_options one_tree{
+    .criterion = CUML_ENSEMBLE_CRITERION_ENTROPY,
+    .n_estimators = 1,
+    .max_depth = no_limit,
+    .max_leaf_nodes = no_limit,
+    .max_features_mode = CUML_ENSEMBLE_MAX_FEATURES_RATIO,
+    .max_features = 1,
+    .n_bins = 128,
+    .min_samples_leaf = 3,
+    .min_samples_split = 5,
+    .min_impurity_decrease = 0.5,
+    .bootstrap = true,
+    .max_samples = 0.5,
+    .seed = 7,
+    .n_streams = many,
+    .max_batch_size = 4096};
+
 TEST(ForestOptions, TheStreamsThatRunAreAtMostTheTrees) {
-  constexpr int32_t many = 1'000'000;
-  const forest_options one_tree{
-      .criterion = CUML_ENSEMBLE_CRITERION_ENTROPY,
-      .n_estimators = 1,
-      .max_depth = no_limit,
-      .max_leaf_nodes = no_limit,
-      .max_features_mode = CUML_ENSEMBLE_MAX_FEATURES_RATIO,
-      .max_features = 1,
-      .n_bins = 128,
-      .min_samples_leaf = 3,
-      .min_samples_split = 5,
-      .min_impurity_decrease = 0.5,
-      .bootstrap = true,
-      .max_samples = 0.5,
-      .seed = 7,
-      .n_streams = many,
-      .max_batch_size = 4096};
   const tree_grid grid{
       .bins = 32, .batch = 9, .columns_ratio = 0.25F, .rows_ratio = 0.5F};
-  const ML::RF_params p = forest_params(one_tree, grid, 0);
+  const ML::RF_params p =
+      forest_params(one_tree, forest_task::classification, grid, 0);
   EXPECT_EQ(p.n_streams, 1);
   EXPECT_EQ(p.tree_params.max_depth, 2147483647);
   EXPECT_EQ(p.tree_params.max_leaves, -1);
@@ -106,7 +111,53 @@ TEST(ForestOptions, TheStreamsThatRunAreAtMostTheTrees) {
   EXPECT_EQ(p.seed, 7U);
   forest_options many_trees = one_tree;
   many_trees.n_estimators = many;
-  EXPECT_LE(forest_params(many_trees, grid, 0).n_streams, 4096);
+  EXPECT_LE(
+      forest_params(many_trees, forest_task::classification, grid, 0).n_streams,
+      4096);
+}
+
+struct known {
+  int32_t code;
+  ML::CRITERION criterion;
+};
+
+void expect_taken(const std::vector<known>& criteria, forest_task task) {
+  constexpr tree_grid grid{
+      .bins = 1, .batch = 1, .columns_ratio = 1, .rows_ratio = 1};
+  forest_options options = one_tree;
+  for (const known& k : criteria) {
+    options.criterion = k.code;
+    EXPECT_EQ(forest_params(options, task, grid, 0).tree_params.split_criterion,
+              k.criterion);
+  }
+}
+
+void expect_refused(int32_t code, forest_task task) {
+  forest_options options = one_tree;
+  options.criterion = code;
+  EXPECT_THROW(require_options(options, task), logic_error) << code;
+}
+
+void expect_refused(const std::vector<known>& criteria, forest_task task) {
+  for (const known& k : criteria) {
+    expect_refused(k.code, task);
+  }
+}
+
+// A criterion of the other task would end the process in cuML's region.
+TEST(ForestOptions, EachTaskTakesItsOwnCriteria) {
+  const std::vector<known> classifiers{
+      {CUML_ENSEMBLE_CRITERION_GINI, ML::GINI},
+      {CUML_ENSEMBLE_CRITERION_ENTROPY, ML::ENTROPY}};
+  const std::vector<known> regressors{
+      {CUML_ENSEMBLE_CRITERION_MSE, ML::MSE},
+      {CUML_ENSEMBLE_CRITERION_POISSON, ML::POISSON},
+      {CUML_ENSEMBLE_CRITERION_GAMMA, ML::GAMMA},
+      {CUML_ENSEMBLE_CRITERION_INVERSE_GAUSSIAN, ML::INVERSE_GAUSSIAN}};
+  expect_taken(classifiers, forest_task::classification);
+  expect_refused(regressors, forest_task::classification);
+  expect_taken(regressors, forest_task::regression);
+  expect_refused(classifiers, forest_task::regression);
 }
 
 }  // namespace

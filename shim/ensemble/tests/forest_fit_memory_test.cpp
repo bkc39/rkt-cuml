@@ -32,10 +32,13 @@ namespace {
 using ensemble::memory;
 using ensemble::total;
 
+constexpr int32_t no_classes = 0;
+
 struct problem_kind {
   bool wide;
   bool weighted;
   bool bootstrap;
+  // Or none, for a regression.
   int32_t classes;
   int32_t bins;
 };
@@ -51,7 +54,7 @@ std::vector<problem_kind> every_kind() {
   for (const bool wide : {false, true}) {
     for (const bool weighted : {false, true}) {
       for (const bool bootstrap : {false, true}) {
-        for (const int32_t classes : {2, 50}) {
+        for (const int32_t classes : {no_classes, 2, 50}) {
           for (const int32_t bins : {2, 128}) {
             kinds.push_back({wide, weighted, bootstrap, classes, bins});
           }
@@ -67,22 +70,34 @@ class ForestFitMemory : public ::testing::TestWithParam<problem_kind> {
   template <typename Check>
   static void over(Check&& check) {
     if (GetParam().wide) {
-      over_values<double>(check);
+      over_tasks<double>(check);
     } else {
-      over_values<float>(check);
+      over_tasks<float>(check);
     }
   }
 
  private:
   template <typename T, typename Check>
+  static void over_tasks(Check&& check) {
+    if (GetParam().classes == no_classes) {
+      over_values<T, T>(check);
+    } else {
+      over_values<T, int32_t>(check);
+    }
+  }
+  template <typename T, typename L, typename Check>
   static void over_values(Check&& check) {
     constexpr int32_t shallow = 6;
     constexpr double half = 0.5;
     const problem_kind& p = GetParam();
     const resources res;
+    constexpr int32_t distinct_targets = 50;
     const fit_shape noise{
-        .n = 2000, .d = 8, .k = p.classes, .learnable = false};
-    fit_call<T> call(res, noise);
+        .n = 2000,
+        .d = 8,
+        .k = p.classes == no_classes ? distinct_targets : p.classes,
+        .learnable = false};
+    fit_call<T, L> call(res, noise);
     if (p.weighted) {
       call.weigh(dyadic_weights<T>(call.shape.n));
     }
@@ -110,8 +125,9 @@ class ForestFitMemory : public ::testing::TestWithParam<problem_kind> {
 INSTANTIATE_TEST_SUITE_P(Grid, ForestFitMemory,
                          ::testing::ValuesIn(every_kind()));
 
-template <typename T>
-int64_t trial_peak(const fit_call<T>& call, const ensemble::forest_size& size) {
+template <typename T, typename L>
+int64_t trial_peak(const fit_call<T, L>& call,
+                   const ensemble::forest_size& size) {
   const raft::handle_t handle =
       ensemble::with_streams(call.handle(), size.streams);
   return peak_of([&] { ensemble::require_room(handle, size); });
@@ -129,9 +145,9 @@ TEST_P(ForestFitMemory, TheFitsPeakIsAtMostTheEstimateWhichIsTheTrials) {
   });
 }
 
-template <typename T>
-bool fits_within(const fit_call<T>& call,
-                 const ensemble::training<T, int32_t>& checked, int64_t bytes) {
+template <typename T, typename L>
+bool fits_within(const fit_call<T, L>& call,
+                 const ensemble::training<T, L>& checked, int64_t bytes) {
   const capped cap(static_cast<std::size_t>(bytes));
   try {
     static_cast<void>(ensemble::grow(call.handle(), checked));
@@ -174,11 +190,11 @@ struct histogram {
   bool weighted;
 };
 
-template <typename T>
+template <typename T, typename L>
 void expect_a_close_estimate(const histogram& h) {
   const resources res;
   const fit_shape noise{.n = 2000, .d = 12, .k = h.classes, .learnable = false};
-  fit_call<T> call(res, noise);
+  fit_call<T, L> call(res, noise);
   call.options.n_bins = h.bins;
   call.options.n_streams = 1;
   if (h.weighted) {
@@ -199,20 +215,37 @@ TEST(ForestFitEstimate, IsWithinAQuarterOfThePeakWhereHistogramsDominate) {
   for (const bool weighted : {false, true}) {
     for (const histogram& h :
          {histogram{10, 64, weighted}, histogram{3, 128, !weighted}}) {
-      expect_a_close_estimate<float>(h);
-      expect_a_close_estimate<double>(h);
+      expect_a_close_estimate<float, int32_t>(h);
+      expect_a_close_estimate<double, int32_t>(h);
     }
   }
 }
 
+// Many bins and a batch of one node, so that a regression's quantiles need less
+// than its trees.
+TEST(ForestFitEstimate, IsWithinAQuarterOfARegressionsPeak) {
+  CUMLRKT_REQUIRE_GPU();
+  for (const bool weighted : {false, true}) {
+    const histogram h{50, 128, weighted};
+    expect_a_close_estimate<float, float>(h);
+    expect_a_close_estimate<double, double>(h);
+  }
+}
+
+// Of a classifier and of a regressor, whose bins and leaves differ.
+template <typename L>
+class ForestFitLargest : public ::testing::Test {};
+using targets = ::testing::Types<int32_t, float>;
+TYPED_TEST_SUITE(ForestFitLargest, targets);
+
 // cuML gives its row buffer room for every row, copies from all of them, and
 // then keeps those of positive weight.
-TEST(ForestFitZeroWeights, TheRowsLeftOutAreCounted) {
+TYPED_TEST(ForestFitLargest, TheRowsLeftOutAreCounted) {
   CUMLRKT_REQUIRE_GPU();
   constexpr std::size_t kept = 100;
   constexpr fit_shape many_rows{.n = 10'000'000, .d = 1, .k = 2};
   const resources res;
-  fit_call<float> call(res, many_rows);
+  fit_call<float, TypeParam> call(res, many_rows);
   std::vector<float> w(many_rows.n, 0);
   std::fill_n(w.begin(), kept, 1.0F);
   call.weigh(w);
@@ -224,10 +257,43 @@ TEST(ForestFitZeroWeights, TheRowsLeftOutAreCounted) {
   EXPECT_LE(fitted_peak(call, checked), estimate(checked));
 }
 
+// The copy of a regression's targets, beside its trees and its quantiles.
+void expect_the_copy(const fit_shape& shape, int32_t bins) {
+  constexpr float far = 4096;
+  const resources res;
+  regression_call<float> call(res, shape);
+  call.options.n_bins = bins;
+  call.options.max_depth = 1;
+  call.options.max_batch_size = 1;
+  call.options.n_streams = 1;
+  call.options.max_features = 1.0F / static_cast<float>(shape.d);
+  const int64_t alone = estimate(call.checked());
+  std::vector<float> y = call.labels;
+  std::ranges::transform(y, y.begin(), [](float v) { return v + far; });
+  call.codes_like(y);
+  const auto checked = call.checked();
+  const int64_t estimated = estimate(checked);
+  const int64_t fitted = fitted_peak(call, checked);
+  EXPECT_GE(estimated, alone + (shape.n * static_cast<int64_t>(sizeof(float))));
+  EXPECT_LE(fitted, estimated);
+  EXPECT_GT(fitted, estimated * 8 / 10);
+  EXPECT_TRUE(fits_within(call, checked, estimated));
+}
+
+TEST(ForestFitCentred, TheCopyIsCounted) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr fit_shape many_rows{.n = 1'000'000, .d = 1};
+  constexpr fit_shape many_columns{.n = 100'000, .d = 200};
+  constexpr int32_t most_bins = 1024;
+  expect_the_copy(many_rows, 2);
+  expect_the_copy(many_columns, most_bins);
+}
+
 // The most that Thrust holds at once, on any stream: its buffers are bytes and
 // odd in size, and cuML's hold wider values.
-int64_t scratch_peak(const fit_call<float>& call,
-                     const ensemble::training<float, int32_t>& checked) {
+template <typename L>
+int64_t scratch_peak(const fit_call<float, L>& call,
+                     const ensemble::training<float, L>& checked) {
   const auto thrusts = [](std::size_t bytes) { return bytes % 2 == 1; };
   std::atomic<int64_t> held = 0;
   std::atomic<int64_t> most = 0;
@@ -249,12 +315,12 @@ int64_t scratch_peak(const fit_call<float>& call,
 }
 
 // The partition's scan pads each node's rows to a block of 128 threads.
-TEST(ForestFitScratch, ItGrowsWithTheNodesOfABatch) {
+TYPED_TEST(ForestFitLargest, ScratchGrowsWithTheNodesOfABatch) {
   CUMLRKT_REQUIRE_GPU();
   constexpr fit_shape noise{.n = 100'000, .d = 21, .k = 8, .learnable = false};
   constexpr int32_t every_node = 50'000;
   const resources res;
-  fit_call<float> call(res, noise);
+  fit_call<float, TypeParam> call(res, noise);
   call.options.bootstrap = false;
   call.options.n_bins = 2;
   call.options.n_streams = 1;
@@ -272,12 +338,12 @@ TEST(ForestFitScratch, ItGrowsWithTheNodesOfABatch) {
 }
 
 // The cumulative weights, and each stream's draws against them.
-TEST(ForestFitWeightedDraws, TheyAreCounted) {
+TYPED_TEST(ForestFitLargest, WeightedDrawsAreCounted) {
   CUMLRKT_REQUIRE_GPU();
   constexpr int32_t shallow = 3;
   constexpr fit_shape many_rows{.n = 100'000, .d = 2, .k = 2};
   const resources res;
-  fit_call<float> call(res, many_rows);
+  fit_call<float, TypeParam> call(res, many_rows);
   call.weigh(dyadic_weights<float>(call.shape.n));
   call.options.n_bins = 4;
   call.options.max_batch_size = 1;
@@ -293,11 +359,11 @@ TEST(ForestFitWeightedDraws, TheyAreCounted) {
 }
 
 // With many columns and few nodes the quantiles need more than the trees.
-TEST(ForestFitQuantiles, TheirScratchIsCounted) {
+TYPED_TEST(ForestFitLargest, TheQuantilesScratchIsCounted) {
   CUMLRKT_REQUIRE_GPU();
   constexpr fit_shape many_columns{.n = 600, .d = 500, .k = 2};
   const resources res;
-  fit_call<float> call(res, many_columns);
+  fit_call<float, TypeParam> call(res, many_columns);
   call.options.max_batch_size = 1;
   call.options.max_depth = 4;
   const auto checked = call.checked();
@@ -332,6 +398,22 @@ TEST(ForestFitRefusal, TooLittleMemoryIsAnOutOfMemoryAndTheNextFitWorks) {
               "needs about 64.6 MiB of GPU memory for 2 streams, batches of 64 "
               "nodes, 50 classes and 128 bins; lower #:n-streams, "
               "#:max-batch-size below 64, or #:n-bins");
+    EXPECT_EQ(call.kind, RR_ERROR_OOM);
+  }
+  EXPECT_EQ(call.run(), "accepted");
+}
+
+TEST(ForestFitRefusal, ARegressorIsToldOfNoClasses) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr fit_shape many_targets{.n = 2000, .d = 8, .k = 50};
+  const resources res;
+  regression_call<float> call(res, many_targets);
+  {
+    const capped cap(std::size_t{1} << 20);
+    EXPECT_EQ(call.run(),
+              "needs about 40.1 MiB of GPU memory for 2 streams, batches of "
+              "1000 nodes and 128 bins; lower #:n-streams, #:max-batch-size "
+              "below 1000, or #:n-bins");
     EXPECT_EQ(call.kind, RR_ERROR_OOM);
   }
   EXPECT_EQ(call.run(), "accepted");

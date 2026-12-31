@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cuml/ensemble/randomforest.hpp>
 #include <format>
+#include <optional>
 #include <raft/core/handle.hpp>
 
 #include "cumlrkt/support.hpp"
@@ -16,6 +17,7 @@ struct fit_views {
   const rr_view* x;
   const rr_view* targets;
   const rr_view* sample_weight;
+  // Null for a regression.
   const rr_view* class_weight;
 };
 
@@ -29,6 +31,8 @@ struct training {
   buffer<double> weights;
   ML::RF_params params;
   forest_size size;
+  // What a regression's targets are to be less, and its leaves more.
+  std::optional<T> centre;
 };
 
 // Balanced weights that this class has none to share. Its label is the
@@ -51,5 +55,10 @@ training<T, int32_t> checked_classification(const raft::handle_t& handle,
                                             const fit_views& views,
                                             int32_t n_classes, bool balanced,
                                             const forest_options& options);
+
+template <typename T>
+training<T, T> checked_regression(const raft::handle_t& handle,
+                                  const fit_views& views,
+                                  const forest_options& options);
 
 }  // namespace cumlrkt::ensemble

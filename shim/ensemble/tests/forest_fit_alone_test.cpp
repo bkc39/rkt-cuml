@@ -115,6 +115,8 @@ class meeting {
   std::atomic<bool> first_done_ = false;
 };
 
+// The second fit's targets are codes or a regression's.
+template <typename L>
 [[noreturn]] void run_two_fits() {
   constexpr fit_shape histograms{
       .n = 2000, .d = 12, .k = 20, .learnable = false};
@@ -129,7 +131,7 @@ class meeting {
   first.options.n_bins = bins;
   first.options.max_batch_size = batch;
   first.options.n_streams = 1;
-  fit_call<float> second(second_resources, many_rows);
+  fit_call<float, L> second(second_resources, many_rows);
   second.weigh(std::vector<float>(many_rows.n, 1));
   second.options.bootstrap = false;
   second.options.n_bins = 2;
@@ -185,14 +187,20 @@ TEST(ForestFitAlone, TheForestIsPublishedUnderTheLock) {
   EXPECT_EQ(got, (std::vector<bool>{false, true}));
 }
 
+constexpr const char* one_after_the_other =
+    "room for one: 1; the second waited: 1; the first: accepted; the second: "
+    "accepted";
+
 // In a process of its own, as an allocation that fails in cuML's region ends
 // it.
 TEST(ForestFitAloneDeathTest, ASecondFitsChecksWaitForTheFirstFit) {
   CUMLRKT_REQUIRE_GPU();
-  expect_in_a_child(
-      run_two_fits,
-      "room for one: 1; the second waited: 1; the first: accepted; the second: "
-      "accepted");
+  expect_in_a_child(run_two_fits<int32_t>, one_after_the_other);
+}
+
+TEST(ForestFitAloneDeathTest, ARegressorWaitsForAClassifier) {
+  CUMLRKT_REQUIRE_GPU();
+  expect_in_a_child(run_two_fits<float>, one_after_the_other);
 }
 
 }  // namespace
