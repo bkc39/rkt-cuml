@@ -4,6 +4,8 @@
                   native-model-released?
                   random-forest-classifier
                   random-forest-classifier-model
+                  random-forest-regressor
+                  random-forest-regressor-model
                   with-native-models)
          (only-in cuml/ensemble
                   bytes->forest-model
@@ -20,12 +22,21 @@
                   random-forest-classifier-predict-proba
                   random-forest-classifier-result-classes
                   random-forest-classifier-result-feature-importances
-                  random-forest-classifier-result-forest)
+                  random-forest-classifier-result-forest
+                  random-forest-regressor-fit
+                  random-forest-regressor-predict
+                  random-forest-regressor-result-feature-importances
+                  random-forest-regressor-result-forest)
          (only-in cuml/estimator fit fitted? predict score)
          (only-in racket/file file->bytes)
          (only-in rackunit check-equal? check-true check-within test-case)
-         (only-in raft device-matrix->list* device-vector->list list*->device-matrix)
+         (only-in raft
+                  device-matrix->list*
+                  device-vector->list
+                  list*->device-matrix
+                  list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in threading ~>)
          (only-in "private/cuml-error.rkt" check-cuml-error)
          (only-in "private/forest-data.rkt" documented-forest)
          (only-in "private/forest-referee.rkt" host-forest->bytes))
@@ -101,3 +112,33 @@
                     "predict: model: expected a live model, got a released one"
                     (lambda () (predict rf Xt)))
   (check-true (fitted? (fit rf Xt yt))))
+
+(test-gpu "the manual: fit a random forest regressor and predict new rows"
+  (define Xt (list*->device-matrix '((0 0) (0 1) (1 0) (5 5) (5 6) (6 5)) #:dtype 'float32))
+  (define yr (list->device-vector '(1 1 2 7 8 9) #:dtype 'float32))
+  (define g (random-forest-regressor-fit Xt yr #:n-estimators 10 #:bootstrap #f))
+  (check-equal? (device-vector->list (random-forest-regressor-predict g Xt))
+                '(1.0 1.0 2.0 7.0 8.0 9.0))
+  (check-cuml-error 'logic
+                    "random-forest-regressor-fit: y: 'gamma needs targets above 0, got 0 at row 0"
+                    (lambda ()
+                      (random-forest-regressor-fit Xt
+                                                   (list->device-vector '(0 1 2 7 8 9)
+                                                                        #:dtype 'float32)
+                                                   #:split-criterion 'gamma)))
+  (check-within (device-vector->list (random-forest-regressor-result-feature-importances g))
+                '(0.03125 0.96875)
+                1e-6)
+  (define corners (list*->device-matrix '((0 0) (9 9)) #:dtype 'float32))
+  (check-equal? (device-vector->list (random-forest-regressor-predict g corners)) '(1.0 9.0)))
+
+(test-gpu "the manual: score the regressor and read its forest"
+  (define Xt (list*->device-matrix '((0 0) (0 1) (1 0) (5 5) (5 6) (6 5)) #:dtype 'float32))
+  (define yr (list->device-vector '(1 1 2 7 8 9) #:dtype 'float32))
+  (define rfr (fit (random-forest-regressor #:n-estimators 10 #:bootstrap #f) Xt yr))
+  (check-equal? (format "~a" rfr)
+                "#<random-forest-regressor fitted #:n-estimators 10 #:bootstrap #f>")
+  (check-equal? (score rfr Xt yr) 1.0)
+  (check-equal?
+   (~> rfr random-forest-regressor-model random-forest-regressor-result-forest (format "~a" _))
+   "#<forest-model float32 10 trees>"))

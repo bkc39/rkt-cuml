@@ -6,6 +6,7 @@
          (only-in "forest-referee.rkt" host-forest op-codes))
 
 (provide indexed
+         leaf-values
          left?
          referee-average-factor
          referee-leaf-ids

@@ -18,7 +18,8 @@
                   label-codes/who
                   label-kind?
                   list-kind?
-                  y-kind/who)
+                  y-kind/who
+                  y-targets/who)
          (only-in cuml/core/private/logic-error logic-error)
          (only-in cuml/core/private/scalars
                   bounded-count/who
@@ -235,10 +236,7 @@
                                  #:hyperparameters mbsgd-regressor-params
                                  #:resources [resources (current-device-resources)])
   (require-X who X)
-  (unless (device-vector? y)
-    (logic-error "~a: y: expected a device-vector, got ~e" who y))
-  (unless (eq? (dtype y) (dtype X))
-    (logic-error "~a: y: expected dtype ~a (X's), got ~a" who (dtype X) (dtype y)))
+  (y-targets/who who X y)
   (unless (eq? loss 'squared-loss)
     (logic-error "~a: loss: expected 'squared-loss, got ~e" who loss))
   (define settings (sgd-settings/who who (bound-params mbsgd-regressor-params) (dtype X)))

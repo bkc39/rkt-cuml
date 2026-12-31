@@ -7,7 +7,6 @@
                   random-forest-classifier-predict-proba
                   random-forest-classifier-result-feature-importances
                   random-forest-classifier-result-forest)
-         (only-in math/bigfloat bf bf-precision bflog bigfloat->rational)
          (only-in racket/dict in-dict)
          (only-in racket/flonum flsingle)
          (only-in racket/list index-of range)
@@ -30,10 +29,10 @@
                   problem-codes
                   problem-features
                   problem-n-classes
-                  problem-rows
                   result->host-forest)
          (only-in "random-forest-referee.rkt"
                   best-gain
+                  exact-log
                   split-visit?
                   tally
                   tree-visits
@@ -43,8 +42,12 @@
                   visit-rows
                   visit-share))
 
-(provide exhaustive
+(provide as-dtype
+         check-limits
+         exhaustive
          gain-slack
+         limits
+         machine-epsilon
          test-forest-laws)
 
 (define two-seeds '(0 1))
@@ -121,10 +124,6 @@
 
 (define (ulp dt q)
   (* (machine-epsilon dt) (expt 2 (exponent-of (abs q)))))
-
-(define (exact-log q)
-  (parameterize ([bf-precision 160])
-    (bigfloat->rational (bflog (bf q)))))
 
 (define (log-of? dt got share)
   (match (inexact->exact share)
@@ -211,12 +210,12 @@
     [(? exact-integer? n) n]
     [share (max least (exact-ceiling (* share rows)))]))
 
-(define (check-limits p r options)
-  (define rows (problem-rows p))
+(define (check-limits features r options)
+  (define rows (length features))
   (define least (rows-asked options 'min-samples-leaf 1 rows))
   (define to-split (rows-asked options 'min-samples-split 2 rows))
   (define drawn (exact-round (* (hash-ref options 'max-samples 1.0) rows)))
-  (for ([visits (in-list (tree-visits (result->host-forest r) (problem-features p)))])
+  (for ([visits (in-list (tree-visits (result->host-forest r) features))])
     (define counts
       (for/list ([v (in-list visits)]
                  #:unless (split-visit? v))
@@ -344,7 +343,11 @@
 
   (test-gpu (format "trees keep to their limits, ~a" dt)
     (for ([options (in-list limits)])
-      (check-problems (lambda (p r) (check-limits p r options)) dt options #:rows 100 #:seeds '(0))))
+      (check-problems (lambda (p r) (check-limits (problem-features p) r options))
+                      dt
+                      options
+                      #:rows 100
+                      #:seeds '(0))))
 
   (test-gpu (format "without limits a forest of a bin for every row predicts its training labels, ~a"
                     dt)

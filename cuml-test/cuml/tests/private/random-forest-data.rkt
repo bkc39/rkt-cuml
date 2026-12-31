@@ -3,16 +3,16 @@
 (require (only-in cuml/ensemble
                   forest-model->bytes
                   random-forest-classifier-fit
-                  random-forest-classifier-result-feature-importances
-                  random-forest-classifier-result-forest)
-         (only-in racket/list remove-duplicates shuffle)
-         (only-in racket/match match-define)
+                  random-forest-classifier-result
+                  random-forest-regressor-result)
+         (only-in racket/list append* make-list remove-duplicates shuffle)
+         (only-in racket/match match-define struct*)
          (only-in rackunit check-equal?)
          (only-in raft device-vector->list list*->device-matrix)
          (only-in threading ~>)
          (only-in "common-data.rkt" on-vector seeded)
-         (only-in "estimator-data.rkt" apply-options)
-         (only-in "forest-referee.rkt" bytes->host-forest))
+         (only-in "estimator-data.rkt" apply-options hash-remove*)
+         (only-in "forest-referee.rkt" bytes->host-forest host-forest))
 
 (provide (struct-out grown)
          (struct-out problem)
@@ -21,11 +21,14 @@
          distinct-problem
          dyadic-weights
          fit-problem
+         fitted-parts
          grid-problem
          grown-of
          problem-rows
          real-weights
+         repeat-by-counts
          result->host-forest
+         some-counts
          wide-columns
          wide-problem)
 
@@ -111,12 +114,32 @@
 
 (struct grown (bytes importances) #:transparent)
 
+(define (fitted-parts r)
+  (match-define (or (struct* random-forest-classifier-result
+                             ([forest forest] [feature-importances importances]))
+                    (struct* random-forest-regressor-result
+                             ([forest forest] [feature-importances importances])))
+    r)
+  (values forest (device-vector->list importances)))
+
 (define (grown-of r)
-  (grown (forest-model->bytes (random-forest-classifier-result-forest r))
-         (device-vector->list (random-forest-classifier-result-feature-importances r))))
+  (define-values (forest importances) (fitted-parts r))
+  (grown (forest-model->bytes forest) importances))
 
 (define (check-one-forest forests)
   (check-equal? (length (remove-duplicates forests)) 1))
 
-(define (result->host-forest r)
-  (~> r random-forest-classifier-result-forest forest-model->bytes bytes->host-forest))
+(define (result->host-forest r #:without [without '()])
+  (match-define (host-forest header trees) (~> r grown-of grown-bytes bytes->host-forest))
+  (host-forest header
+               (for/list ([tree (in-list trees)])
+                 (hash-remove* tree without))))
+
+(define (repeat-by-counts xs counts)
+  (append* (for/list ([x (in-list xs)]
+                      [n (in-list counts)])
+             (make-list n x))))
+
+(define (some-counts n seed)
+  (for/list ([i (in-range n)])
+    (add1 (modulo (* 5 (+ i seed)) 7))))

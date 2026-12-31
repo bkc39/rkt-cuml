@@ -10,6 +10,7 @@
                   linear-regression
                   pca
                   random-forest-classifier
+                  random-forest-regressor
                   ridge
                   spectral-clustering
                   spectral-embedding
@@ -36,7 +37,11 @@
                   tsvd-fit
                   tsvd-fit-transform
                   tsvd-params)
-         (only-in cuml/ensemble random-forest-classifier-fit random-forest-classifier-params)
+         (only-in cuml/ensemble
+                  random-forest-classifier-fit
+                  random-forest-classifier-params
+                  random-forest-regressor-fit
+                  random-forest-regressor-params)
          (only-in cuml/linear-model
                   elastic-net-fit
                   elastic-net-params
@@ -92,6 +97,7 @@
                                                "svm.scrbl"
                                                "neighbors.scrbl"
                                                "ensemble.scrbl"
+                                               "random-forest-regressor.scrbl"
                                                "estimators.scrbl"
                                                "pca-estimator.scrbl"
                                                "truncated-svd-estimator.scrbl"))))
@@ -203,6 +209,8 @@
                  random-state
                  n-streams
                  max-batch-size))
+
+(define random-forest-regressor-keys (remq 'class-weight random-forest-classifier-keys))
 
 (define (supervised-table-bindings name table keys fit-proc estimator)
   (define (named suffix)
@@ -414,7 +422,12 @@
                               random-forest-classifier-params
                               random-forest-classifier-keys
                               random-forest-classifier-fit
-                              random-forest-classifier)))
+                              random-forest-classifier)
+   (supervised-table-bindings 'random-forest-regressor
+                              random-forest-regressor-params
+                              random-forest-regressor-keys
+                              random-forest-regressor-fit
+                              random-forest-regressor)))
 
 (define-namespace-anchor anchor)
 

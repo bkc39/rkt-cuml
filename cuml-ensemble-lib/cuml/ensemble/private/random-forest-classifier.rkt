@@ -25,17 +25,9 @@
          (only-in cuml/core/private/logic-error logic-error)
          (only-in racket/list drop-right last)
          (only-in racket/match match match-define struct*)
-         (only-in raft
-                  current-device-resources
-                  device-matrix?
-                  device-vector?
-                  dtype
-                  list->device-vector
-                  shape)
+         (only-in raft current-device-resources list->device-vector)
          (only-in raft/unsafe deposit->list)
          (only-in "forest.rkt"
-                  forest-model-dtype
-                  forest-model-n-features
                   forest-model-n-outputs
                   forest-model-of/who
                   forest-model?
@@ -44,7 +36,7 @@
                   cuml-ensemble-forest-classify-job
                   cuml-ensemble-random-forest-classifier-fit-job
                   ensemble-label-jobs)
-         (only-in "random-forest.rkt" forest-arguments/who))
+         (only-in "random-forest.rkt" checked-importances/who feature-shape/who forest-arguments/who))
 
 (provide (struct-out random-forest-classifier-result)
          random-forest-classifier-fit
@@ -76,15 +68,7 @@
                     (length classes))]
       [(not (increasing-classes? kind classes))
        (logic-error "~a: classes: expected distinct labels in increasing order, got ~e" name classes)]
-      [(not (and (device-vector? importances)
-                 (eq? (dtype importances) (forest-model-dtype forest))
-                 (equal? (shape importances) (list (forest-model-n-features forest)))))
-       (logic-error "~a: feature-importances: expected a device-vector of ~a ~a, got ~e"
-                    name
-                    (forest-model-n-features forest)
-                    (forest-model-dtype forest)
-                    importances)]
-      [else (values forest classes kind importances)]))
+      [else (values forest classes kind (checked-importances/who name forest importances))]))
   #:property prop:label-codes
   (lambda (who result y resources)
     (match-define (struct* random-forest-classifier-result ([classes classes] [label-kind kind]))
@@ -112,14 +96,9 @@
 (define-codes classify-mode [labels 0] [proba 1] [log-proba 2])
 
 (define (criterion-value who criterion)
-  (if (memq criterion '(gini entropy))
-      (criterion-code criterion)
-      (logic-error "~a: split-criterion: expected 'gini or 'entropy, got ~e" who criterion)))
-
-(define (feature-shape who X)
-  (if (and (device-matrix? X) (memq (dtype X) '(float32 float64)))
-      (shape X)
-      (logic-error "~a: X: expected a device-matrix of float32 or float64, got ~e" who X)))
+  (match (criterion-code criterion)
+    [-1 (logic-error "~a: split-criterion: expected 'gini or 'entropy, got ~e" who criterion)]
+    [code code]))
 
 (define/who (random-forest-classifier-fit who
                                           X
@@ -127,7 +106,7 @@
                                           #:sample-weight [sample-weight #f]
                                           #:hyperparameters random-forest-classifier-params
                                           #:resources [resources (current-device-resources)])
-  (match-define (list rows columns) (feature-shape who X))
+  (match-define (list rows columns) (feature-shape/who who X))
   (define kind (y-kind/who who y))
   (define criterion (criterion-value who split-criterion))
   (define arguments

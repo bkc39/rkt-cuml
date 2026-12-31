@@ -2,7 +2,7 @@
 
 (require (only-in cuml random-forest-classifier-model)
          (only-in cuml/estimator predict)
-         (only-in racket/list first partition range)
+         (only-in racket/list first)
          (only-in racket/match match-define)
          (only-in rackunit check-equal? check-true test-case)
          (only-in threading ~>)
@@ -16,7 +16,7 @@
                   problem-features
                   result->host-forest)
          (only-in "private/random-forest-laws.rkt" exhaustive gain-slack)
-         (only-in "private/random-forest-referee.rkt" tree-visits visit visit-gain)
+         (only-in "private/random-forest-referee.rkt" split-rows tree-visits visit-gain)
          (only-in "private/random-forest-twin-data.rkt"
                   fitted
                   fixture
@@ -55,13 +55,6 @@
   (define ours (predict rf (on-matrix query dt)))
   (check-equal? ours (hash-ref theirs 'predict))
   ours)
-
-(define (split-rows rows feature threshold)
-  (define columns (map list->vector (columns-of rows)))
-  (define column (list-ref columns feature))
-  (define all (range (length rows)))
-  (define-values (left right) (partition (lambda (i) (<= (vector-ref column i) threshold)) all))
-  (visit #f 0 0 all left right))
 
 (test-twin "scikit-learn's trees and ours learn the training labels, and gain as much at the root"
   (for-each-trial distinct

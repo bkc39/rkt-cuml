@@ -123,13 +123,14 @@
   (checked-results (run script request) #:expected-cuml expected #:expected-sklearn expected-sklearn))
 
 (define (twin-default-params script
+                             #:op [op "params"]
                              #:unbound [unbound '()]
                              #:expected-cuml [expected #f]
                              #:expected-sklearn [expected-sklearn #f]
                              #:run [run run-twin])
   (match-define (list theirs)
     (twin-results script
-                  (list (hasheq 'op "params"))
+                  (list (hasheq 'op op))
                   #:expected-cuml expected
                   #:expected-sklearn expected-sklearn
                   #:run run))

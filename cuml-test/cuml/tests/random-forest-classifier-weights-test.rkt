@@ -3,12 +3,11 @@
 (require (only-in cuml/ensemble
                   random-forest-classifier-predict-proba
                   random-forest-classifier-result-feature-importances)
-         (only-in racket/list append* make-list)
+         (only-in racket/list make-list)
          (only-in racket/match match-define)
          (only-in rackunit check-equal? check-false test-case)
          (only-in raft device-matrix->list* device-vector->list)
          (only-in raft/tests/private/gpu test-gpu)
-         (only-in "private/forest-referee.rkt" host-forest)
          (only-in "private/linear-data.rkt" on-matrix)
          (only-in "private/random-forest-data.rkt"
                   class-counts
@@ -20,7 +19,9 @@
                   problem-codes
                   problem-features
                   problem-n-classes
-                  result->host-forest))
+                  repeat-by-counts
+                  result->host-forest
+                  some-counts))
 
 (define dtypes '(float32 float64))
 (define rows 200)
@@ -69,23 +70,14 @@
 
 (define (repeated p counts)
   (match-define (problem features codes k) p)
-  (define (repeat xs)
-    (append* (for/list ([x (in-list xs)]
-                        [n (in-list counts)])
-               (make-list n x))))
-  (problem (repeat features) (repeat codes) k))
+  (problem (repeat-by-counts features counts) (repeat-by-counts codes counts) k))
 
 (define (without-counts r)
-  (match-define (host-forest header trees) (result->host-forest r))
-  (host-forest header
-               (for/list ([tree (in-list trees)])
-                 (hash-remove tree 'data-count))))
+  (result->host-forest r #:without '(data-count)))
 
 (define (weighted-and-repeated dt k seed)
   (define p (grid-problem 120 k seed))
-  (define counts
-    (for/list ([i (in-range 120)])
-      (add1 (modulo (* 5 (+ i seed)) 7))))
+  (define counts (some-counts 120 seed))
   (define options (hasheq 'n-streams 1 'n-estimators 4 'bootstrap #f 'n-bins 1024 'max-depth 5))
   (values p
           (fit-problem p dt options #:weights (map exact->inexact counts))
