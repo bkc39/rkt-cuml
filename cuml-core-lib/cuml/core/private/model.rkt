@@ -14,6 +14,7 @@
          deposit->native-model/who
          live-anchor
          live-anchor/who
+         native-model
          native-model-kind
          native-model-opaque-bytes
          native-model-release!
@@ -35,13 +36,18 @@
 (define (anchor? a)
   (and (device-vector? a) (eq? (dtype a) 'int32) (equal? (shape a) '(1))))
 
-(define/who (deposit->native-model who kind d release #:opaque-bytes [opaque-bytes 0])
+(define/who (deposit->native-model who
+                                   kind
+                                   d
+                                   release
+                                   #:opaque-bytes [opaque-bytes 0]
+                                   #:make [make anchor->native-model])
   (match (deposit->list d)
     [(cons (? anchor? anchor) regions)
      (define phantom (make-phantom-bytes opaque-bytes))
      (for ([region (in-list regions)])
        (hash-set! phantoms region phantom))
-     (values (anchor->native-model kind anchor release (box 'live) phantom opaque-bytes) regions)]
+     (values (make kind anchor release (box 'live) phantom opaque-bytes) regions)]
     [_ (logic-error "~a: out: region 0 is not a model anchor" who)]))
 
 (define (abandoned? state)

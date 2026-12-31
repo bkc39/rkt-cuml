@@ -1,8 +1,14 @@
 #ifndef CUMLRKT_ENSEMBLE_H
 #define CUMLRKT_ENSEMBLE_H
 
+#include <stddef.h>
+#include <stdint.h>
+
 #include "cumlrkt/api.h"
 #include "raftrkt/abi.h"
+#include "raftrkt/array.h"
+#include "raftrkt/deposit.h"
+#include "raftrkt/job.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -12,6 +18,42 @@ CUMLRKT_API const char* cuml_ensemble_last_error(void);
 CUMLRKT_API int cuml_ensemble_last_error_kind(void);
 CUMLRKT_API int cuml_ensemble_check_abi(const rr_abi_tag* loaded);
 CUMLRKT_API const char* cuml_ensemble_libcuml_version(void);
+
+#define CUML_ENSEMBLE_MODEL_KIND_FOREST 1
+
+/* Host bytes that cross in pieces: short calls, at most 4 MiB copied by one.
+   A job takes the same handle as a uint64. */
+typedef struct cuml_ensemble_bytes cuml_ensemble_bytes;
+
+CUMLRKT_API int cuml_ensemble_bytes_create(int64_t length,
+                                           cuml_ensemble_bytes** out);
+CUMLRKT_API int cuml_ensemble_bytes_write(cuml_ensemble_bytes* bytes,
+                                          int64_t offset, const void* from,
+                                          int64_t n);
+CUMLRKT_API int cuml_ensemble_bytes_length(const cuml_ensemble_bytes* bytes,
+                                           int64_t* out);
+CUMLRKT_API int cuml_ensemble_bytes_read(const cuml_ensemble_bytes* bytes,
+                                         int64_t offset, void* to, int64_t n);
+CUMLRKT_API int cuml_ensemble_bytes_free(cuml_ensemble_bytes* bytes);
+
+/* model regions: the anchor alone. dtype is an rr_dtype; task is Treelite's
+   TaskType. */
+CUMLRKT_API int cuml_ensemble_forest_load(
+    void* handle, uint64_t bytes, rr_deposit* model, int32_t* dtype,
+    int32_t* task, int64_t* n_trees, int64_t* n_features, int64_t* n_outputs,
+    int64_t* leaf_size, int64_t* opaque_bytes);
+CUMLRKT_API void cuml_ensemble_forest_load_job(void* args, size_t args_len,
+                                               rr_job_outcome* outcome);
+
+/* Replaces the bytes held by `into`. */
+CUMLRKT_API int cuml_ensemble_forest_dump(void* handle, const rr_view* model,
+                                          uint64_t into);
+CUMLRKT_API void cuml_ensemble_forest_dump_job(void* args, size_t args_len,
+                                               rr_job_outcome* outcome);
+
+CUMLRKT_API int cuml_ensemble_model_release(void* handle, const rr_view* model);
+CUMLRKT_API void cuml_ensemble_model_release_job(void* args, size_t args_len,
+                                                 rr_job_outcome* outcome);
 
 #ifdef __cplusplus
 }

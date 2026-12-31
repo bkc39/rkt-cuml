@@ -57,6 +57,8 @@ in
             "PATCH"
           ] (lib.splitVersion version)
         )}
+      grep -qF 'project(treelite LANGUAGES CXX C VERSION ${version})' ${source}/CMakeLists.txt \
+        || { echo "the pinned Treelite source is not version ${version}" >&2; exit 1; }
       cp ${source}/LICENSE $out/share/licenses/treelite/
       runHook postInstall
     '';
