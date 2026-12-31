@@ -24,7 +24,10 @@
          grid-problem
          grown-of
          problem-rows
-         result->host-forest)
+         real-weights
+         result->host-forest
+         wide-columns
+         wide-problem)
 
 (struct problem (features codes n-classes) #:transparent)
 
@@ -61,6 +64,18 @@
                      codes
                      k))))
 
+(define wide-columns 22)
+
+(define (wide-problem n)
+  (define p (grid-problem n 3 2))
+  (define features
+    (for/list ([row (in-list (problem-features p))]
+               [i (in-naturals 1)])
+      (append row
+              (for/list ([j (in-range columns wide-columns)])
+                (/ (modulo (* i (sub1 j)) 29) 8.0)))))
+  (struct-copy problem p [features features]))
+
 ;; Its last column tells every row from the others.
 (define (distinct-problem n k seed)
   (define p (grid-problem n k seed))
@@ -71,6 +86,10 @@
                 (for/list ([row (in-list (problem-features p))]
                            [i (in-list order)])
                   (append row (list (eighths i))))]))
+
+(define (real-weights n)
+  (for/list ([i (in-range n)])
+    (/ 1.0 (+ 1 (modulo (* 7 i) 11)))))
 
 ;; Sums of them are exact in either dtype.
 (define (dyadic-weights n seed #:zeros? [zeros? #f])

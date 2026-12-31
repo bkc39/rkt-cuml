@@ -4468,3 +4468,18 @@ probabilities on the device, so a tie has one rule.
 | E2-q | Helpers that a third family needs | Moved to `cuml-core-lib`: `drawn-seed` (from manifold's `support.rkt`), `flag/who` (from `glm.rkt`), `class-weight-value/who` and the refusal of a single class (from the SVC). |
 | E2-r | The memory of a prediction | Labels are taken from 2²² shares at a time, so they need no more for more rows; the probabilities need theirs. A prediction that runs out, `forest_predict`'s too, trims raft's pool as a fit does (`trimmed_when_full.hpp`), but not while a fit has the device: the fit counts on that memory. Its trim is then due, and made when the fit's turn ends (`fit_turn.hpp`). |
 | E2-s | How far entropy may miss the best split | Derived, in the laws: a chosen split's gain is within (16 log₂ k + 3k + 5) ε of the best, to first order in u = ε/2. In `EntropyGain` a term's roundings are the log (2u), log 2 (2u), the division, both products and 1/n: 8u of the term. The children's terms add up to at most log₂ k, and so does the parent's: 16u log₂ k. A log's argument is off by 2u, so its term by 2u / ln 2 of its share of the rows, for children and parent: 4u / ln 2. The other 3k − 1 additions round sums that stay in [−1, 1]: after each class the sum is that class's part of the information, which is not negative and at most 1 bit in all, and a class's two child terms take at most 0.54 from it. One gain is off by at most (16 log₂ k + 3k + 4.78) u, and two are compared. Assumed: a log within 1 ulp, IEEE division, no weights and counts below 2²⁴. |
+
+### The estimator and the twins
+
+The third PR wraps the classifier as an estimator and holds it to Python. For
+the same options and seed the forest's bytes, the importances, the
+probabilities, their logarithms, the labels and the score are Python cuML's, bit
+for bit: every option away from its default, weights with bootstrap and dyadic
+ones without, 1 and 4 streams, 2, 3 and 10 classes, both dtypes, and breast
+cancer, iris and wine.
+
+| id | question | taken |
+|---|---|---|
+| E2-t | An integer `max-features` against Python | It crosses as (m + 1/2) / d, and as 1 for m = d, since E2-a gives exactly m columns. Python's 13 of 22 columns are our 12; its 13.5 / 22 are our 13. |
+| E2-u | Releasing an estimator's forest | `with-native-models` on the forest of its model, as for any native model; no release of its own. `fitted?` stays true, the predictions and `score` are refused, and a new fit has a forest of its own. |
+| E2-v | scikit-learn | Two laws that no seed breaks: without bootstrap both predict the training labels, with root gains within the rounding of ours; and both label a point inside a blob's bounding box as the blob when every axis separates the two. No bound on accuracy holds for every seed. |

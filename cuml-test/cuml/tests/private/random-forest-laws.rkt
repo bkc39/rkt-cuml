@@ -43,7 +43,9 @@
                   visit-rows
                   visit-share))
 
-(provide test-forest-laws)
+(provide exhaustive
+         gain-slack
+         test-forest-laws)
 
 (define two-seeds '(0 1))
 
