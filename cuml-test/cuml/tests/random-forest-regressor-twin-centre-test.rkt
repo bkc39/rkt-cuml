@@ -23,7 +23,7 @@
          (only-in "private/random-forest-twin-data.rkt" bytes-in check-python-twins fixture trial))
 
 (define rows 200)
-(define features (problem-features (grid-problem rows 2 1)))
+(define grid (problem-features (grid-problem rows 2 1)))
 
 (define (sixty-fourths v)
   (/ (exact-round (* 64 v)) 64.0))
@@ -50,7 +50,7 @@
           far
           (- far))))
   (trial-of name
-            features
+            grid
             (seeded 1 (lambda () (shuffle (map (lambda (d) (+ middle d)) (append steps ends)))))))
 
 (define (zero-row? i)
@@ -60,10 +60,10 @@
 ;; tells.
 (define with-zeros
   (trial-of 'with-zeros
-            (for/list ([row (in-list features)]
+            (for/list ([row (in-list grid)]
                        [i (in-naturals)])
               (append row (list (if (zero-row? i) 1.0 0.0))))
-            (for/list ([row (in-list features)]
+            (for/list ([row (in-list grid)]
                        [i (in-naturals)])
               (match-define (list* a b _) row)
               (if (zero-row? i)
