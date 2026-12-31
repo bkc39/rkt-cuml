@@ -3,9 +3,10 @@
 (require (only-in cuml/core/private/define-who define/who)
          (only-in cuml/core/private/deposit deposit-for/who)
          (only-in cuml/core/private/hyperparameters bound-params define-hyperparameters)
+         (only-in cuml/core/private/labels y-targets/who)
          (only-in cuml/core/private/logic-error logic-error)
          (only-in racket/match match-define struct*)
-         (only-in raft current-device-resources device-vector? dtype)
+         (only-in raft current-device-resources)
          (only-in "apply.rkt"
                   checked-columns/who
                   columns-of
@@ -48,12 +49,6 @@
   [cache-size 1024.0]
   [max-iter #f]
   [nochange-steps 1000])
-
-(define/who (y-targets who X y)
-  (unless (device-vector? y)
-    (logic-error "~a: y: expected a device-vector, got ~e" who y))
-  (unless (eq? (dtype y) (dtype X))
-    (logic-error "~a: y: expected dtype ~a (X's), got ~a" who (dtype X) (dtype y))))
 
 (define/who (svr-fit who
                      X

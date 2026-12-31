@@ -335,3 +335,5 @@ The @racket[random-forest-classifier-result] of the fit that made @racket[estima
 @racket[#f].}
 
 @(close-eval ev)
+
+@include-section["random-forest-regressor.scrbl"]

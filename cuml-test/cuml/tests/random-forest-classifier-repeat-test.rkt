@@ -3,45 +3,31 @@
 (require (only-in racket/list remove-duplicates)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-false test-case)
-         (only-in raft device-resources list->device-vector with-device-resources)
+         (only-in raft list->device-vector)
          (only-in raft/tests/private/gpu test-gpu)
-
          (only-in "private/random-forest-data.rkt"
                   check-one-forest
-                  dyadic-weights
                   fit-problem
                   grid-problem
                   grown-of
-                  problem-codes
-                  real-weights))
+                  problem-codes)
+         (only-in "private/random-forest-schedules.rkt" check-schedules check-threads weightings))
 
 (define dtypes '(float32 float64))
 (define rows 200)
 
-(define schedules
-  '((1 1 row-major) (1 4096 col-major) (2 7 row-major) (4 100 col-major) (4 4096 row-major)))
-
-(define weightings
-  (list (list #f #t)
-        (list #f #f)
-        (list (real-weights rows) #t)
-        (list (dyadic-weights rows 5 #:zeros? #t) #f)))
-
 (test-gpu "streams, batches and the layout of X do not change a seed's forest"
   (for* ([dt (in-list dtypes)]
-         [(weighting k) (in-parallel (in-list weightings) (in-list '(2 10 3 10)))])
+         [(weighting k) (in-parallel (in-list (weightings rows)) (in-list '(2 10 3 10)))])
     (match-define (list weights bootstrap?) weighting)
     (test-case (format "~a, ~a classes, weights ~a, bootstrap ~a" dt k (and weights #t) bootstrap?)
       (define p (grid-problem rows k 3))
-      (define options (hasheq 'n-estimators 6 'bootstrap bootstrap?))
-      (check-one-forest
-       (for/list ([schedule (in-list schedules)])
-         (match-define (list streams batch layout) schedule)
-         (grown-of (fit-problem p
-                                dt
-                                (hash-set* options 'n-streams streams 'max-batch-size batch)
-                                #:weights weights
-                                #:layout layout)))))))
+      (check-schedules (lambda (schedule layout)
+                         (fit-problem p
+                                      dt
+                                      (hash-set* schedule 'n-estimators 6 'bootstrap bootstrap?)
+                                      #:weights weights
+                                      #:layout layout))))))
 
 (test-gpu "another seed is another forest, and the default seed is 0"
   (define p (grid-problem rows 3 1))
@@ -80,21 +66,8 @@
                              (grow (list->device-vector codes #:dtype dt))))))
 
 (test-gpu "threads that fit at once get the forests that they get in turn"
-  (define fits
-    (for/list ([i (in-range 2)])
-      (lambda (resources)
-        (grown-of (fit-problem (grid-problem 400 3 i)
-                               'float32
-                               (hasheq 'n-estimators 8 'random-state i 'resources resources))))))
-  (define (alone fit)
-    (with-device-resources ([r (device-resources)])
-      (fit r)))
-  (define in-turn (map alone fits))
-  (for ([_ (in-range 3)])
-    (define got (make-vector (length fits) #f))
-    (define threads
-      (for/list ([fit (in-list fits)]
-                 [i (in-naturals)])
-        (thread (lambda () (vector-set! got i (alone fit))))))
-    (for-each thread-wait threads)
-    (check-equal? (vector->list got) in-turn)))
+  (check-threads (for/list ([i (in-range 2)])
+                   (lambda (resources)
+                     (fit-problem (grid-problem 400 3 i)
+                                  'float32
+                                  (hasheq 'n-estimators 8 'random-state i 'resources resources))))))

@@ -46,6 +46,9 @@
                              random-forest-classifier
                              random-forest-classifier-model
                              random-forest-classifier?
+                             random-forest-regressor
+                             random-forest-regressor-model
+                             random-forest-regressor?
                              ridge
                              ridge-model
                              ridge?

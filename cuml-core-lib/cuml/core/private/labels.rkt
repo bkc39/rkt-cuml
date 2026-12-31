@@ -29,7 +29,8 @@
          list-kind?
          weight-view/who
          y-kind/who
-         y-rows/who)
+         y-rows/who
+         y-targets/who)
 
 (define label-dtypes '(int32 int64 float32 float64))
 
@@ -197,6 +198,12 @@
   (define n (y-length y))
   (unless (= n rows)
     (logic-error "~a: y: expected ~a elements, got ~a" who rows n)))
+
+(define/who (y-targets who X y)
+  (unless (device-vector? y)
+    (logic-error "~a: y: expected a device-vector, got ~e" who y))
+  (unless (eq? (dtype y) (dtype X))
+    (logic-error "~a: y: expected dtype ~a (X's), got ~a" who (dtype X) (dtype y))))
 
 (define (class-weighted? who rows y cw)
   (cond

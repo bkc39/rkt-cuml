@@ -1,14 +1,17 @@
 #lang racket/base
 
-(require (only-in math/bigfloat bf bf* bf-precision bflog2 bigfloat->rational)
-         (only-in racket/list rest)
+(require (only-in math/bigfloat bf bf* bf-precision bflog bflog2 bigfloat->rational)
+         (only-in racket/list partition range rest)
          (only-in racket/match match match-define)
          (only-in racket/vector vector-copy)
+         (only-in "common-data.rkt" columns-of)
          (only-in "forest-predict-referee.rkt" indexed left?)
          (only-in "forest-referee.rkt" host-forest))
 
 (provide (struct-out visit)
          best-gain
+         exact-log
+         split-rows
          split-visit?
          tally
          tree-visits
@@ -21,6 +24,13 @@
 
 (define (split-visit? v)
   (and (visit-left v) #t))
+
+;; A root that splits all of rows so.
+(define (split-rows rows feature threshold)
+  (define column (list->vector (list-ref (columns-of rows) feature)))
+  (define all (range (length rows)))
+  (define-values (left right) (partition (lambda (i) (<= (vector-ref column i) threshold)) all))
+  (visit #f 0 0 all left right))
 
 (define (visit-share v name)
   (vector-ref (hash-ref (visit-tree v) name) (visit-id v)))
@@ -56,6 +66,10 @@
     (define c (vector-ref codes i))
     (vector-set! counts c (add1 (vector-ref counts c))))
   counts)
+
+(define (exact-log q)
+  (parameterize ([bf-precision 160])
+    (bigfloat->rational (bflog (bf q)))))
 
 (define (total counts)
   (for/sum ([c (in-vector counts)]) c))

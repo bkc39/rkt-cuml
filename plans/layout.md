@@ -4550,6 +4550,25 @@ copy is made between the trial, which counts it (`forest_size::copied_targets`),
 and the region, and rows of weight 0 are 0 in it. No difference overflows: the
 largest target is at most a quarter of the dtype's.
 
+### In Racket
+
+The second PR is `random-forest-regressor-fit`, `-predict`, `-params`, `-result`
+and the estimator, in the classifier's order of keywords and checks.
+
+| id | question | taken | alternative |
+|---|---|---|---|
+| E3-5 | Who checks y | `y-targets/who` in core's `labels.rkt`, which was svr's: a device-vector of X's dtype. svr, mbsgd's regressor and the forest share it. The shim checks its length and values. | A copy in each family. |
+| E3-6 | The result before out-of-bag results exist | All four fields from the start, the last two always `#f` from a fit. The constructor already checks them: a flonum with a float64 device-vector, or `#f` twice. | Two fields now and two later, which would break every match on the result. |
+| E3-7 | The exact `1` as `max-features` | One column, as for the classifier; the default `1.0`, a fraction, is all of them. | |
+| E3-8 | What the twins claim | Bit for bit for targets that are not centred and whose sums are exact: 64ths, and diabetes' whole numbers. Where `'mse` centres, the tests compare the forest with that of the targets less their median, and its R² with float64's. | Python's forests everywhere, which the centre changes on purpose. |
+
+The laws hold a split's gain against every other split of its node, in exact
+rationals or 160-bit logarithms, to within what cuML's kernels may round: with u
+the unit roundoff of X's dtype, A a node's weighted mean of |y|, Y its largest,
+Λ its largest |ln mean|, q its least mean, K = ½Σ(w_c/w)/ȳ_c, and δ the relative
+error of a sum (0 where the sums are exact), (22u + 8δ)YA for mse, (18u + 4δ)A(1 + Λ)
+for poisson, 18u(1 + Λ) + 4δA/q for gamma and 16uK + 4δA/q² for inverse Gaussian.
+
 ### Probes
 
 256 rows of 1 to 64 in one tree without limits or bootstrap, which has an R² of

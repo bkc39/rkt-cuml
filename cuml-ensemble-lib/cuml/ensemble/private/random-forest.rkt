@@ -11,9 +11,13 @@
                   narrowed/who
                   nonnegative-value/who)
          (only-in racket/match match match-define)
-         (only-in racket/math exact-ceiling))
+         (only-in racket/math exact-ceiling)
+         (only-in raft device-matrix? device-vector? dtype shape)
+         (only-in "forest.rkt" forest-model-dtype forest-model-n-features))
 
-(provide forest-arguments/who)
+(provide checked-importances/who
+         feature-shape/who
+         forest-arguments/who)
 
 (define no-limit -1)
 (define most-bins 1024)
@@ -67,6 +71,24 @@
 (define (impurity-value who v)
   (define key 'min-impurity-decrease)
   (narrowed/who who key (nonnegative-value/who who key v) 'float32))
+
+(define/who (feature-shape who X)
+  (if (and (device-matrix? X) (memq (dtype X) '(float32 float64)))
+      (shape X)
+      (logic-error "~a: X: expected a device-matrix of float32 or float64, got ~e" who X)))
+
+(define/who (checked-importances who forest importances)
+  (define columns (forest-model-n-features forest))
+  (define wanted (forest-model-dtype forest))
+  (if (and (device-vector? importances)
+           (eq? (dtype importances) wanted)
+           (equal? (shape importances) (list columns)))
+      importances
+      (logic-error "~a: feature-importances: expected a device-vector of ~a ~a, got ~e"
+                   who
+                   columns
+                   wanted
+                   importances)))
 
 ;; The arguments that end every random forest's fit job, from n-estimators on.
 (define/who (forest-arguments who params rows columns)

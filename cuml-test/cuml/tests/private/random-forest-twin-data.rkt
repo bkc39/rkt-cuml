@@ -2,10 +2,7 @@
 
 (require (for-syntax racket/base)
          (only-in cuml random-forest-classifier random-forest-classifier-model)
-         (only-in cuml/ensemble
-                  forest-model->bytes
-                  random-forest-classifier-result
-                  random-forest-classifier-result-forest)
+         (only-in cuml/ensemble random-forest-classifier-result)
          (only-in cuml/ensemble/private/native libcuml-version)
          (only-in cuml/estimator
                   estimator-set-params
@@ -37,6 +34,8 @@
          (only-in "random-forest-data.rkt"
                   dyadic-weights
                   grid-problem
+                  grown-bytes
+                  grown-of
                   problem
                   problem-features
                   real-weights)
@@ -44,12 +43,18 @@
 
 (provide (struct-out fixture)
          (struct-out trial)
+         answers
          bytes-in
+         check-own-forests
+         check-python-twins
+         doubled-rows
          fitted
          forest-bytes
          forest-params
          problem->fixture
          python-answers
+         query-rows
+         rows
          sklearn-answers
          test-option-twins
          test-real-twins
@@ -134,8 +139,8 @@
     (match-define (list weights more) weighting)
     (trial f (options-of more) weights)))
 
-(define (python-key key)
-  (~> key symbol->string (regexp-replace* #rx"-" _ "_") string->symbol))
+(define (python-name name)
+  (~> name symbol->string (regexp-replace* #rx"-" _ "_")))
 
 ;; (m + 1/2) / d asks cuML for m columns, where the m / d that Python sends for
 ;; an integer can ask for m - 1. cuML refuses a ratio above 1.
@@ -144,7 +149,7 @@
     [('bootstrap _) v]
     [(_ #f) (json-null)]
     [('max-features (? exact-integer? m)) (exact->inexact (min 1 (/ (+ m 1/2) columns)))]
-    [(_ (? symbol?)) (symbol->string v)]
+    [(_ (? symbol?)) (python-name v)]
     [(_ (? hash?))
      (for/list ([(label weight) (in-hash v)])
        (list label weight))]
@@ -153,7 +158,7 @@
 (define (python-settings t)
   (define columns (fixture-columns (trial-fixture t)))
   (for/hasheq ([(key v) (in-hash (trial-options t))])
-    (values (python-key key) (python-value key v columns))))
+    (values (string->symbol (python-name key)) (python-value key v columns))))
 
 (define (request op dt t settings)
   (match-define (trial f _ weights) t)
@@ -179,8 +184,8 @@
                 #:expected-cuml libcuml-version
                 #:expected-sklearn sklearn))
 
-(define (sklearn-answers dt trials)
-  (answers "sklearn-fit"
+(define (sklearn-answers dt trials #:op [op "sklearn-fit"])
+  (answers op
            dt
            trials
            #:settings (lambda (t) (hash-remove (python-settings t) 'n_streams))
@@ -192,8 +197,8 @@
 (define (python-answers dt trials #:settings [settings python-settings])
   (answers "cuml-fit" dt trials #:settings settings))
 
-(define (forest-params unbound)
-  (twin-default-params script #:unbound unbound #:expected-cuml libcuml-version))
+(define (forest-params unbound #:op [op "params"])
+  (twin-default-params script #:op op #:unbound unbound #:expected-cuml libcuml-version))
 
 (define (fitted dt t)
   (match-define (trial (struct* fixture ([features features] [labels labels])) options weights) t)
@@ -203,7 +208,7 @@
        #:sample-weight (on-vector weights dt)))
 
 (define (forest-bytes rf)
-  (~> rf random-forest-classifier-model random-forest-classifier-result-forest forest-model->bytes))
+  (~> rf random-forest-classifier-model grown-of grown-bytes))
 
 (define (check-python dt t theirs)
   (match-define (trial (fixture _ features labels _ query) _ _) t)
@@ -223,12 +228,17 @@
                 (map (lambda (code) (list-ref classes code)) (hash-ref theirs 'predict)))
   (check-equal? (score rf (on-matrix features dt) labels) (hash-ref theirs 'score)))
 
-(define (check-python-twins dt trials all-theirs)
+(define (check-python-twins dt trials all-theirs #:check [check check-python])
   (for ([t (in-list trials)]
         [theirs (in-list all-theirs)])
     (match-define (trial (struct* fixture ([name name])) options weights) t)
     (test-case (format "~a ~a ~e~a" name dt options (if weights ", weighted" ""))
-      (check-python dt t theirs))))
+      (check dt t theirs))))
+
+;; Every size trials in turn grow as many forests.
+(define (check-own-forests all-theirs size)
+  (for ([forests (in-slice size (map bytes-in all-theirs))])
+    (check-equal? (length (remove-duplicates forests)) size)))
 
 (define (test-option-twins dt names)
   (define trials
@@ -239,8 +249,7 @@
     (define all-theirs (python-answers dt trials))
     (check-python-twins dt trials all-theirs)
     (check-equal? (length trials) (* (length names) (length options)))
-    (for ([forests (in-slice (length options) (map bytes-in all-theirs))])
-      (check-equal? (length (remove-duplicates forests)) (length options)))))
+    (check-own-forests all-theirs (length options))))
 
 (define (test-weighted-twins dt)
   (test-twin (format "weights and batches grow Python's forest, ~a" dt)
