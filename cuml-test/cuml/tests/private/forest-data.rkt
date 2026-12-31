@@ -2,10 +2,12 @@
 
 (require (only-in "forest-referee.rkt" category-split make-host-forest split))
 
-(provide chain-tree
+(provide binary-forest
+         chain-tree
          documented-forest
          many-class-forest
          random-host-forest
+         random-rows
          small-forest)
 
 (define (dyadic most)
@@ -76,15 +78,36 @@
                       #:postprocessor (pick-one '("identity" "softmax" "sigmoid"))
                       #:statistics? (even? (quotient seed 2)))))
 
+;; Values on and between the thresholds, categories in and past the lists, and
+;; all that is not a number.
+(define (random-rows n n-features seed #:special [special '(+nan.0 +inf.0 -inf.0)])
+  (parameterize ([current-pseudo-random-generator (make-pseudo-random-generator)])
+    (random-seed seed)
+    (for/list ([_ (in-range n)])
+      (for/list ([_ (in-range n-features)])
+        (case (random 8)
+          [(0) (pick-one special)]
+          [(1 2) (exact->inexact (random 45))]
+          [(3) (pick-one '(-0.0 -0.5 -1.0 1e10 -1e10))]
+          [else (exact->inexact (dyadic 4))])))))
+
+(define small-trees
+  (list
+   (split 0 '<= 1/2 'left 1/4 (split 1 '> 2 'right 1/2 (category-split 0 '(1 3) 'left 'right -1 3)))
+   (split 1 '< 1 'right 2 -2)
+   3/4))
+
 (define (small-forest [dtype 'float32])
-  (make-host-forest
-   (list
-    (split 0 '<= 1/2 'left 1/4 (split 1 '> 2 'right 1/2 (category-split 0 '(1 3) 'left 'right -1 3)))
-    (split 1 '< 1 'right 2 -2)
-    3/4)
-   #:dtype dtype
-   #:n-features 2
-   #:averages? #t))
+  (make-host-forest small-trees #:dtype dtype #:n-features 2 #:averages? #t))
+
+;; What a boosted forest of two classes is: one output, their margin.
+(define (binary-forest postprocessor [dtype 'float32])
+  (make-host-forest small-trees
+                    #:dtype dtype
+                    #:task 'binary-classifier
+                    #:n-features 2
+                    #:base-scores '(-1/4)
+                    #:postprocessor postprocessor))
 
 ;; One tree whose device memory is nearly all leaf vectors.
 (define (many-class-forest #:leaves leaves #:classes classes)

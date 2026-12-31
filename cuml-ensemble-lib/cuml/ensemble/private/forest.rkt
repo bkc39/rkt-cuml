@@ -2,14 +2,16 @@
 
 (require (only-in cuml/core/private/define-who define/who)
          (only-in cuml/core/private/deposit deposit-for/who)
+         (only-in cuml/core/private/hyperparameters define-codes)
          (only-in cuml/core/private/logic-error logic-error)
          (only-in cuml/core/private/model
                   deposit->native-model/who
                   live-anchor/who
                   native-model
                   native-model-released?)
-         (only-in raft current-device-resources)
-         (only-in raft/unsafe code->dtype)
+         (only-in racket/match match-define)
+         (only-in raft current-device-resources device-matrix? dtype)
+         (only-in raft/unsafe code->dtype deposit->list)
          (only-in "host-bytes.rkt"
                   host-bytes->bytes/who
                   host-bytes->uint64
@@ -18,6 +20,7 @@
          (only-in "native.rkt"
                   cuml-ensemble-forest-dump-job
                   cuml-ensemble-forest-load-job
+                  cuml-ensemble-forest-predict-job
                   cuml-ensemble-model-release-job))
 
 (provide bytes->forest-model
@@ -25,9 +28,15 @@
          forest-model->bytes
          forest-model->bytes/who
          forest-model-dtype
+         forest-model-leaf-ids
+         forest-model-leaf-ids/who
          forest-model-n-features
          forest-model-n-outputs
          forest-model-n-trees
+         forest-model-predict
+         forest-model-predict-per-tree
+         forest-model-predict-per-tree/who
+         forest-model-predict/who
          forest-model?)
 
 (struct forest-model native-model (dtype n-trees n-features n-outputs)
@@ -60,10 +69,37 @@
                                #:make (forest-model-of (code->dtype dtype-code))))
   model)
 
-(define/who (forest-model->bytes who model #:resources [resources (current-device-resources)])
+(define/who (forest-anchor who model)
   (unless (forest-model? model)
     (logic-error "~a: model: expected a forest-model, got ~e" who model))
-  (define anchor (live-anchor/who who model 'forest))
+  (live-anchor/who who model 'forest))
+
+(define/who (forest-model->bytes who model #:resources [resources (current-device-resources)])
+  (define anchor (forest-anchor/who who model))
   (with-host-bytes #:who who ([held 0])
     (cuml-ensemble-forest-dump-job who resources anchor (host-bytes->uint64 held))
     (host-bytes->bytes/who who held)))
+
+(define-codes output-code [value 0] [per-tree 1] [leaf-ids 2])
+
+(define/who (forest-output who model X output resources)
+  (define anchor (forest-anchor/who who model))
+  (define wanted (forest-model-dtype model))
+  (unless (and (device-matrix? X) (eq? (dtype X) wanted))
+    (logic-error "~a: X: expected a device-matrix of ~a, got ~e" who wanted X))
+  (define out (deposit-for/who who resources))
+  (cuml-ensemble-forest-predict-job who resources anchor X out (output-code output))
+  (match-define (list answers) (deposit->list out))
+  answers)
+
+(define/who (forest-model-predict who model X #:resources [resources (current-device-resources)])
+  (forest-output/who who model X 'value resources))
+
+(define/who (forest-model-predict-per-tree who
+                                           model
+                                           X
+                                           #:resources [resources (current-device-resources)])
+  (forest-output/who who model X 'per-tree resources))
+
+(define/who (forest-model-leaf-ids who model X #:resources [resources (current-device-resources)])
+  (forest-output/who who model X 'leaf-ids resources))

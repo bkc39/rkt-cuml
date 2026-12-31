@@ -51,6 +51,19 @@ CUMLRKT_API int cuml_ensemble_forest_dump(void* handle, const rr_view* model,
 CUMLRKT_API void cuml_ensemble_forest_dump_job(void* args, size_t args_len,
                                                rr_job_outcome* outcome);
 
+#define CUML_ENSEMBLE_OUTPUT_VALUE 0
+#define CUML_ENSEMBLE_OUTPUT_PER_TREE 1
+#define CUML_ENSEMBLE_OUTPUT_LEAF_ID 2
+
+/* X is a row-major matrix of the forest's dtype. out regions: a row-major
+   matrix, a row for each row of X; int32 for leaf ids and X's dtype for the
+   rest. */
+CUMLRKT_API int cuml_ensemble_forest_predict(void* handle, const rr_view* model,
+                                             const rr_view* X, rr_deposit* out,
+                                             int32_t output);
+CUMLRKT_API void cuml_ensemble_forest_predict_job(void* args, size_t args_len,
+                                                  rr_job_outcome* outcome);
+
 CUMLRKT_API int cuml_ensemble_model_release(void* handle, const rr_view* model);
 CUMLRKT_API void cuml_ensemble_model_release_job(void* args, size_t args_len,
                                                  rr_job_outcome* outcome);

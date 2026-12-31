@@ -69,7 +69,7 @@ forest_spec<float> classifier() {
           .n_features = 3,
           .num_class = {2},
           .leaf_shape = {1, 2},
-          .output_id = -1,
+          .output_ids = {-1},
           .base_scores = {0, 0},
           .statistics = true,
           .trees = {{split(0, Operator::kLE, 1.0F, 1, 2), leaf(list{1, 3}),
@@ -278,6 +278,25 @@ TEST(ForestScan, AnInfiniteThresholdIsAcceptedAndFoundInAnyTree) {
           inclusive && threshold > 0);
     }
   }
+}
+
+template <typename T>
+std::string refusal_of_features(int32_t n) {
+  forest_spec<T> spec;
+  spec.n_features = n;
+  spec.trees = {{leaf(T{1})}};
+  return scanned(write_forest(spec).bytes).refusal;
+}
+
+TEST(ForestScan, ARowOfXHasAtMostTwoToTheThirtyOneBytes) {
+  constexpr int32_t most32 = int32_t{1} << 29;
+  constexpr int32_t most64 = int32_t{1} << 28;
+  EXPECT_EQ(refusal_of_features<float>(most32), "");
+  EXPECT_EQ(refusal_of_features<float>(most32 + 1),
+            "bytes: expected 1 to 536870912 features, got 536870913");
+  EXPECT_EQ(refusal_of_features<double>(most64), "");
+  EXPECT_EQ(refusal_of_features<double>(most64 + 1),
+            "bytes: expected 1 to 268435456 features, got 268435457");
 }
 
 TEST(ForestScan, CategoriesMayNeedOneGibibyteAndNoMore) {

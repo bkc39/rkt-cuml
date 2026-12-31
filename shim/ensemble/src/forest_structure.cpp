@@ -22,7 +22,9 @@ namespace {
 
 constexpr int32_t no_node = -1;
 constexpr int32_t every_output = -1;
-constexpr int32_t most_features = int32_t{1} << 29;
+// nvForest adds its workspace to the bytes of a row of X in uint32.
+constexpr int32_t most_features32 = int32_t{1} << 29;
+constexpr int32_t most_features64 = int32_t{1} << 28;
 constexpr uint32_t most_category = std::numeric_limits<int32_t>::max() - 1;
 constexpr uint32_t category_word_bits = 32;
 constexpr uint64_t most_category_words = uint64_t{1} << 28;
@@ -92,6 +94,10 @@ structure::structure(const char* name, const model_view& model) : name_(name) {
   if (model.n_trees < 1) {
     refuse("expected at least 1 tree, got 0");
   }
+  const int32_t most_features =
+      model.threshold_type == code(treelite::TypeInfo::kFloat32)
+          ? most_features32
+          : most_features64;
   if (model.n_features < 1 || model.n_features > most_features) {
     refuse(std::format("expected 1 to {} features, got {}", most_features,
                        model.n_features));

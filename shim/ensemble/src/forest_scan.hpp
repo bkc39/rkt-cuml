@@ -84,6 +84,14 @@ struct forest_shape {
   int64_t n_features;
   int64_t n_outputs;
   int64_t leaf_size;
+
+  [[nodiscard]] int64_t per_tree_outputs() const {
+    return n_trees * leaf_size;
+  }
+  [[nodiscard]] int64_t value_bytes() const {
+    return dtype == RR_DTYPE_FLOAT32 ? int64_t{sizeof(float)}
+                                     : int64_t{sizeof(double)};
+  }
 };
 
 // Treelite and nvForest trust every index in a model. The constructor checks

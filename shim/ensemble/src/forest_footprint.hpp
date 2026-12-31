@@ -8,6 +8,7 @@
 #include <limits>
 #include <variant>
 
+#include "forest_leaf_table.hpp"
 #include "forest_scan.hpp"
 
 namespace cumlrkt::ensemble {
@@ -39,23 +40,27 @@ inline int64_t footprint(const treelite::Model& model,
   constexpr int64_t host_and_device_bytes_per_node = 112;
   return std::visit(
       [&](const auto& preset) {
-        int64_t nodes = 0;
-        int64_t bytes = 0;
+        const forest_counts counts = counted(model);
+        int64_t bytes = counts.nodes * host_and_device_bytes_per_node;
         for (const auto& tree : preset.trees) {
-          nodes += tree.num_nodes;
           bytes += category_bytes(tree);
         }
-        bytes += nodes * host_and_device_bytes_per_node;
         if (shape.leaf_size > 1) {
-          const int64_t leaves = (nodes + shape.n_trees) / 2;
-          const int64_t value_bytes = shape.dtype == RR_DTYPE_FLOAT32
-                                          ? int64_t{sizeof(float)}
-                                          : int64_t{sizeof(double)};
-          bytes += 2 * leaves * shape.leaf_size * value_bytes;
+          bytes += 2 * counts.leaves * shape.leaf_size * shape.value_bytes();
         }
         return bytes;
       },
       model.variant_);
+}
+
+// Bytes of the leaves that sums in the shim keep on the device.
+inline int64_t device_leaves_footprint(const treelite::Model& model,
+                                       const forest_shape& shape) {
+  const forest_counts counts = counted(model);
+  return ((shape.n_trees + counts.nodes) *
+          static_cast<int64_t>(sizeof(int64_t))) +
+         (((counts.leaves * shape.leaf_size) + shape.n_outputs) *
+          shape.value_bytes());
 }
 
 }  // namespace cumlrkt::ensemble

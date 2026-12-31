@@ -2,12 +2,18 @@
 
 (require (only-in cuml native-model-release!)
          (only-in cuml/core/private/model native-model-opaque-bytes)
-         (only-in cuml/ensemble bytes->forest-model forest-model->bytes)
+         (only-in cuml/ensemble
+                  bytes->forest-model
+                  forest-model->bytes
+                  forest-model-leaf-ids
+                  forest-model-predict
+                  forest-model-predict-per-tree)
          (only-in cuml/ensemble/private/host-bytes host-bytes->uint64 with-host-bytes)
          (only-in cuml/ensemble/private/native cuml-ensemble-bytes-length)
          (only-in ffi/unsafe _pointer _uintptr cast cpointer-push-tag! void/reference-sink)
          (only-in racket/match match match-define)
          (only-in rackunit check-equal? check-pred check-true)
+         (only-in raft list*->device-matrix)
          (only-in raft/private/foreign/memory release-failure-count)
          (only-in raft/private/job jobs-live)
          (only-in raft/tests/private/collect collect-until settled-count)
@@ -35,11 +41,15 @@
 (define rounds 300)
 (define sample-every 100)
 
-(test-process-memory "300 loads, dumps, releases and refusals leave device memory flat"
+(test-process-memory "300 loads, predictions, dumps, releases and refusals leave device memory flat"
   (define bytes (forest-bytes 2))
   (define cut (subbytes bytes 0 (sub1 (bytes-length bytes))))
+  (define X (list*->device-matrix '((0) (50) (200)) #:dtype 'float32))
   (define (one-round i)
     (define m (bytes->forest-model bytes))
+    (forest-model-predict m X)
+    (forest-model-predict-per-tree m X)
+    (forest-model-leaf-ids m X)
     (forest-model->bytes m)
     (raised (lambda () (bytes->forest-model cut)))
     (unless (zero? (modulo i 10))

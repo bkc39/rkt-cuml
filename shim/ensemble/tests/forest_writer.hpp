@@ -78,7 +78,8 @@ struct forest_spec {
   int32_t n_targets = 1;
   std::vector<int32_t> num_class{1};
   std::vector<int32_t> leaf_shape{1, 1};
-  int32_t output_id = 0;
+  // The outputs that the trees add to, in turn; -1 is every one.
+  std::vector<int32_t> output_ids{0};
   std::string postprocessor = "identity";
   std::vector<double> base_scores{0};
   bool statistics = false;
@@ -181,7 +182,10 @@ written_forest write_forest(const forest_spec<T>& spec) {
                                           : treelite::TypeInfo::kFloat64;
   const bool classifies = spec.task == treelite::TaskType::kBinaryClf ||
                           spec.task == treelite::TaskType::kMultiClf;
-  const std::vector<int32_t> ids(spec.trees.size(), spec.output_id);
+  std::vector<int32_t> ids;
+  for (std::size_t t = 0; t < spec.trees.size(); ++t) {
+    ids.push_back(spec.output_ids[t % spec.output_ids.size()]);
+  }
   const std::vector<int32_t> zeros(spec.trees.size(), 0);
   forest_writer w;
   for (const int32_t part : {4, 8, 1}) {

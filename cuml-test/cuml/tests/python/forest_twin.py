@@ -3,12 +3,14 @@ Treelite bytes, and Treelite reads and rewrites the bytes Racket wrote."""
 
 import base64
 
+import cupy as cp
 import numpy as np
+import nvforest
 import treelite
 import treelite.sklearn
 from cuml.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn import ensemble
-from twin_common import from_bits, run
+from twin_common import from_bits, put, run
 
 
 def fit_bytes(case):
@@ -41,11 +43,23 @@ def reserialize(case):
     return {"bytes": base64.b64encode(model.serialize_bytes()).decode()}
 
 
+def predict_bytes(case):
+    X = cp.asarray(from_bits(case["X"], case["dtype"]).reshape(case["rows"], -1))
+    host = treelite.Model.deserialize_bytes(base64.b64decode(case["bytes"]))
+    model = nvforest.load_from_treelite_model(host, device="gpu")
+    predict = getattr(model, "predict_proba", model.predict)
+    out = {"leaf_ids": cp.asnumpy(model.apply(X)).astype(np.int32).ravel().tolist()}
+    put(out, "values", predict(X))
+    put(out, "per_tree", model.predict_per_tree(X))
+    return out
+
+
 if __name__ == "__main__":
     run(
         {
             "fit_bytes": fit_bytes,
             "fit_missing": fit_missing,
+            "predict_bytes": predict_bytes,
             "reserialize": reserialize,
         },
         versions_of=("nvforest", "treelite"),

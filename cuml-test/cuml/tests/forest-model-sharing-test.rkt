@@ -1,0 +1,67 @@
+#lang racket/base
+
+(require (only-in cuml native-model-release! with-native-models)
+         (only-in cuml/ensemble bytes->forest-model forest-model->bytes)
+         (only-in racket/match match-define)
+         (only-in racket/string string-join)
+         (only-in rackunit check-equal? test-case)
+         (only-in raft device-resources with-device-resources)
+         (only-in raft/tests/private/gpu test-gpu)
+         (only-in "private/forest-answers.rkt" answers-of model-matrix)
+         (only-in "private/forest-data.rkt" random-host-forest)
+         (only-in "private/forest-referee.rkt" host-forest->bytes)
+         (only-in "private/program.rkt" run-program))
+
+(define rows 30)
+
+(test-gpu "a forest loaded from another's bytes gives the same answers"
+  (for ([seed (in-range 16)])
+    (test-case (format "seed ~a" seed)
+      (define f (random-host-forest seed))
+      (define X (model-matrix f rows seed))
+      (with-native-models ([m (bytes->forest-model (host-forest->bytes f))])
+                          (define bytes (forest-model->bytes m))
+                          (with-native-models ([copy (bytes->forest-model bytes)])
+                                              (check-equal? (answers-of copy X) (answers-of m X)))))))
+
+(test-gpu "a forest's bytes give the same answers in a new process"
+  (define seeds '(0 1 2 3 6))
+  (define (expected seed)
+    (define f (random-host-forest seed))
+    (with-native-models ([m (bytes->forest-model (host-forest->bytes f))])
+                        (format "~s" (answers-of m (model-matrix f rows seed)))))
+  (match-define (list status output errors)
+    (run-program `(module loads racket/base
+                    (require (only-in cuml/ensemble bytes->forest-model)
+                             (only-in cuml/tests/private/forest-answers answers-of model-matrix)
+                             (only-in cuml/tests/private/forest-data random-host-forest))
+                    (for ([seed (in-list ',seeds)]
+                          [bytes (in-list ',(for/list ([seed (in-list seeds)])
+                                              (host-forest->bytes (random-host-forest seed))))])
+                      (define X (model-matrix (random-host-forest seed) ,rows seed))
+                      (printf "~s\n" (answers-of (bytes->forest-model bytes) X))))))
+  (check-equal? (list status output)
+                (list 0 (string-join (map expected seeds) "\n" #:after-last "\n"))
+                errors))
+
+(test-gpu "threads on their own resources predict with a forest and dump it at once"
+  (define f (random-host-forest 5))
+  (define bytes (host-forest->bytes f))
+  (define m (bytes->forest-model bytes))
+  (define X (model-matrix f rows 5))
+  (define alone (answers-of m X))
+  (define outcomes (make-channel))
+  (define (start same?)
+    (thread (lambda ()
+              (channel-put outcomes
+                           (with-handlers ([exn:fail? exn-message])
+                             (with-device-resources ([r (device-resources)])
+                               (for/and ([_ (in-range 20)])
+                                 (same? r))))))))
+  (for ([_ (in-range 2)])
+    (start (lambda (r) (equal? (forest-model->bytes m #:resources r) bytes)))
+    (start (lambda (r) (equal? (answers-of m X #:resources r) alone))))
+  (check-equal? (for/list ([_ (in-range 4)])
+                  (channel-get outcomes))
+                '(#t #t #t #t))
+  (native-model-release! m))

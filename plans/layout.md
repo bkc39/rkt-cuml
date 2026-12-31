@@ -4330,7 +4330,7 @@ approved list it refuses what nvForest reads past, misreads or multiplies:
 | a binary classifier with more than 1 class | nvForest's average divides by all the trees. No importer of Treelite 4.8.1 writes one, and libcuml writes the multi-class task |
 | categories above 2³¹−2, or needing over 1 GiB of bits | each split stores a bit per category up to its largest, so a small file could ask for any amount |
 | nodes whose leaf vectors or category lists overlap | shared lists make the import quadratic |
-| more than 2²⁹ features or 2³²−1 nodes | the widths of nvForest's fields. The node limit has no test: the smallest such file is over 200 GB |
+| more than 2²⁹ features, or 2²⁸ in float64, or 2³²−1 nodes | the widths of nvForest's fields: it adds the bytes of a row of X and of its workspace in uint32. The node limit has no test: the smallest such file is over 200 GB |
 
 ### Decisions
 
@@ -4340,7 +4340,7 @@ approved list it refuses what nvForest reads past, misreads or multiplies:
 | E1a-b | Where Racket's bytes meet the shim | Short calls in atomic mode, 4 MiB at a time. | One copy: it would stop every Racket thread for the whole forest. |
 | E1a-c | Trimming CUDA's default pool | On every release, on collection and after a failed load, down to what is in use. | A lower release threshold on that pool, which is the whole process's setting. |
 | E1a-d | `max_index` | Refused. Labels belong to a classifier's result, not to a `forest-model`. | |
-| E1a-e | A threshold of +inf under `<=` or `>` | Loaded, and the model marked, so that E1b refuses +inf in X. The approved list refused the forest; the owner has not ruled on this yet. | Refuse the forest, which refuses most random forests scikit-learn fits on X with missing values. |
+| E1a-e | A threshold of +inf under `<=` or `>` | Loaded, and the model marked: its predictions refuse an X that holds +inf (E1b-f). The approved list refused the forest; the owner has not ruled on this yet. | Refuse the forest, which refuses most random forests scikit-learn fits on X with missing values. |
 
 ### Probes
 
@@ -4350,9 +4350,9 @@ approved list it refuses what nvForest reads past, misreads or multiplies:
   Treelite's own prediction (`forest_agreement_test.cpp`). scikit-learn writes
   `<= +inf` to split missing values from the rest: with NaN in X, nearly every
   tree of its random forests has one. So a load accepts these splits, against
-  the approved list, and `forest::refuses_infinity()` marks the model: E1b must
-  refuse +inf in X for it, after X has the model's dtype: 1e300 narrowed to
-  float32 is +inf.
+  the approved list, and `forest::refuses_infinity()` marks the model, whose
+  predictions refuse +inf in X. They refuse an X of the other dtype before that,
+  so no value becomes +inf after the check.
 - **Without the scanner.** The same hostile bytes given straight to Treelite's
   reader and nvForest's importer, each in its own process, segfault or run past
   3 s; `plans/upstream-bugs.md` has the counts. With it, all are refused or
@@ -4363,3 +4363,20 @@ approved list it refuses what nvForest reads past, misreads or multiplies:
   cached, the load fails with the kind `'out-of-memory`, and the next one
   succeeds. `forest-model-exhausted-test.rkt` has both laws; they fill the GPU, so
   they run only under `CUML_TEST_EXHAUST_GPU=1`.
+
+## Decisions recorded in leg E1b (#197): prediction from a forest model
+
+One C entry, `cuml_ensemble_forest_predict`, answers the value, the value of
+each tree or the leaf of each tree. `predictor<T>` (`forest_predict.hpp`) cuts
+X into batches and asks nvForest; its row limit is an argument, so that a gtest
+can lower it.
+
+| id | question | taken | alternative |
+|---|---|---|---|
+| E1b-a | Outputs that do not fit a block's shared memory, about 800 float32 classes or 25,000 trees | Answered, by summing the leaves in the shim (`forest_leaves.cu`): nvForest returns garbage there and Python does too (`plans/upstream-bugs.md`). Its leaf ids are right a row at a time. | Refuse such a forest, though libcuml can fit one. |
+| E1b-b | Transforms on that path | nvForest's own `postprocessor`, with the parameters its importer reads. | A second copy of ten transforms. |
+| E1b-c | The limit's size | The device's own `MaxSharedMemoryPerBlockOptin`, asked at each call. So a forest near the limit can be summed by nvForest on one GPU and by the shim on another. The shim adds the trees in order and nvForest in groups, so where a sum rounds, its last bits can differ between the two. | The 3090 Ti's number. |
+| E1b-d | Batches | The largest that keep rows × columns, and rows + 3 times outputs × 256 threads, below 2³². A row is always a batch. | nvForest checks the second itself, for a smaller product, and raises. |
+| E1b-e | A tree over 2²⁴ nodes in a float32 forest | Leaf ids refused, as nvForest writes them as floats. The value and the per-tree values are refused too where they do not fit shared memory, as the shim then finds the leaves by their ids; else they are answered. No such forest is built in a test: the refusal's function is tested alone. | |
+| E1b-g | The leaves that the shim sums | One table on the device for each model, uploaded by the first prediction that needs it and freed by the release. Threads that need it at once wait for one upload, and a failed one is tried again by the next prediction. The collector's size for a model is fixed when it is built, so a forest whose outputs do not fit counts the table from its load. | Upload it at every call: 800 MB for 100 trees of 2,000 leaves and 1,000 float32 classes. Or grow the collector's size after the first prediction, which every family's models would have to report. |
+| E1b-f | +inf in X | Refused by a forest that splits at +inf under `<=` or `>`, wherever in X it is, and taken by every other. The owner has not ruled on this yet; the check is a commit of its own. | Answer as nvForest does, wrongly; or look only at the columns that are split there. |
