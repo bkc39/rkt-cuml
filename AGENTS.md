@@ -210,6 +210,18 @@ our bytes. A new way in goes through `forest`'s constructor, which takes a
 `cumlrkt/host_bytes.hpp`: a job gets a ticket, looked up in a registry, so a
 killed Racket thread cannot free bytes under it.
 
+Fitting a forest (`forest_fit.hpp`): libcuml grows trees in an OpenMP region
+that catches nothing, so an exception there ends the process, and a wrong code
+or option writes out of bounds. Reach `ML::fit_treelite` through `fit_alone`,
+which holds one lock for each device from the checks (`forest_fit_checks.cpp`)
+until the forest is published. Allocate nothing for a fit outside it: that could
+be the memory that another fit's trial found. Inside it, `grow` allocates every
+block that the fit will (`forest_fit_footprint.hpp`), frees them and fits. A new
+allocation in libcuml must join that list: `forest_fit_memory_test.cpp` compares
+it with the peak. `fit_alone` trims raft's pool once the training data are freed;
+trim nowhere else, least of all between a trial and its fit. Run a fit that may
+break these rules in a process of its own.
+
 Prediction (`forest_predict.hpp`): nvForest indexes in uint32 and returns
 garbage when a row's outputs do not fit a block's shared memory, without a
 word. Call it through `predictor<T>`, which holds the limits
@@ -590,6 +602,7 @@ For MBSGD (`mbsgd.rkt`; the full rules are `plans/layout.md`'s L5 section):
 nix develop                        # the GPU shell; first entry provisions
 nix flake check --max-jobs 1 --cores 4   # the CI-equivalent; GPU cases print SKIP
 scripts/gpu-suite.sh               # on the GPU host: gtests (+ ASAN/UBSAN, memcheck),
+                                   #   memcheck without *DeathTest*, whose child never ends there;
                                    #   LD_BIND_NOW load, raco tests with the twin, the
                                    #   census; red on a SKIP not in allowed-skips.txt
 scripts/timed-tests.sh cuml-test cuml-glmnet-test   # raco test, 180 s a file, listing those over 45 s

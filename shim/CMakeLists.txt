@@ -259,23 +259,35 @@ endif()
 
 cumlrkt_family(ensemble
   SOURCES ensemble/src/ensemble.cpp ensemble/src/forest_bytes.cpp
-          ensemble/src/forest_leaves.cu ensemble/src/forest_predict.cpp
+          ensemble/src/forest_fit_checks.cpp ensemble/src/forest_leaves.cu
+          ensemble/src/forest_options.cpp ensemble/src/forest_predict.cpp
           ensemble/src/forest_scan.cpp ensemble/src/forest_structure.cpp
-          ensemble/src/host_bytes.cpp ensemble/src/infinite_input.cu
-          ensemble/src/model_release.cpp
+          ensemble/src/forest_weights.cu ensemble/src/host_bytes.cpp
+          ensemble/src/infinite_input.cu ensemble/src/model_release.cpp
+          ensemble/src/random_forest_classifier.cpp
   TESTS ensemble/tests/ensemble_test.cpp
         ensemble/tests/forest_agreement_test.cpp
+        ensemble/tests/forest_fit_alone_test.cpp
+        ensemble/tests/forest_fit_footprint_test.cpp
+        ensemble/tests/forest_fit_host_test.cpp
+        ensemble/tests/forest_fit_memory_test.cpp
+        ensemble/tests/forest_fit_pool_test.cpp
         ensemble/tests/forest_leaves_test.cpp
         ensemble/tests/forest_limits_test.cpp
         ensemble/tests/forest_model_test.cpp
+        ensemble/tests/forest_options_test.cpp
         ensemble/tests/forest_predict_test.cpp
         ensemble/tests/forest_rows_test.cpp
         ensemble/tests/forest_scan_test.cpp
         ensemble/tests/host_bytes_test.cpp
+        ensemble/tests/random_forest_checks_test.cpp
+        ensemble/tests/random_forest_fit_test.cpp
         ensemble/tests/treelite_crossing_test.cpp
         ensemble/tests/treelite_refusal_test.cpp
-        ensemble/src/forest_leaves.cu ensemble/src/forest_scan.cpp
-        ensemble/src/forest_structure.cpp
+        ensemble/src/forest_fit_checks.cpp ensemble/src/forest_leaves.cu
+        ensemble/src/forest_options.cpp ensemble/src/forest_scan.cpp
+        ensemble/src/forest_structure.cpp ensemble/src/forest_weights.cu
+        common/src/rows.cu
 )
 target_link_libraries(cumlrkt_ensemble PRIVATE nvforest_runtime treelite_runtime)
 if(TARGET cumlrkt_ensemble_tests)

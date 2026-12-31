@@ -64,6 +64,43 @@ CUMLRKT_API int cuml_ensemble_forest_predict(void* handle, const rr_view* model,
 CUMLRKT_API void cuml_ensemble_forest_predict_job(void* args, size_t args_len,
                                                   rr_job_outcome* outcome);
 
+#define CUML_ENSEMBLE_CRITERION_GINI 0
+#define CUML_ENSEMBLE_CRITERION_ENTROPY 1
+
+#define CUML_ENSEMBLE_MAX_FEATURES_COUNT 0
+#define CUML_ENSEMBLE_MAX_FEATURES_RATIO 1
+
+/* X: float32 or float64, either layout. codes: int32, 0 to n_classes - 1.
+   sample_weight (X's dtype) and class_weight (float64) may be null; balanced
+   excludes class_weight. max_depth and max_leaf_nodes: -1 for no limit.
+   max_features: a count, or a ratio in (0, 1]. min_samples_*: rows.
+   model regions: the anchor alone. importances regions: a vector of X's dtype
+   and columns. The last seven are forest_load's. */
+CUMLRKT_API int cuml_ensemble_random_forest_classifier_fit(
+    void* handle, const rr_view* X, const rr_view* codes,
+    const rr_view* sample_weight, const rr_view* class_weight,
+    rr_deposit* model, rr_deposit* importances, int32_t n_classes,
+    int32_t balanced, int32_t criterion, int32_t n_estimators,
+    int32_t max_depth, int32_t max_leaf_nodes, int32_t max_features_mode,
+    double max_features, int32_t n_bins, int32_t min_samples_leaf,
+    int32_t min_samples_split, double min_impurity_decrease, int32_t bootstrap,
+    double max_samples, uint64_t seed, int32_t n_streams,
+    int32_t max_batch_size, int32_t* dtype, int32_t* task, int64_t* n_trees,
+    int64_t* n_features, int64_t* n_outputs, int64_t* leaf_size,
+    int64_t* opaque_bytes);
+CUMLRKT_API void cuml_ensemble_random_forest_classifier_fit_job(
+    void* args, size_t args_len, rr_job_outcome* outcome);
+
+CUMLRKT_API int cuml_ensemble_label_classes(void* handle, const rr_view* y,
+                                            rr_deposit* out);
+CUMLRKT_API void cuml_ensemble_label_classes_job(void* args, size_t args_len,
+                                                 rr_job_outcome* outcome);
+CUMLRKT_API int cuml_ensemble_label_encode(void* handle, const rr_view* y,
+                                           const rr_view* classes,
+                                           rr_deposit* out);
+CUMLRKT_API void cuml_ensemble_label_encode_job(void* args, size_t args_len,
+                                                rr_job_outcome* outcome);
+
 CUMLRKT_API int cuml_ensemble_model_release(void* handle, const rr_view* model);
 CUMLRKT_API void cuml_ensemble_model_release_job(void* args, size_t args_len,
                                                  rr_job_outcome* outcome);

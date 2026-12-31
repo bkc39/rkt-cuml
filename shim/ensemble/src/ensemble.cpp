@@ -1,6 +1,7 @@
 #include "cumlrkt/ensemble.h"
 
 #include "cumlrkt/common.hpp"
+#include "cumlrkt/label_entries.hpp"
 
 extern "C" {
 
@@ -19,4 +20,6 @@ int cuml_ensemble_check_abi(const rr_abi_tag* loaded) {
 const char* cuml_ensemble_libcuml_version(void) {
   return cumlrkt::libcuml_release.data();
 }
+
+CUMLRKT_LABEL_ENTRIES(ensemble)
 }
