@@ -4563,8 +4563,8 @@ and the estimator, in the classifier's order of keywords and checks.
 | E3-8 | What the twins claim | Bit for bit for targets that are not centred and whose sums are exact: 64ths, and diabetes' whole numbers. They hold just outside both rules for a centre, and a forest just inside either differs. Where `'mse` centres, the tests compare the forest with that of the targets less their median, and its R² with float64's. | Python's forests everywhere, which the centre changes on purpose. |
 
 For a caller, 2¹⁶ roundings are a standard deviation of 6.25% of the mean in
-float32 and 2.7e-6 of it in float64, or half of the targets within 4.2% and
-1.8e-6 of the median. 2¹¹ of them are 1.1% in float32 for inverse Gaussian, and
+float32 and 2.7e-6 of it in float64, or half of the targets that differ from the
+median within 4.2% and 1.8e-6 of it. 2¹¹ of them are 1.1% in float32 for inverse Gaussian, and
 1.6% times √max(1, |ln ȳ|) for poisson and gamma: above a mean of about 9e6 that
 is more than mse's 6.25%. The manual gives only the first two, rounded.
 

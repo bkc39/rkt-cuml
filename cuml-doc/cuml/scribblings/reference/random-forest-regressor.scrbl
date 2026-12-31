@@ -62,9 +62,9 @@ the other two are positive.
 
 @racket['mse] fits targets that vary little beside their size less their median,
 and adds it back to the leaves. In @racket['float32] those are targets with a
-standard deviation under about 6% of their mean, or half of them within about 4%
-of their median; in @racket['float64] they are far closer. Such a forest can
-differ from that of Python's cuML.
+standard deviation under about 6% of their mean, or with half of those that
+differ from their median within about 4% of it; in @racket['float64] they are far
+closer. Such a forest can differ from that of Python's cuML.
 
 Some targets are refused:
 
@@ -75,14 +75,17 @@ Some targets are refused:
 @racket['mse] too: use @racket['float64] or fewer trees;}
 @item{those too large or too small for their dtype: rescale them.}]
 
-In @racket['float32], two kinds of targets give a poor forest and no error:
+In @racket['float32], three kinds of targets give a poor forest and no error:
 
 @itemlist[
 @item{a tenth or more of them far from the rest, with @racket['poisson],
 @racket['gamma] or @racket['inverse-gaussian]: the forest may not fit the rest.
 Use @racket['mse] or @racket['float64].}
 @item{more than half of them far from the others, with @racket['mse]: the forest
-may not fit the others. Use @racket['float64].}]
+may not fit the others. Use @racket['float64].}
+@item{a few of them far from the rest, where the rest lie within about 5e-7 of
+their median: the sum over the trees may round their differences away. Use
+@racket['mse] with @racket['float64].}]
 
 The same @racket[random-state] gives the same forest where the GPU's sums are
 exact, as those of small whole numbers are: the sums of the targets and, without

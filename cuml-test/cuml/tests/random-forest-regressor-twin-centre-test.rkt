@@ -28,9 +28,9 @@
 (define (sixty-fourths v)
   (/ (exact-round (* 64 v)) 64.0))
 
-(define (trial-of name features targets)
+(define (trial-of name features targets #:trees trees)
   (trial (regression->fixture name (regression features targets) features)
-         (hasheq 'n-estimators 5)
+         (hasheq 'n-estimators trees)
          #f))
 
 ;; Where every bit of a target counts, so that a centre moves the gains.
@@ -51,7 +51,8 @@
           (- far))))
   (trial-of name
             grid
-            (seeded 1 (lambda () (shuffle (map (lambda (d) (+ middle d)) (append steps ends)))))))
+            (seeded 1 (lambda () (shuffle (map (lambda (d) (+ middle d)) (append steps ends)))))
+            #:trees 40))
 
 (define (zero-row? i)
   (zero? (modulo i 10)))
@@ -68,7 +69,8 @@
               (match-define (list* a b _) row)
               (if (zero-row? i)
                   0.0
-                  (sixty-fourths (+ 1000 (* 0.8 (- (+ a b) 3))))))))
+                  (sixty-fourths (+ 1000 (* 0.8 (- (+ a b) 3))))))
+            #:trees 5))
 
 (define (nonzero-rows xs)
   (for/list ([x (in-list xs)]
