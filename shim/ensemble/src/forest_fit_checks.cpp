@@ -107,7 +107,7 @@ std::vector<double> balanced_class_weights(const T* w, const int32_t* codes,
   }
   for (std::size_t c = 0; c < weights.size(); ++c) {
     if (!(weights[c] > 0)) {
-      throw logic_error(std::format("y: class {} has no weight", c));
+      throw empty_class(static_cast<int32_t>(c));
     }
     const auto classes = static_cast<double>(k);
     const double share = classes * weights[c];

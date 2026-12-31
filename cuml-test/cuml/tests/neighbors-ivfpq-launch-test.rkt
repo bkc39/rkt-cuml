@@ -9,9 +9,10 @@
          (only-in racket/match match-define)
          (only-in rackunit check-true)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in "private/common-data.rkt" seeded)
          (only-in "private/cuml-error.rkt" check-cuml-error prefixed)
          (only-in "private/neighbors-calls.rkt" on)
-         (only-in "private/neighbors-data.rkt" ivfpq-launch-steps seeded uniform-rows))
+         (only-in "private/neighbors-data.rkt" ivfpq-launch-steps uniform-rows))
 
 (define (launch-fit step seed)
   (match-define (list metric n d nlist) step)

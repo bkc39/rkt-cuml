@@ -6,6 +6,7 @@
          (only-in cuml/core/private/label-codes prop:label-codes)
          (only-in cuml/core/private/labels
                   class-view
+                  class-weight-value/who
                   decode-labels
                   device-kind?
                   fit-labels/who
@@ -17,12 +18,13 @@
          (only-in cuml/core/private/logic-error logic-error)
          (only-in cuml/core/private/scalars
                   bounded-count/who
+                  flag/who
                   nonnegative-value/who
                   positive-value/who)
          (only-in racket/match match match-define struct*)
          (only-in raft current-device-resources device-matrix? device-vector->list shape)
          (only-in raft/unsafe deposit->list)
-         (only-in "glm.rkt" checked-coef/who flag/who intercept-flag/who penalty-code)
+         (only-in "glm.rkt" checked-coef/who intercept-flag/who penalty-code)
          (only-in "native.rkt"
                   cuml-linear-model-logistic-regression-apply-job
                   cuml-linear-model-logistic-regression-fit-job
@@ -85,18 +87,10 @@
     [else 0.0]))
 
 (define (class-weight-mode who cw)
-  (match cw
+  (match (class-weight-value/who who cw)
     [#f (class-weight-code 'none)]
     ['balanced (class-weight-code 'balanced)]
-    [(? hash?)
-     #:when (for/and ([v (in-hash-values cw)])
-              (and (real? v) (positive? v) (< v +inf.0)))
-     (class-weight-code 'given)]
-    [_
-     (logic-error
-      "~a: class-weight: expected #f, 'balanced or a hash from labels to positive finite reals, got ~e"
-      who
-      cw)]))
+    [_ (class-weight-code 'given)]))
 
 (struct qn-settings
         (penalty C

@@ -2,7 +2,8 @@
 
 (require (only-in racket/list split-at)
          (only-in racket/match match-define)
-         (only-in "neighbors-data.rkt" kind-rows seeded)
+         (only-in "common-data.rkt" seeded)
+         (only-in "neighbors-data.rkt" kind-rows)
          (only-in "neighbors-radius-oracle.rkt" check-radius-referee radius-searched))
 
 (provide check-referee-columns)

@@ -8,13 +8,14 @@
                   define-codes
                   define-hyperparameters)
          (only-in cuml/core/private/logic-error logic-error)
+         (only-in cuml/core/private/scalars drawn-seed)
          (only-in racket/flonum flsingle)
          (only-in racket/match match-define)
          (only-in raft current-device-resources)
          (only-in raft/unsafe deposit->list)
          (only-in "curve.rkt" curve-parameters)
          (only-in "native.rkt" cuml-manifold-umap-fit-job cuml-manifold-umap-transform-job)
-         (only-in "support.rkt" drawn-seed finite-real? metric-code rows-or-zero))
+         (only-in "support.rkt" finite-real? metric-code rows-or-zero))
 
 (provide (struct-out umap-result)
          umap-fit

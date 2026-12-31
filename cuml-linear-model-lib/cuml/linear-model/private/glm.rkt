@@ -4,27 +4,21 @@
          (only-in cuml/core/private/deposit deposit-for/who)
          (only-in cuml/core/private/hyperparameters define-codes)
          (only-in cuml/core/private/logic-error logic-error)
+         (only-in cuml/core/private/scalars flag/who)
          (only-in racket/list last)
-         (only-in racket/match match match-define)
+         (only-in racket/match match-define)
          (only-in raft device-matrix? dtype shape)
          (only-in raft/unsafe deposit->list)
          (only-in "native.rkt" cuml-linear-model-gemm-predict-job))
 
 (provide alpha-value/who
          checked-coef/who
-         flag/who
          glm-predict/who
          intercept-flag/who
          penalty-code
          real-value/who)
 
 (define-codes penalty-code [none 0] [l1 1] [l2 2] [elasticnet 3])
-
-(define/who (flag who key v)
-  (match v
-    [#t 1]
-    [#f 0]
-    [_ (logic-error "~a: ~a: expected #t or #f, got ~e" who key v)]))
 
 (define/who (intercept-flag who fit-intercept) (flag/who who 'fit-intercept fit-intercept))
 

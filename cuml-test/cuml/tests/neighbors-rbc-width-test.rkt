@@ -6,8 +6,9 @@
          (only-in rackunit check-equal? check-true)
          (only-in raft device-matrix->list*)
          (only-in raft/tests/private/gpu test-gpu)
+         (only-in "private/common-data.rkt" seeded)
          (only-in "private/neighbors-calls.rkt" on)
-         (only-in "private/neighbors-data.rkt" seeded uniform-rows)
+         (only-in "private/neighbors-data.rkt" uniform-rows)
          (only-in "private/neighbors-oracle.rkt"
                   distance-violations
                   exact-row

@@ -5,7 +5,7 @@
          (only-in racket/match match-define)
          (only-in racket/math exact-floor pi)
          (only-in raft device-matrix->list* list*->device-matrix)
-         (only-in "common-data.rkt" float32-rows gaussian))
+         (only-in "common-data.rkt" float32-rows gaussian seeded))
 
 (provide (struct-out ncase)
          all-metrics
@@ -26,7 +26,6 @@
          referee-ks
          search
          searched
-         seeded
          simplex-rows
          uniform-rows
          usable)
@@ -64,11 +63,6 @@
 
 (define (referee-ks n)
   (list 1 7 n))
-
-(define (seeded seed thunk)
-  (parameterize ([current-pseudo-random-generator (make-pseudo-random-generator)])
-    (random-seed seed)
-    (thunk)))
 
 (define (uniform-rows n d)
   (float32-rows (for/list ([_ (in-range n)])

@@ -21,11 +21,17 @@
          relative
          repeat-each
          scaled-rows
+         seeded
          shifted-rows
          squared-distance
          unit-roundoff
          unscaled
          worst)
+
+(define (seeded seed thunk)
+  (parameterize ([current-pseudo-random-generator (make-pseudo-random-generator)])
+    (random-seed seed)
+    (thunk)))
 
 (define (kept-rows xs weights)
   (for/list ([x (in-list xs)]

@@ -9,10 +9,17 @@
                   forest-model-n-outputs
                   forest-model-n-trees
                   forest-model-predict
-                  forest-model-predict-per-tree)
+                  forest-model-predict-per-tree
+                  random-forest-classifier-fit
+                  random-forest-classifier-predict
+                  random-forest-classifier-predict-log-proba
+                  random-forest-classifier-predict-proba
+                  random-forest-classifier-result-classes
+                  random-forest-classifier-result-feature-importances
+                  random-forest-classifier-result-forest)
          (only-in racket/file file->bytes)
          (only-in rackunit check-equal? check-true check-within test-case)
-         (only-in raft device-matrix->list* list*->device-matrix)
+         (only-in raft device-matrix->list* device-vector->list list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" check-cuml-error)
          (only-in "private/forest-data.rkt" documented-forest)
@@ -48,3 +55,27 @@
                 '((0.75 0.25 1.0 0.0 0.5 0.5) (0.25 0.75 1.0 0.0 0.5 0.5)
                                               (0.75 0.25 0.0 1.0 0.5 0.5)))
   (check-equal? (device-matrix->list* (forest-model-leaf-ids m X)) '((1 1 0) (2 1 0) (1 3 0))))
+
+(test-gpu "the manual: fit a random forest classifier and predict its rows"
+  (define Xt (list*->device-matrix '((0 0) (0 1) (1 0) (5 5) (5 6) (6 5)) #:dtype 'float32))
+  (define yt '(low low low high high high))
+  (define r (random-forest-classifier-fit Xt yt #:n-estimators 10 #:bootstrap #f))
+  (check-equal? (format "~a" (random-forest-classifier-result-forest r))
+                "#<forest-model float32 10 trees>")
+  (check-cuml-error 'logic
+                    (string-append "random-forest-classifier-fit: max-features: expected a whole "
+                                   "number from 1 to the 2 columns of X, got 3")
+                    (lambda () (random-forest-classifier-fit Xt yt #:max-features 3)))
+  (check-equal? (random-forest-classifier-result-classes r) '(high low))
+  (check-within (device-vector->list (random-forest-classifier-result-feature-importances r))
+                '(0.4 0.6)
+                1e-6)
+  (check-equal? (random-forest-classifier-predict r Xt) yt)
+  (define low '(0.0 1.0))
+  (define high '(1.0 0.0))
+  (check-equal? (device-matrix->list* (random-forest-classifier-predict-proba r Xt))
+                (list low low low high high high))
+  (define log-low '(-inf.0 0.0))
+  (define log-high '(0.0 -inf.0))
+  (check-equal? (device-matrix->list* (random-forest-classifier-predict-log-proba r Xt))
+                (list log-low log-low log-low log-high log-high log-high)))

@@ -7,6 +7,7 @@
          (only-in cuml/core/private/labels
                   class-codes/who
                   class-view
+                  class-weight-value/who
                   decode-labels
                   device-kind
                   list-kind?
@@ -35,7 +36,6 @@
                   binary-problem
                   binary-problems
                   class-multipliers/who
-                  class-weight-value/who
                   first-maxima
                   flvector->list
                   ovo-scores
@@ -68,11 +68,6 @@
   [nochange-steps 1000]
   [decision-function-shape 'ovo]
   [class-weight #f])
-
-(define ((two-or-more who) classes)
-  (match classes
-    [(list only) (logic-error "~a: y: expected at least two classes, got one (~e)" who only)]
-    [_ (void)]))
 
 (define (empty-class who label)
   (logic-error "~a: sample-weight: class ~e has no row of positive weight" who label))
@@ -158,8 +153,7 @@
     (fit-settings/who who X y (bound-params svc-params) sample-weight))
   (define shape (shape-value/who who decision-function-shape))
   (define cw (class-weight-value/who who class-weight))
-  (define-values (classes codes)
-    (class-codes/who who svm-label-jobs kind y (two-or-more who) resources))
+  (define-values (classes codes) (class-codes/who who svm-label-jobs kind y resources))
   (define k (length classes))
   (define multipliers
     (class-multipliers/who who kind classes codes cw (dtype X) (svm-solver-C solver-settings)))

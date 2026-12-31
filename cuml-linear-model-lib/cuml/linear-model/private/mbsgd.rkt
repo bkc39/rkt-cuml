@@ -22,6 +22,7 @@
          (only-in cuml/core/private/logic-error logic-error)
          (only-in cuml/core/private/scalars
                   bounded-count/who
+                  flag/who
                   narrowed/who
                   nonnegative-value/who
                   positive-value/who)
@@ -35,7 +36,7 @@
                   shape)
          (only-in raft/unsafe deposit->list)
          (only-in syntax/parse/define define-syntax-parse-rule)
-         (only-in "glm.rkt" checked-coef/who flag/who glm-predict/who intercept-flag/who penalty-code)
+         (only-in "glm.rkt" checked-coef/who glm-predict/who intercept-flag/who penalty-code)
          (only-in "native.rkt"
                   cuml-linear-model-mbsgd-classifier-fit-job
                   cuml-linear-model-mbsgd-regressor-fit-job

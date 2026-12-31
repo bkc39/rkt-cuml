@@ -40,6 +40,7 @@ TYPED_TEST(RandomForestFit, ItReportsTheForest) {
       3,
       3};
   EXPECT_EQ(facts, expected);
+  EXPECT_EQ(call.empty_class, -1);
   EXPECT_GT(call.opaque_bytes, 0);
 }
 

@@ -33,11 +33,13 @@
          forest-model-n-features
          forest-model-n-outputs
          forest-model-n-trees
+         forest-model-of/who
          forest-model-predict
          forest-model-predict-per-tree
          forest-model-predict-per-tree/who
          forest-model-predict/who
-         forest-model?)
+         forest-model?
+         forest-query/who)
 
 (struct forest-model native-model (dtype n-trees n-features n-outputs)
   #:property prop:custom-write
@@ -50,15 +52,10 @@
              (if (= n 1) "tree" "trees")
              (if (native-model-released? m) " released" ""))))
 
-(define/who (bytes->forest-model who bytes #:resources [resources (current-device-resources)])
-  (unless (bytes? bytes)
-    (logic-error "~a: bytes: expected a byte string, got ~e" who bytes))
-  (define out (deposit-for/who who resources))
-  (define-values (dtype-code _task n-trees n-features n-outputs _leaf-size opaque-bytes)
-    (with-host-bytes #:who who ([held (bytes-length bytes)])
-      (host-bytes-fill!/who who held bytes)
-      (cuml-ensemble-forest-load-job who resources (host-bytes->uint64 held) out)))
-  (define ((forest-model-of dtype) kind anchor release state phantom size)
+(define/who (forest-model-of who out fill)
+  (define-values (dtype-code _task n-trees n-features n-outputs _leaf-size opaque-bytes) (fill))
+  (define dtype (code->dtype dtype-code))
+  (define (make kind anchor release state phantom size)
     (forest-model kind anchor release state phantom size dtype n-trees n-features n-outputs))
   (define-values (model _regions)
     (deposit->native-model/who who
@@ -66,8 +63,20 @@
                                out
                                cuml-ensemble-model-release-job
                                #:opaque-bytes opaque-bytes
-                               #:make (forest-model-of (code->dtype dtype-code))))
+                               #:make make))
   model)
+
+(define/who (bytes->forest-model who bytes #:resources [resources (current-device-resources)])
+  (unless (bytes? bytes)
+    (logic-error "~a: bytes: expected a byte string, got ~e" who bytes))
+  (define out (deposit-for/who who resources))
+  (forest-model-of/who
+   who
+   out
+   (lambda ()
+     (with-host-bytes #:who who ([held (bytes-length bytes)])
+       (host-bytes-fill!/who who held bytes)
+       (cuml-ensemble-forest-load-job who resources (host-bytes->uint64 held) out)))))
 
 (define/who (forest-anchor who model)
   (unless (forest-model? model)
@@ -82,11 +91,15 @@
 
 (define-codes output-code [value 0] [per-tree 1] [leaf-ids 2])
 
-(define/who (forest-output who model X output resources)
+(define/who (forest-query who model X)
   (define anchor (forest-anchor/who who model))
   (define wanted (forest-model-dtype model))
   (unless (and (device-matrix? X) (eq? (dtype X) wanted))
     (logic-error "~a: X: expected a device-matrix of ~a, got ~e" who wanted X))
+  anchor)
+
+(define/who (forest-output who model X output resources)
+  (define anchor (forest-query/who who model X))
   (define out (deposit-for/who who resources))
   (cuml-ensemble-forest-predict-job who resources anchor X out (output-code output))
   (match-define (list answers) (deposit->list out))

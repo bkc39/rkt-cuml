@@ -5,17 +5,11 @@
          (only-in racket/math infinite? nan?)
          (only-in raft device-array? shape))
 
-(provide drawn-seed
-         finite-real?
+(provide finite-real?
          metric-code
          rows-or-zero)
 
 (define-codes metric-code [euclidean 0] [sqeuclidean 1] [manhattan 2] [chebyshev 3] [cosine 4])
-
-(define seed-half 65536)
-
-(define (drawn-seed)
-  (+ (* (random seed-half) seed-half) (random seed-half)))
 
 (define (finite-real? v)
   (and (real? v) (not (nan? v)) (not (infinite? v))))

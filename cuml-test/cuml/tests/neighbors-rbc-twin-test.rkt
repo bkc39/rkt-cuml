@@ -11,8 +11,9 @@
          (only-in racket/sequence in-slice sequence->list)
          (only-in rackunit check-equal? check-not-false check-regexp-match check-true test-case)
          (only-in raft device-matrix->list*)
+         (only-in "private/common-data.rkt" seeded)
          (only-in "private/neighbors-calls.rkt" on)
-         (only-in "private/neighbors-data.rkt" ivfpq-launch-steps kind-rows seeded uniform-rows)
+         (only-in "private/neighbors-data.rkt" ivfpq-launch-steps kind-rows uniform-rows)
          (only-in "private/neighbors-twin-data.rkt" answers check-cuml-twins request twin)
          (only-in "private/python-env.rkt" bits->floats test-twin))
 

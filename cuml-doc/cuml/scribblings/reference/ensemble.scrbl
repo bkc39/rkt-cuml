@@ -13,6 +13,8 @@
 @(define ev
    (parameterize ([current-directory data])
      (make-base-eval #:lang 'racket/base '(require cuml racket/file raft))))
+@(define int32-count @racket[(integer-in 1 2147483647)])
+@(define share @racket[(and/c (>/c 0) (<=/c 1))])
 
 @title[#:tag "ensemble"]{Tree ensembles}
 
@@ -117,6 +119,159 @@ can be read after the model is released.
 (with-native-models ([held copy])
   (forest-model-n-trees held))
 copy
+]}
+
+@section[#:tag "random-forest-classifier"]{Random forest classification}
+
+@defproc[(random-forest-classifier-fit
+          [X device-matrix?]
+          [y (or/c device-vector? list?)]
+          [#:sample-weight sample-weight (or/c #f device-vector?) #f]
+          [#:n-estimators n-estimators #,int32-count 100]
+          [#:split-criterion split-criterion (or/c 'gini 'entropy) 'gini]
+          [#:max-depth max-depth (or/c #f #,int32-count) #f]
+          [#:max-leaf-nodes max-leaf-nodes (or/c #f (integer-in 2 2147483647)) #f]
+          [#:max-features max-features
+                          (or/c 'sqrt 'log2 #f #,int32-count #,share)
+                          'sqrt]
+          [#:n-bins n-bins (integer-in 1 1024) 128]
+          [#:min-samples-leaf min-samples-leaf (or/c #,int32-count #,share) 1]
+          [#:min-samples-split min-samples-split
+                               (or/c (integer-in 2 2147483647) #,share)
+                               2]
+          [#:min-impurity-decrease min-impurity-decrease (and/c rational? (>=/c 0)) 0.0]
+          [#:bootstrap bootstrap boolean? #t]
+          [#:max-samples max-samples #,share 1.0]
+          [#:class-weight class-weight (or/c #f 'balanced hash?) #f]
+          [#:random-state random-state (or/c #f (integer-in 0 18446744073709551615)) 0]
+          [#:n-streams n-streams #,int32-count 4]
+          [#:max-batch-size max-batch-size #,int32-count 4096]
+          [#:params params (or/c #f hash?) #f]
+          [#:resources resources device-resources? (current-device-resources)])
+         random-forest-classifier-result?]{
+
+Fits @racket[n-estimators] decision trees to rows drawn from @racket[X] with
+replacement, or to all of them without @racket[bootstrap]. @racket[X] is finite,
+of either layout, and @racket[y] holds two or more classes: integral numbers on
+the device, or a list of reals, strings or symbols.
+
+Each split takes the best threshold among @racket[n-bins] quantiles of
+@racket[max-features] sampled columns: a count, a fraction, the square root or
+base-2 logarithm of their number, or all with @racket[#f]; the logarithm of one
+column is refused. More columns are searched while none gives a split. An exact integer @racket[min-samples-leaf] or
+@racket[min-samples-split] is a number of rows, any other real a fraction of
+them. A split must lower the impurity, weighted by its node's share of
+the tree, by more than @racket[min-impurity-decrease].
+@racket[max-leaf-nodes] grows the best split first.
+
+With @racket[bootstrap], rows are drawn in proportion to their weights, and
+@racket[max-samples] of them for each tree. Without it, @racket[max-samples] is
+1, the weights count in the splits and leaves, and rows of weight 0 are left
+out. The minimum sample counts
+always count rows. @racket['balanced] weighs each class by the inverse of its
+total weight; a hash gives labels their weights. A class that the hash lacks
+weighs 1, unless the hash also has a label that is no class: that is refused.
+
+The same @racket[random-state] gives the same forest whatever
+@racket[n-streams] and @racket[max-batch-size] are; @racket[#f] draws one.
+Weights without @racket[bootstrap] are the exception: their sums round in an
+order that varies, unless every sum is exact.
+
+@examples[#:eval ev #:label #f
+(define Xt (list*->device-matrix '((0 0) (0 1) (1 0) (5 5) (5 6) (6 5)) #:dtype 'float32))
+(define yt '(low low low high high high))
+(define r (random-forest-classifier-fit Xt yt #:n-estimators 10 #:bootstrap #f))
+(random-forest-classifier-result-forest r)
+(eval:error (random-forest-classifier-fit Xt yt #:max-features 3))
+]
+
+Fits on one GPU run one at a time. Each stream holds a histogram for every node
+of its batch, so memory grows with @racket[n-streams], @racket[max-batch-size],
+@racket[n-bins] and the classes. The fit reserves what it needs first, and is
+refused if the GPU has no room, or if the host has less memory than so many
+trees need at the least. Running out later, because another thread takes the
+memory meanwhile, ends the process.}
+
+@defproc[(random-forest-classifier-params
+          [base (or/c #f hash?) #f]
+          [#:n-estimators n-estimators #,int32-count 100]
+          [#:split-criterion split-criterion (or/c 'gini 'entropy) 'gini]
+          [#:max-depth max-depth (or/c #f #,int32-count) #f]
+          [#:max-leaf-nodes max-leaf-nodes (or/c #f (integer-in 2 2147483647)) #f]
+          [#:max-features max-features
+                          (or/c 'sqrt 'log2 #f #,int32-count #,share)
+                          'sqrt]
+          [#:n-bins n-bins (integer-in 1 1024) 128]
+          [#:min-samples-leaf min-samples-leaf (or/c #,int32-count #,share) 1]
+          [#:min-samples-split min-samples-split
+                               (or/c (integer-in 2 2147483647) #,share)
+                               2]
+          [#:min-impurity-decrease min-impurity-decrease (and/c rational? (>=/c 0)) 0.0]
+          [#:bootstrap bootstrap boolean? #t]
+          [#:max-samples max-samples #,share 1.0]
+          [#:class-weight class-weight (or/c #f 'balanced hash?) #f]
+          [#:random-state random-state (or/c #f (integer-in 0 18446744073709551615)) 0]
+          [#:n-streams n-streams #,int32-count 4]
+          [#:max-batch-size max-batch-size #,int32-count 4096])
+         (and/c hash? hash-eq? immutable?)]{
+The hyperparameters of @racket[random-forest-classifier-fit], as
+@racket[kmeans-params].}
+
+@defstruct*[random-forest-classifier-result ([forest forest-model?]
+                                             [classes list?]
+                                             [label-kind any/c]
+                                             [feature-importances device-vector?])]{
+
+A fitted classifier: its @tech{forest model}, whose outputs are the classes in
+order; the sorted distinct labels; and each column's share of the impurity that
+its splits removed, averaged over the trees. The shares sum to 1, or are all 0
+if no tree has a split; they count rows, not weights. @racket[label-kind] is
+opaque. Release @racket[forest] with @racket[with-native-models]; predictions
+then refuse the result.
+
+@examples[#:eval ev #:label #f
+(random-forest-classifier-result-classes r)
+(device-vector->list (random-forest-classifier-result-feature-importances r))
+]}
+
+@defproc[(random-forest-classifier-predict
+          [result random-forest-classifier-result?]
+          [X device-matrix?]
+          [#:resources resources device-resources? (current-device-resources)])
+         (or/c device-vector? list?)]{
+
+The class of largest probability, the first on ties, as @racket[y] was given: a
+device-vector of its dtype, or a list. @racket[X] is finite, row-major and of
+the fit's dtype and columns.
+
+@examples[#:eval ev #:label #f
+(random-forest-classifier-predict r Xt)
+]}
+
+@defproc[(random-forest-classifier-predict-proba
+          [result random-forest-classifier-result?]
+          [X device-matrix?]
+          [#:resources resources device-resources? (current-device-resources)])
+         device-matrix?]{
+
+The mean over the trees of each class's share of the row's leaf, a column for
+each class: what @racket[forest-model-predict] gives, but a NaN or an infinity in
+@racket[X] is refused.
+
+@examples[#:eval ev #:label #f
+(device-matrix->list* (random-forest-classifier-predict-proba r Xt))
+]}
+
+@defproc[(random-forest-classifier-predict-log-proba
+          [result random-forest-classifier-result?]
+          [X device-matrix?]
+          [#:resources resources device-resources? (current-device-resources)])
+         device-matrix?]{
+
+The probabilities' natural logarithms; @racket[-inf.0] where one is 0.
+
+@examples[#:eval ev #:label #f
+(device-matrix->list* (random-forest-classifier-predict-log-proba r Xt))
 ]}
 
 @(close-eval ev)

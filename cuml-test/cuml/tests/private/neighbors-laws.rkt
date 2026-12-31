@@ -6,7 +6,7 @@
          (only-in racket/match match-define)
          (only-in rackunit check-equal? check-false check-true test-case)
          (only-in raft device-matrix->list* list*->device-matrix)
-         (only-in "common-data.rkt" columns-of float32-rows shifted-rows)
+         (only-in "common-data.rkt" columns-of float32-rows seeded shifted-rows)
          (only-in "linear-data.rkt" law-case remove-at)
          (only-in "neighbors-data.rkt"
                   all-metrics
@@ -18,7 +18,6 @@
                   integer-rows
                   ncase
                   offset-rows
-                  seeded
                   searched
                   simplex-rows
                   uniform-rows

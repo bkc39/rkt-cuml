@@ -2,7 +2,8 @@
 
 (require (only-in racket/list split-at)
          (only-in racket/match match-define)
-         (only-in "private/neighbors-data.rkt" kind-rows seeded)
+         (only-in "private/common-data.rkt" seeded)
+         (only-in "private/neighbors-data.rkt" kind-rows)
          (only-in "private/neighbors-twin-data.rkt" check-sklearn-radius-twins radius-twin)
          (only-in "private/python-env.rkt" test-twin))
 

@@ -5,7 +5,9 @@
          (only-in racket/math exact-truncate infinite? nan?)
          (only-in "forest-referee.rkt" host-forest op-codes))
 
-(provide referee-average-factor
+(provide indexed
+         left?
+         referee-average-factor
          referee-leaf-ids
          referee-leaf-values
          referee-output-leaves

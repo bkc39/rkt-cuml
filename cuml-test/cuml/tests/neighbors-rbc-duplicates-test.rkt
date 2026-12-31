@@ -1,9 +1,10 @@
 #lang racket/base
 
 (require (only-in raft/tests/private/gpu test-gpu)
+         (only-in "private/common-data.rkt" seeded)
          (only-in "private/linear-data.rkt" law-case)
          (only-in "private/neighbors-calls.rkt" fit-search)
-         (only-in "private/neighbors-data.rkt" seeded uniform-rows)
+         (only-in "private/neighbors-data.rkt" uniform-rows)
          (only-in "private/neighbors-oracle.rkt" check-rows exact-terms))
 
 (define n 400)
