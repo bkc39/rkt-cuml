@@ -9,6 +9,7 @@
 #include <numeric>
 #include <optional>
 #include <raft/core/handle.hpp>
+#include <raft/core/resource/device_id.hpp>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "forest_features.hpp"
 #include "forest_fit_footprint.hpp"
 #include "forest_fit_host.hpp"
+#include "forest_limits.hpp"
 #include "forest_options.hpp"
 #include "forest_target_checks.hpp"
 #include "forest_targets.hpp"
@@ -277,7 +279,8 @@ training<T, L> training_on(const raft::handle_t& handle, const features<T>& f,
       .weighted_draws = weighted && options.bootstrap,
       .copied_targets = centre.has_value(),
       .marked_trees = options.oob_score ? int64_t{options.n_estimators} : 0,
-      .by_columns = !f.row_major};
+      .by_columns = !f.row_major,
+      .shared_values = shared_values<T>(raft::resource::get_device_id(handle))};
   require_int_offsets(size);
   return {f.x, targets, f.row_major, std::move(weights), params, size, centre};
 }

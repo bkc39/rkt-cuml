@@ -25,6 +25,9 @@ struct bag_shape {
   double max_samples = 1;
   bool weighted = false;
   bool by_columns = false;
+  // NVIDIA's memcheck sometimes crashes where two threads grow trees, so only
+  // the tests of TwoStreams, which scripts/gpu-suite.sh keeps from it, have 2.
+  int32_t streams = 1;
 };
 
 constexpr int64_t zero_weight_every = 7;
@@ -44,6 +47,7 @@ void bag(fit_call<T, L>& call, const bag_shape& s) {
   call.options.oob_score = true;
   call.options.n_estimators = s.trees;
   call.options.max_samples = s.max_samples;
+  call.options.n_streams = s.streams;
   if (s.weighted) {
     call.weigh(weights_with_zeros<T>(call.shape.n));
   }

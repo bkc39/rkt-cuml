@@ -4590,8 +4590,8 @@ device's lock: a fit whose trees drew every row leaves its deposits open.
 | E3-2 | A row that every tree drew | NaN, and it does not count in the score. | Python's 0.0, a warning, and also no count. |
 | E3-9 | The score | cuML's Python has accuracy for the classifier, the first of equal shares being the class, and `r2-score` for the regressor. Neither takes the sample weights. The means are added in float64 in the trees' order, so they are Python's bit for bit where the forest is. So is the accuracy. R² is `r2-score`'s own over the counted rows, bit for bit; Python's differs in rounding, and adds float32 targets in float32. | |
 | E3-10 | R² in the ensemble's library | `r2_of` moved from the metrics family to `shim/common` (`r2.hpp`, `r2.cuh`), and each library compiles its own. The rows without an answer are taken out first, so that the sums round as `r2-score`'s of the others. | A second R², or weights of 0, which add in another order. |
-| E3-11 | Memory | The trial counts the marks, a byte for each row and tree, and all that `out_of_bag` allocates: the means, a batch's answers by tree, and the counted targets. The message names the marks, and `#:n-estimators` and `#:oob-score` where they would help. | The marks alone, which leaves a grown forest to fail for want of memory. |
-| E3-12 | What the trial leaves out | The forest that nvForest holds, whose size is known only once it has grown; and the table of leaves for a row's answers too many for nvForest (`predictor`): 12,000 numbers in float32, say 120 trees of 100 classes. A fit that runs out there raises `'out-of-memory` and works again later. | |
+| E3-11 | Memory | The trial counts the marks, a byte for each row and tree, and all that `out_of_bag` allocates: the means, a batch's answers by tree, the counted targets, and, where a row's answers are too many for nvForest, the numbers of a batch's leaves twice. The message names the marks, and `#:n-estimators` and `#:oob-score` where they would help. | The marks alone, which leaves a grown forest to fail for want of memory. |
+| E3-12 | What the trial leaves out | The forest that nvForest holds, whose size is known only once it has grown; and the table of its leaves, for a row's answers too many for nvForest (`predictor`): more than 25,344 in float32 or 12,672 in float64 on this GPU, say 260 or 130 trees of 100 classes. A fit that runs out there raises `'out-of-memory` and works again later. | |
 | E3-13 | Batches | At most 2²² answers of single trees at once, and for a column-major X as many of its values, which are copied by row. A batch's size changes no bit. | |
 | E3-14 | `'mse` with a centre | The answers come from the finished forest, with the median back in its leaves, and are held against the caller's targets. | |
 
@@ -4765,11 +4765,17 @@ The least R² inside is 0.948, for poisson at the lower end.
   and 50 classes, 200 and 20,000 rows), each with 2 and 40 trees and batches of 1
   and 64 nodes, in one stream and in two: the region's peak, marks included, was
   at most 97.9% of the estimate. The whole call's was exactly the estimate, which
-  its trial allocates, so `out_of_bag` stayed below.
+  its trial allocates, so `out_of_bag` stayed below. In a weighted fit the checked
+  weights are on the device before the trial, 8 bytes a row beside the estimate.
 - **A crash of memcheck.** Of two streams or more, a fit under compute-sanitizer
   13.2 may end in a segmentation fault (exit 11) after "0 errors": 4 times in 37
   runs of one test with the marks, once in 45 without them, and once in 355 runs
   of `ForestFitMemory`, which has no marks. The two dumps have the same fault, a
   copy in libcuda, once under the tool's own frames on a thread that grew trees.
-  With one stream it never came in 40 runs. The same fits do not crash without the
-  tool, nor under ASAN and UBSAN. So `ForestOobMemory` grows in one stream.
+  With one stream it never came in 40 runs. Another loop, of 12 runs each: none
+  in two streams with the marks, 3 in two streams without them, and none in one
+  stream with them. So the marks are not shown to be the cause; two streams are
+  what every crash had. The same fits do not crash without the tool, nor under
+  ASAN and UBSAN. The out-of-bag tests grow in one stream, but for those named
+  `TwoStreams`, which `scripts/gpu-suite.sh` keeps from memcheck. The older tests
+  of two streams still run there (#226).

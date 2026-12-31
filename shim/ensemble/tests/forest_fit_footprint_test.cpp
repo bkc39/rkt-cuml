@@ -22,7 +22,8 @@ constexpr forest_size defaults{.n = 1000,
                                .leaves = 1000,
                                .value_bytes = 4,
                                .bin_bytes = count_bytes,
-                               .weighted_draws = false};
+                               .weighted_draws = false,
+                               .shared_values = 25'344};
 
 forest_size with(int64_t forest_size::* field, int64_t value) {
   forest_size s = defaults;
@@ -68,7 +69,9 @@ forest_size marked(int64_t trees) {
 
 TEST(ForestFitFootprint, TheMessageNamesTheMarks) {
   constexpr int64_t many = 1'000'000;
-  EXPECT_EQ(shortfall(marked(many), memory::device),
+  forest_size s = marked(many);
+  s.shared_values = many;
+  EXPECT_EQ(shortfall(s, memory::device),
             "needs about 974.3 MiB of GPU memory for 4 streams, batches of 500 "
             "nodes, 128 bins and out-of-bag marks for 1000000 trees; lower "
             "#:n-streams, #:max-batch-size below 500, #:n-bins, or "
@@ -118,6 +121,24 @@ TEST(ForestFitFootprint, AnswersAreReadInBatchesOfRows) {
   EXPECT_EQ(oob_batch(columns), 1000);
   columns.by_columns = true;
   EXPECT_EQ(oob_batch(columns), 4);
+}
+
+// The numbers of a batch's leaves, as X's type and as int32, where a block's
+// shared memory does not hold a row's answers.
+TEST(ForestFitFootprint, WideAnswersAlsoCountTheirLeavesNumbers) {
+  constexpr int64_t trees = 1024;
+  constexpr int64_t rows = 512;
+  constexpr int64_t float64_bytes = 8;
+  forest_size s = marked(trees);
+  s.n = rows;
+  s.shared_values = trees;
+  const int64_t narrow = oob_bytes(s);
+  s.shared_values = trees - 1;
+  EXPECT_EQ(oob_bytes(s) - narrow, (4 + 4) * rows * trees);
+  s.value_bytes = float64_bytes;
+  const int64_t wide = oob_bytes(s);
+  s.shared_values = trees;
+  EXPECT_EQ(wide - oob_bytes(s), (float64_bytes + 4) * rows * trees);
 }
 
 TEST(ForestFitFootprint, ATotalPastInt64Saturates) {

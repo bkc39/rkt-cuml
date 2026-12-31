@@ -619,7 +619,8 @@ For MBSGD (`mbsgd.rkt`; the full rules are `plans/layout.md`'s L5 section):
 nix develop                        # the GPU shell; first entry provisions
 nix flake check --max-jobs 1 --cores 4   # the CI-equivalent; GPU cases print SKIP
 scripts/gpu-suite.sh               # on the GPU host: gtests (+ ASAN/UBSAN, memcheck),
-                                   #   memcheck without *DeathTest*, whose child never ends there;
+                                   #   memcheck without *DeathTest*, whose child never ends there,
+                                   #   and *TwoStreams*, which may crash it (#226);
                                    #   LD_BIND_NOW load, raco tests with the twin, the
                                    #   census; red on a SKIP not in allowed-skips.txt
 scripts/timed-tests.sh cuml-test cuml-glmnet-test   # raco test, 180 s a file, listing those over 45 s

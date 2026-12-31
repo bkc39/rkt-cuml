@@ -4,8 +4,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <nvforest/infer_kind.hpp>
+#include <raft/core/resource/device_id.hpp>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -17,6 +20,7 @@
 #include "forest_features.hpp"
 #include "forest_fit.hpp"
 #include "forest_fit_fixture.hpp"
+#include "forest_limits.hpp"
 #include "forest_model.hpp"
 #include "forest_oob.hpp"
 #include "forest_oob_fixture.hpp"
@@ -117,7 +121,7 @@ TYPED_TEST(RandomForestOob, ItsShapeIsThePredictions) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   typename TypeParam::call call(res, noisy);
-  call.options.oob_score = true;
+  bag(call, {.trees = few_trees});
   ASSERT_EQ(call.run(), "accepted");
   const rr_view& region = call.oob.regions[0];
   EXPECT_EQ(region.rank, (std::is_same_v<TypeParam, task<float, int32_t>> ||
@@ -133,13 +137,15 @@ TYPED_TEST(RandomForestOob, ItLeavesTheForestAsItIs) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   typename TypeParam::call without(res, noisy);
+  bag(without, {.trees = few_trees});
+  without.options.oob_score = false;
   constexpr double untouched = -7;
   without.oob_value = untouched;
   const std::string bytes = without.bytes();
   EXPECT_EQ(without.oob.state, RR_DEPOSIT_OPEN);
   EXPECT_EQ(without.oob_value, untouched);
   typename TypeParam::call with(res, noisy);
-  with.options.oob_score = true;
+  bag(with, {.trees = few_trees});
   EXPECT_EQ(with.bytes(), bytes);
   EXPECT_EQ(with.importance_values(), without.importance_values());
   EXPECT_NE(with.oob_value, 0);
@@ -188,26 +194,66 @@ TYPED_TEST(RandomForestOob, BatchesOfRowsChangeNothing) {
   }
 }
 
-// One row; and a sample so large that nothing is left out.
-TYPED_TEST(RandomForestOob, NoRowLeftOutIsRefusedAndTheNextFitWorks) {
+constexpr auto no_row_left_out =
+    "oob-score: every tree drew every row; raise #:n-estimators or lower "
+    "#:max-samples";
+
+TYPED_TEST(RandomForestOob, OneRowIsRefusedAndTheNextFitWorks) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   typename TypeParam::call one_row(res, {.n = 1, .k = 1});
   one_row.n_classes = 2;
-  one_row.options.oob_score = true;
-  expect_a_logic_error(
-      one_row,
-      "oob-score: every tree drew every row; raise #:n-estimators or lower "
-      "#:max-samples");
+  bag(one_row, {.trees = few_trees});
+  expect_a_logic_error(one_row, no_row_left_out);
   one_row.options.oob_score = false;
   EXPECT_EQ(one_row.run(), "accepted");
+}
+
+// A tree draws both of two rows half the time.
+TYPED_TEST(RandomForestOob, OnlySamplesOfEveryRowAreRefused) {
+  CUMLRKT_REQUIRE_GPU();
+  constexpr uint64_t seeds = 12;
+  const resources res;
+  uint64_t refused = 0;
+  for (uint64_t seed = 0; seed < seeds; ++seed) {
+    SCOPED_TRACE(seed);
+    typename TypeParam::call call(res, {.n = 2, .k = 2});
+    bag(call, {.trees = 1});
+    call.options.seed = seed;
+    if (std::ranges::all_of(bags_of(call), std::identity{})) {
+      expect_a_logic_error(call, no_row_left_out);
+      ++refused;
+    } else {
+      EXPECT_EQ(call.run(), "accepted");
+    }
+  }
+  EXPECT_GT(refused, 0);
+  EXPECT_LT(refused, seeds);
+}
+
+// The trees grow at once and the marks are each tree's own.
+TYPED_TEST(RandomForestOob, TwoStreamsAnswerAsOne) {
+  CUMLRKT_REQUIRE_GPU();
+  const resources res;
+  const auto run_in = [&](typename TypeParam::call& call, int32_t streams) {
+    constexpr int32_t trees = 25;
+    bag(call, {.trees = trees, .weighted = true, .streams = streams});
+    expect_pythons_answers(res, call);
+  };
+  typename TypeParam::call one(res, noisy);
+  run_in(one, 1);
+  typename TypeParam::call two(res, noisy);
+  run_in(two, 2);
+  EXPECT_TRUE(same_answers(two.oob_answers(), one.oob_answers()));
+  EXPECT_EQ(two.oob_value, one.oob_value);
 }
 
 TYPED_TEST(RandomForestOob, DrawsAreMarkedOnlyForIt) {
   CUMLRKT_REQUIRE_GPU();
   const resources res;
   typename TypeParam::call call(res, noisy);
-  call.options.n_estimators = few_trees;
+  bag(call, {.trees = few_trees});
+  call.options.oob_score = false;
   EXPECT_EQ(call.checked().size.marked_trees, 0);
   EXPECT_TRUE(ensemble::grow(call.handle(), call.checked()).drawn.is_empty());
   call.options.oob_score = true;
@@ -216,13 +262,13 @@ TYPED_TEST(RandomForestOob, DrawsAreMarkedOnlyForIt) {
 
 TYPED_TEST(RandomForestOob, ItNeedsABootstrap) {
   CUMLRKT_REQUIRE_GPU();
-  using call = typename TypeParam::call;
-  expect_every_refusal<call>({{"without bootstrap",
-                               [](call& c) {
-                                 c.options.oob_score = true;
-                                 c.options.bootstrap = false;
-                               },
-                               "oob-score: given without bootstrap"}});
+  const resources res;
+  typename TypeParam::call call(res, noisy);
+  bag(call, {.trees = few_trees});
+  call.options.bootstrap = false;
+  expect_a_logic_error(call, "oob-score: given without bootstrap");
+  call.options.bootstrap = true;
+  EXPECT_EQ(call.run(), "accepted");
 }
 
 template <typename T>
@@ -256,7 +302,7 @@ TYPED_TEST(RandomForestOobRegression, EqualTargetsAreExplained) {
   const resources res;
   regression_call<TypeParam> call(res, {});
   call.codes_like(every_row<TypeParam>(the_target));
-  call.options.oob_score = true;
+  bag(call, {.trees = few_trees});
   for (const int32_t criterion : every_regression) {
     call.options.criterion = criterion;
     ASSERT_EQ(call.run(), "accepted");
@@ -278,18 +324,22 @@ TYPED_TEST(RandomForestOobRegression, EachCriterionHasItsOwn) {
   }
 }
 
-// nvForest cannot sum so many outputs of a row, so they come from the leaves.
+// A row's outputs are too many for nvForest, so they come from the leaves.
 TEST(RandomForestOobWide, MoreClassesThanItsSharedMemoryHolds) {
   CUMLRKT_REQUIRE_GPU();
   constexpr fit_shape many_classes{.n = 1024, .d = 2, .k = 700};
-  constexpr int32_t trees = 12;
+  constexpr int32_t trees = 20;
   constexpr int32_t few_bins = 8;
   const resources res;
   fit_call<double> call(res, many_classes);
-  bag(call, {.trees = trees, .max_samples = 1});
+  bag(call, {.trees = trees});
   call.options.max_batch_size = 4;
   call.options.n_bins = few_bins;
-  call.options.n_streams = 1;
+  ASSERT_FALSE(ensemble::fits_shared_memory(
+      nvforest::infer_kind::per_tree,
+      {.columns = many_classes.d, .outputs = int64_t{many_classes.k} * trees},
+      ensemble::shared_values<double>(
+          raft::resource::get_device_id(call.handle()))));
   expect_pythons_answers(res, call);
 }
 

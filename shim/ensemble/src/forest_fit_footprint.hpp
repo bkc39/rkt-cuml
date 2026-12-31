@@ -5,6 +5,7 @@
 #include <format>
 #include <initializer_list>
 #include <limits>
+#include <nvforest/infer_kind.hpp>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,6 +37,8 @@ struct forest_size {
   int64_t marked_trees = 0;
   // Whether X is column-major.
   bool by_columns = false;
+  // How many of X's values the shared memory of a block holds.
+  int64_t shared_values = 0;
 };
 
 // What cuML adds up in each bin of each output (bins.cuh).
@@ -135,9 +138,24 @@ inline int64_t oob_batch(const forest_size& s) {
   return std::min(s.n, rows_at_once(std::max(answers, s.by_columns ? s.d : 1)));
 }
 
+// Answers too many for nvForest come from the leaves (predictor): their numbers
+// as nvForest writes them, and as the shim reads them.
+inline int64_t leaf_number_bytes(const forest_size& s, int64_t rows) {
+  const row_width answers{.columns = s.d,
+                          .outputs = product({s.marked_trees, s.outputs})};
+  if (fits_shared_memory(nvforest::infer_kind::per_tree, answers,
+                         s.shared_values)) {
+    return 0;
+  }
+  constexpr int64_t number_bytes = sizeof(int32_t);
+  return sum({aligned(product({s.value_bytes, rows, s.marked_trees})),
+              aligned(product({number_bytes, rows, s.marked_trees}))});
+}
+
 // What follows the trees where their draws are marked: the answers of a batch
 // beside the marks, then a regression's targets and answers without the rows
-// that every tree drew.
+// that every tree drew. Only the finished forest tells the size of its table of
+// leaves, which answers too many for nvForest need as well.
 inline int64_t oob_bytes(const forest_size& s) {
   constexpr int64_t answer_bytes = 8;
   constexpr int64_t rows_per_byte = 4;
@@ -149,7 +167,8 @@ inline int64_t oob_bytes(const forest_size& s) {
   const int64_t batch =
       sum({aligned(marks(s)),
            aligned(s.by_columns ? s.value_bytes * rows * s.d : 0),
-           aligned(product({s.value_bytes, rows, s.marked_trees, s.outputs}))});
+           aligned(product({s.value_bytes, rows, s.marked_trees, s.outputs})),
+           leaf_number_bytes(s, rows)});
   const int64_t kept = sum({aligned(s.value_bytes * s.n),
                             aligned(answer_bytes * s.n), s.n / rows_per_byte});
   return sum({aligned(product({answer_bytes, s.n, s.outputs})),
