@@ -90,6 +90,13 @@
                               (on-vector targets 'float32)
                               '()))))
 
+(test-gpu "one row is in every tree's sample, so it has no out-of-bag score"
+  (check-refusals `([,(string-append "oob-score: every tree drew every row; "
+                                     "raise #:n-estimators or lower #:max-samples")
+                     (X . ((0.0 1.0 2.0 3.0)))
+                     (y . (1.0))
+                     (oob-score . #t)])))
+
 (test-shape-refusals 'random-forest-regressor-fit fit-floats)
 
 (test-predict-refusals (list (cons "random-forest-regressor-predict" random-forest-regressor-predict))
@@ -144,5 +151,18 @@
                   "memory for 1 stream, batches of 524288 nodes and 1024 "
                   "bins; lower #:max-batch-size below 524288 or #:n-bins")
    (lambda () (random-forest-regressor-fit X y #:n-bins 1024 #:n-streams 1 #:max-batch-size n))
+   small-fit)
+  (void/reference-sink X y))
+
+(test-process-memory "marks that cannot fit are refused before they take device memory"
+  (define n 1000000)
+  (define X (list*->device-matrix (make-list n '(0.0)) #:dtype 'float32))
+  (define y (on-vector (make-list n 0.0) 'float32))
+  (check-held-nothing
+   (string-append "random-forest-regressor-fit: needs about 931.7 GiB of GPU memory for 4 streams, "
+                  "batches of 4096 nodes, 128 bins and out-of-bag marks for 1000000 trees; lower "
+                  "#:n-streams, #:max-batch-size below 4096, #:n-bins, or #:n-estimators, or leave "
+                  "out #:oob-score")
+   (lambda () (random-forest-regressor-fit X y #:n-estimators n #:max-depth 1 #:oob-score #t))
    small-fit)
   (void/reference-sink X y))

@@ -23,10 +23,14 @@
                   random-forest-classifier-result-classes
                   random-forest-classifier-result-feature-importances
                   random-forest-classifier-result-forest
+                  random-forest-classifier-result-oob-decision-function
+                  random-forest-classifier-result-oob-score
                   random-forest-regressor-fit
                   random-forest-regressor-predict
                   random-forest-regressor-result-feature-importances
-                  random-forest-regressor-result-forest)
+                  random-forest-regressor-result-forest
+                  random-forest-regressor-result-oob-prediction
+                  random-forest-regressor-result-oob-score)
          (only-in cuml/estimator fit fitted? predict score)
          (only-in racket/file file->bytes)
          (only-in rackunit check-equal? check-true check-within test-case)
@@ -82,6 +86,10 @@
                     (string-append "random-forest-classifier-fit: max-features: expected a whole "
                                    "number from 1 to the 2 columns of X, got 3")
                     (lambda () (random-forest-classifier-fit Xt yt #:max-features 3)))
+  (define o (random-forest-classifier-fit Xt yt #:n-estimators 50 #:oob-score #t))
+  (check-equal? (random-forest-classifier-result-oob-score o) 1.0)
+  (check-equal? (device-matrix->list* (random-forest-classifier-result-oob-decision-function o))
+                '((0.0 1.0) (0.0 1.0) (0.0 1.0) (1.0 0.0) (1.0 0.0) (1.0 0.0)))
   (check-equal? (random-forest-classifier-result-classes r) '(high low))
   (check-within (device-vector->list (random-forest-classifier-result-feature-importances r))
                 '(0.4 0.6)
@@ -126,6 +134,11 @@
                                                    (list->device-vector '(0 1 2 7 8 9)
                                                                         #:dtype 'float32)
                                                    #:split-criterion 'gamma)))
+  (define o (random-forest-regressor-fit Xt yr #:n-estimators 50 #:oob-score #t))
+  (check-within (random-forest-regressor-result-oob-score o) 0.8502963872367872 1e-12)
+  (check-within (device-vector->list (random-forest-regressor-result-oob-prediction o))
+                '(31/17 18/17 1 94/13 107/15 130/21)
+                1e-12)
   (check-within (device-vector->list (random-forest-regressor-result-feature-importances g))
                 '(0.03125 0.96875)
                 1e-6)

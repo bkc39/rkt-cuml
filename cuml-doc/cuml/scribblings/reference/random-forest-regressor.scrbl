@@ -35,6 +35,7 @@
           [#:min-impurity-decrease min-impurity-decrease (and/c rational? (>=/c 0)) 0.0]
           [#:bootstrap bootstrap boolean? #t]
           [#:max-samples max-samples #,share 1.0]
+          [#:oob-score oob-score boolean? #f]
           [#:random-state random-state (or/c #f (integer-in 0 18446744073709551615)) 0]
           [#:n-streams n-streams #,int32-count 4]
           [#:max-batch-size max-batch-size #,int32-count 4096]
@@ -58,6 +59,17 @@ the other two are positive.
 (random-forest-regressor-predict g Xt)
 (eval:error (random-forest-regressor-fit Xt (list->device-vector '(0 1 2 7 8 9) #:dtype 'float32)
                                          #:split-criterion 'gamma))
+]
+
+With @racket[oob-score], each row is also predicted by the trees that did not
+draw it, an estimate of the error on new rows. It needs @racket[bootstrap], and
+a byte of GPU memory for each row and tree during the fit. A fit whose trees
+all drew every row is refused.
+
+@examples[#:eval ev #:label #f
+(define o (random-forest-regressor-fit Xt yr #:n-estimators 50 #:oob-score #t))
+(random-forest-regressor-result-oob-score o)
+(device-vector->list (random-forest-regressor-result-oob-prediction o))
 ]
 
 @racket['mse] fits targets that vary little beside their size less their median,
@@ -111,6 +123,7 @@ it, round the targets and those weights to multiples of a power of two, such as
           [#:min-impurity-decrease min-impurity-decrease (and/c rational? (>=/c 0)) 0.0]
           [#:bootstrap bootstrap boolean? #t]
           [#:max-samples max-samples #,share 1.0]
+          [#:oob-score oob-score boolean? #f]
           [#:random-state random-state (or/c #f (integer-in 0 18446744073709551615)) 0]
           [#:n-streams n-streams #,int32-count 4]
           [#:max-batch-size max-batch-size #,int32-count 4096])
@@ -124,10 +137,11 @@ The hyperparameters of @racket[random-forest-regressor-fit] and
                                             [oob-prediction (or/c #f device-vector?)])]{
 
 A fitted regressor: its @tech{forest model}, of one output, and each column's
-importance, as in @racket[random-forest-classifier-result].
-@racket[oob-prediction] is for each row's mean prediction by the trees that did
-not draw it, in @racket['float64], and @racket[oob-score] for its R². Fits do not
-compute them yet: both are @racket[#f]. Release @racket[forest] with
+importance, as in @racket[random-forest-classifier-result]. With
+@racket[#:oob-score], also the mean prediction of the trees that did not draw
+each row, in @racket['float64], and its @racket[r2-score]; otherwise both are
+@racket[#f]. A row that every tree drew has @racket[+nan.0] and does not count
+in the score. The score ignores the sample weights. Release @racket[forest] with
 @racket[with-native-models]; predictions then refuse the result.
 
 @examples[#:eval ev #:label #f
@@ -170,6 +184,7 @@ of the fit's dtype and columns.
           [#:min-impurity-decrease min-impurity-decrease (and/c rational? (>=/c 0)) 0.0]
           [#:bootstrap bootstrap boolean? #t]
           [#:max-samples max-samples #,share 1.0]
+          [#:oob-score oob-score boolean? #f]
           [#:random-state random-state (or/c #f (integer-in 0 18446744073709551615)) 0]
           [#:n-streams n-streams #,int32-count 4]
           [#:max-batch-size max-batch-size #,int32-count 4096]

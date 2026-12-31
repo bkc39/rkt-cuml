@@ -261,7 +261,8 @@ cumlrkt_family(ensemble
   SOURCES ensemble/src/ensemble.cpp ensemble/src/forest_bytes.cpp
           ensemble/src/forest_classes.cu ensemble/src/forest_classify.cpp
           ensemble/src/forest_fit_checks.cpp ensemble/src/forest_leaves.cu
-          ensemble/src/forest_options.cpp ensemble/src/forest_predict.cpp
+          ensemble/src/forest_oob.cu ensemble/src/forest_options.cpp
+          ensemble/src/forest_predict.cpp
           ensemble/src/forest_regress.cpp ensemble/src/forest_scan.cpp
           ensemble/src/forest_structure.cpp
           ensemble/src/forest_target_checks.cpp ensemble/src/forest_targets.cu
@@ -281,6 +282,7 @@ cumlrkt_family(ensemble
         ensemble/tests/forest_leaves_test.cpp
         ensemble/tests/forest_limits_test.cpp
         ensemble/tests/forest_model_test.cpp
+        ensemble/tests/forest_oob_memory_test.cpp
         ensemble/tests/forest_options_test.cpp
         ensemble/tests/forest_predict_test.cpp
         ensemble/tests/forest_rows_test.cpp
@@ -290,13 +292,15 @@ cumlrkt_family(ensemble
         ensemble/tests/random_forest_centre_test.cpp
         ensemble/tests/random_forest_checks_test.cpp
         ensemble/tests/random_forest_fit_test.cpp
+        ensemble/tests/random_forest_oob_test.cpp
         ensemble/tests/random_forest_regressor_test.cpp
         ensemble/tests/random_forest_rounding_test.cpp
         ensemble/tests/random_forest_targets_test.cpp
         ensemble/tests/treelite_crossing_test.cpp
         ensemble/tests/treelite_refusal_test.cpp
         ensemble/src/forest_fit_checks.cpp ensemble/src/forest_leaves.cu
-        ensemble/src/forest_options.cpp ensemble/src/forest_scan.cpp
+        ensemble/src/forest_oob.cu ensemble/src/forest_options.cpp
+        ensemble/src/forest_scan.cpp
         ensemble/src/forest_structure.cpp
         ensemble/src/forest_target_checks.cpp ensemble/src/forest_targets.cu
         ensemble/src/forest_weights.cu common/src/rows.cu

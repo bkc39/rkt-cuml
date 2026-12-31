@@ -18,6 +18,7 @@
 #include "cumlrkt/support.hpp"
 #include "cumlrkt/vectors.hpp"
 #include "device_leaves.hpp"
+#include "forest_features.hpp"
 #include "forest_fit_footprint.hpp"
 #include "forest_fit_host.hpp"
 #include "forest_options.hpp"
@@ -29,37 +30,6 @@
 namespace cumlrkt::ensemble {
 
 namespace {
-
-// Past 2^24 a float32 of the column count can exceed it, and then cuML samples
-// more columns than X has.
-constexpr int64_t most_forest_columns = 1 << 24;
-
-template <typename T>
-struct features {
-  const T* x;
-  int64_t n;
-  int64_t d;
-  bool row_major;
-};
-
-template <typename T>
-features<T> features_of(const rr_view* view) {
-  using raftrkt::layout;
-  const rr_view& v = *raftrkt::require(view, "X");
-  if (v.rank == 2) {
-    require_some("X", "row", v.shape[0]);
-    require_some("X", "column", v.shape[1]);
-  }
-  const bool row_major = !raftrkt::has_layout(v, layout::col_major);
-  const T* x = raftrkt::matrix_data<T>(
-      view, "X", row_major ? layout::row_major : layout::col_major);
-  require_rows(v.shape[0]);
-  if (v.shape[1] > most_forest_columns) {
-    throw logic_error(std::format("X: expected at most {} columns, got {}",
-                                  most_forest_columns, v.shape[1]));
-  }
-  return {x, v.shape[0], v.shape[1], row_major};
-}
 
 template <typename T>
 void require_finite_features(const features<T>& f, cuda::stream_ref stream) {
@@ -305,7 +275,9 @@ training<T, L> training_on(const raft::handle_t& handle, const features<T>& f,
       .value_bytes = sizeof(T),
       .bin_bytes = bytes_of_a_bin<L>(weighted && !options.bootstrap),
       .weighted_draws = weighted && options.bootstrap,
-      .copied_targets = centre.has_value()};
+      .copied_targets = centre.has_value(),
+      .marked_trees = options.oob_score ? int64_t{options.n_estimators} : 0,
+      .by_columns = !f.row_major};
   require_int_offsets(size);
   return {f.x, targets, f.row_major, std::move(weights), params, size, centre};
 }

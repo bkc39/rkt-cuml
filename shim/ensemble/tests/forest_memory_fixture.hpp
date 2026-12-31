@@ -144,7 +144,8 @@ int64_t fitted_peak(const fit_call<T, L>& call,
   std::vector<T> importances(static_cast<std::size_t>(call.shape.d));
   forest model;
   return peak_of([&] {
-    ensemble::run_region(handle, checked, model.out(), importances.data());
+    const auto marks =
+        ensemble::run_region(handle, checked, model.out(), importances.data());
   });
 }
 

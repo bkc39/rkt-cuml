@@ -79,20 +79,25 @@ CUMLRKT_API void cuml_ensemble_forest_predict_job(void* args, size_t args_len,
    excludes class_weight. max_depth and max_leaf_nodes: -1 for no limit.
    max_features: a count, or a ratio in (0, 1]. min_samples_*: rows.
    model regions: the anchor alone. importances regions: a vector of X's dtype
-   and columns. dtype to opaque_bytes are forest_load's. empty_class: -1, or the
-   first class that has no weight to balance; then nothing else is filled. */
+   and columns. oob_score, only with bootstrap: oob regions are then a row-major
+   float64 matrix, for each row the mean of the trees that did not draw it, NaN
+   where every tree did, and oob_value the accuracy over the others; without it
+   neither is touched. dtype to opaque_bytes are forest_load's. empty_class: -1,
+   or the first class that has no weight to balance; then nothing else is
+   filled. */
 CUMLRKT_API int cuml_ensemble_random_forest_classifier_fit(
     void* handle, const rr_view* X, const rr_view* codes,
     const rr_view* sample_weight, const rr_view* class_weight,
-    rr_deposit* model, rr_deposit* importances, int32_t n_classes,
-    int32_t balanced, int32_t criterion, int32_t n_estimators,
-    int32_t max_depth, int32_t max_leaf_nodes, int32_t max_features_mode,
-    double max_features, int32_t n_bins, int32_t min_samples_leaf,
-    int32_t min_samples_split, double min_impurity_decrease, int32_t bootstrap,
-    double max_samples, uint64_t seed, int32_t n_streams,
-    int32_t max_batch_size, int32_t* dtype, int32_t* task, int64_t* n_trees,
-    int64_t* n_features, int64_t* n_outputs, int64_t* leaf_size,
-    int64_t* opaque_bytes, int32_t* empty_class);
+    rr_deposit* model, rr_deposit* importances, rr_deposit* oob,
+    int32_t oob_score, int32_t n_classes, int32_t balanced, int32_t criterion,
+    int32_t n_estimators, int32_t max_depth, int32_t max_leaf_nodes,
+    int32_t max_features_mode, double max_features, int32_t n_bins,
+    int32_t min_samples_leaf, int32_t min_samples_split,
+    double min_impurity_decrease, int32_t bootstrap, double max_samples,
+    uint64_t seed, int32_t n_streams, int32_t max_batch_size, int32_t* dtype,
+    int32_t* task, int64_t* n_trees, int64_t* n_features, int64_t* n_outputs,
+    int64_t* leaf_size, int64_t* opaque_bytes, int32_t* empty_class,
+    double* oob_value);
 CUMLRKT_API void cuml_ensemble_random_forest_classifier_fit_job(
     void* args, size_t args_len, rr_job_outcome* outcome);
 
@@ -111,17 +116,19 @@ CUMLRKT_API int cuml_ensemble_forest_classify(void* handle,
 CUMLRKT_API void cuml_ensemble_forest_classify_job(void* args, size_t args_len,
                                                    rr_job_outcome* outcome);
 
-/* y: a vector of X's dtype. The rest as random_forest_classifier_fit has it. */
+/* y: a vector of X's dtype. oob regions: a float64 vector; oob_value: its R2.
+   The rest as random_forest_classifier_fit has it. */
 CUMLRKT_API int cuml_ensemble_random_forest_regressor_fit(
     void* handle, const rr_view* X, const rr_view* y,
     const rr_view* sample_weight, rr_deposit* model, rr_deposit* importances,
-    int32_t criterion, int32_t n_estimators, int32_t max_depth,
-    int32_t max_leaf_nodes, int32_t max_features_mode, double max_features,
-    int32_t n_bins, int32_t min_samples_leaf, int32_t min_samples_split,
-    double min_impurity_decrease, int32_t bootstrap, double max_samples,
-    uint64_t seed, int32_t n_streams, int32_t max_batch_size, int32_t* dtype,
-    int32_t* task, int64_t* n_trees, int64_t* n_features, int64_t* n_outputs,
-    int64_t* leaf_size, int64_t* opaque_bytes);
+    rr_deposit* oob, int32_t oob_score, int32_t criterion, int32_t n_estimators,
+    int32_t max_depth, int32_t max_leaf_nodes, int32_t max_features_mode,
+    double max_features, int32_t n_bins, int32_t min_samples_leaf,
+    int32_t min_samples_split, double min_impurity_decrease, int32_t bootstrap,
+    double max_samples, uint64_t seed, int32_t n_streams,
+    int32_t max_batch_size, int32_t* dtype, int32_t* task, int64_t* n_trees,
+    int64_t* n_features, int64_t* n_outputs, int64_t* leaf_size,
+    int64_t* opaque_bytes, double* oob_value);
 CUMLRKT_API void cuml_ensemble_random_forest_regressor_fit_job(
     void* args, size_t args_len, rr_job_outcome* outcome);
 

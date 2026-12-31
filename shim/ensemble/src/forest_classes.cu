@@ -3,24 +3,21 @@
 
 #include "cumlrkt/device.cuh"
 #include "forest_classes.hpp"
+#include "forest_maximum.cuh"
 
 namespace cumlrkt::ensemble {
 
 namespace {
 
 template <typename T, typename L>
-struct first_maximum {
+struct label_of_row {
   const T* values;
   int64_t k;
   const L* classes;
   L* out;
 
   __device__ void operator()(int64_t i) const {
-    const T* row = values + (i * k);
-    int64_t best = 0;
-    for (int64_t c = 1; c < k; ++c) {
-      best = row[c] > row[best] ? c : best;
-    }
+    const int64_t best = first_maximum(values + (i * k), k);
     out[i] = classes == nullptr ? static_cast<L>(best) : classes[best];
   }
 };
@@ -39,7 +36,7 @@ struct logarithm {
 template <typename T, typename L>
 void label_rows(const raft::handle_t& handle, const T* values, int64_t n,
                 int64_t k, const L* classes, L* out) {
-  each(handle, n, first_maximum<T, L>{values, k, classes, out});
+  each(handle, n, label_of_row<T, L>{values, k, classes, out});
 }
 
 template <typename T>

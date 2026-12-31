@@ -41,12 +41,19 @@ def fitted(model, case, X, y):
     return m, out
 
 
+def put_oob(out, m, array):
+    if m.oob_score:
+        out["oob_score"] = float(m.oob_score_)
+        put(out, "oob", getattr(m, array))
+
+
 def cuml_fit(fixtures, case):
     X, y, query = problem(fixtures, case)
     m, out = fitted(RandomForestClassifier, case, X, y)
     out["predict"] = [int(v) for v in host(m.predict(query))]
     put(out, "proba", m.predict_proba(query))
     put(out, "log_proba", m.predict_log_proba(query))
+    put_oob(out, m, "oob_decision_function_")
     return out
 
 
@@ -54,6 +61,7 @@ def cuml_regress(fixtures, case):
     X, y, query = problem(fixtures, case, case["dtype"])
     m, out = fitted(RandomForestRegressor, case, X, cp.asarray(y))
     put(out, "predict", m.predict(query))
+    put_oob(out, m, "oob_prediction_")
     return out
 
 

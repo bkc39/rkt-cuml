@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "cumlrkt/support.hpp"
+#include "forest_limits.hpp"
 
 namespace cumlrkt::ensemble {
 
@@ -31,6 +32,10 @@ struct forest_size {
   bool weighted_draws;
   // Whether the fit grows from a copy of its targets.
   bool copied_targets = false;
+  // The trees whose draws are marked, for the out-of-bag answers, or 0.
+  int64_t marked_trees = 0;
+  // Whether X is column-major.
+  bool by_columns = false;
 };
 
 // What cuML adds up in each bin of each output (bins.cuh).
@@ -119,6 +124,39 @@ inline int64_t tree_scratch(const forest_size& s) {
   return (slots / slots_per_byte) + least;
 }
 
+// A byte for each row and tree.
+inline int64_t marks(const forest_size& s) {
+  return product({s.marked_trees, s.n});
+}
+
+// The rows that the out-of-bag answers read at once.
+inline int64_t oob_batch(const forest_size& s) {
+  const int64_t answers = product({s.marked_trees, s.outputs});
+  return std::min(s.n, rows_at_once(std::max(answers, s.by_columns ? s.d : 1)));
+}
+
+// What follows the trees where their draws are marked: the answers of a batch
+// beside the marks, then a regression's targets and answers without the rows
+// that every tree drew.
+inline int64_t oob_bytes(const forest_size& s) {
+  constexpr int64_t answer_bytes = 8;
+  constexpr int64_t rows_per_byte = 4;
+  constexpr int64_t small_buffers = int64_t{64} * 1024;
+  if (s.marked_trees == 0) {
+    return 0;
+  }
+  const int64_t rows = oob_batch(s);
+  const int64_t batch =
+      sum({aligned(marks(s)),
+           aligned(s.by_columns ? s.value_bytes * rows * s.d : 0),
+           aligned(product({s.value_bytes, rows, s.marked_trees, s.outputs}))});
+  const int64_t kept = sum({aligned(s.value_bytes * s.n),
+                            aligned(answer_bytes * s.n), s.n / rows_per_byte});
+  return sum({aligned(product({answer_bytes, s.n, s.outputs})),
+              std::max(batch, kept), aligned(s.marked_trees),
+              aligned(s.value_bytes * s.d), small_buffers});
+}
+
 // cuML 26.12's allocations (builder.cuh, randomforest.cuh, quantiles.cuh), in
 // the order that it makes them, each rounded up to 512 bytes.
 inline std::vector<block> fit_blocks(const forest_size& s) {
@@ -154,6 +192,9 @@ inline std::vector<block> fit_blocks(const forest_size& s) {
   if (s.copied_targets) {
     add(memory::device, on_handle, copy);
   }
+  if (s.marked_trees > 0) {
+    add(memory::device, on_handle, marks(s));
+  }
   add(memory::device, on_handle, quantiles);
   if (s.weighted_draws) {
     add(memory::device, on_handle, product({index_bytes, s.n}));
@@ -171,9 +212,14 @@ inline std::vector<block> fit_blocks(const forest_size& s) {
     add(memory::device, stream, product({s.value_bytes, nodes, s.outputs}));
     add(memory::device, stream, tree_scratch(s));
   }
-  const int64_t reused = total(blocks, memory::device) - quantiles - copy;
+  const int64_t reused =
+      total(blocks, memory::device) - quantiles - copy - aligned(marks(s));
   if (quantile_scratch(s) > reused) {
     add(memory::device, on_handle, quantile_scratch(s) - reused);
+  }
+  const int64_t grown = total(blocks, memory::device);
+  if (oob_bytes(s) > grown) {
+    add(memory::device, on_handle, oob_bytes(s) - grown);
   }
   return blocks;
 }
@@ -194,33 +240,61 @@ inline std::string counted_as(int64_t count, const char* one,
   return std::format("{} {}", count, count == 1 ? one : many);
 }
 
+inline std::string alternatives(std::vector<std::string> names) {
+  if (names.size() > 1) {
+    names.back() = "or " + names.back();
+  }
+  return joined(names, names.size() > 2 ? ", " : " ");
+}
+
 // Names only the options whose lowering lowers the total.
-inline std::string shortfall(const forest_size& s, memory where) {
+inline std::string remedies(const forest_size& s, memory where) {
   const int64_t bytes = total(fit_blocks(s), where);
-  std::vector<std::string> remedies;
+  std::vector<std::string> names;
   const auto offer = [&](int64_t forest_size::* field, int64_t least,
-                         std::string remedy) {
+                         std::string name) {
     forest_size lowered = s;
     lowered.*field = std::min(s.*field, least);
     if (total(fit_blocks(lowered), where) < bytes) {
-      remedies.push_back(std::move(remedy));
+      names.push_back(std::move(name));
     }
   };
   offer(&forest_size::streams, 1, "#:n-streams");
   offer(&forest_size::batch, 1,
         std::format("#:max-batch-size below {}", s.batch));
   offer(&forest_size::bins, 2, "#:n-bins");
-  if (remedies.size() > 1) {
-    remedies.back() = "or " + remedies.back();
+  offer(&forest_size::marked_trees, 1, "#:n-estimators");
+  std::string lower =
+      names.empty() ? "" : "lower " + alternatives(std::move(names));
+  forest_size unmarked = s;
+  unmarked.marked_trees = 0;
+  if (total(fit_blocks(unmarked), where) == bytes) {
+    return lower;
   }
+  return lower + (lower.empty() ? "" : ", or ") + "leave out #:oob-score";
+}
+
+inline std::string shortfall(const forest_size& s, memory where) {
+  std::vector<std::string> counts;
+  if (s.outputs != 1) {
+    counts.push_back(std::format("{} classes", s.outputs));
+  }
+  counts.push_back(counted_as(s.bins, "bin", "bins"));
+  if (s.marked_trees > 0 && where == memory::device) {
+    counts.push_back("out-of-bag marks for " +
+                     counted_as(s.marked_trees, "tree", "trees"));
+  }
+  const std::string last = counts.back();
+  counts.pop_back();
+  const std::string others = joined(counts, ", ");
+  const std::string advice = remedies(s, where);
   return std::format(
-      "needs about {} of {} memory for {}, batches of {}{} and {}{}{}",
-      printed_bytes(bytes), where == memory::device ? "GPU" : "pinned host",
+      "needs about {} of {} memory for {}, batches of {}{}{} and {}{}{}",
+      printed_bytes(total(fit_blocks(s), where)),
+      where == memory::device ? "GPU" : "pinned host",
       counted_as(s.streams, "stream", "streams"),
-      counted_as(s.batch, "node", "nodes"),
-      s.outputs == 1 ? "" : std::format(", {} classes", s.outputs),
-      counted_as(s.bins, "bin", "bins"), remedies.empty() ? "" : "; lower ",
-      joined(remedies, remedies.size() > 2 ? ", " : " "));
+      counted_as(s.batch, "node", "nodes"), others.empty() ? "" : ", ", others,
+      last, advice.empty() ? "" : "; ", advice);
 }
 
 }  // namespace cumlrkt::ensemble

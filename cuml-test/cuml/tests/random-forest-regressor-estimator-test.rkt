@@ -48,6 +48,7 @@
           'min-impurity-decrease 0.125
           'bootstrap #f
           'max-samples 0.5
+          'oob-score #t
           'random-state 9
           'n-streams 2
           'max-batch-size 8))

@@ -21,13 +21,19 @@ struct refusal {
 };
 
 template <typename Call>
-void expect_a_refusal(const resources& res, const refusal<Call>& row) {
-  Call call(res, {});
-  row.spoil(call);
-  EXPECT_EQ(call.run(), row.message);
+void expect_a_logic_error(Call& call, const std::string& message) {
+  EXPECT_EQ(call.run(), message);
   EXPECT_EQ(call.kind, RR_ERROR_LOGIC);
   EXPECT_EQ(call.model.state, RR_DEPOSIT_OPEN);
   EXPECT_EQ(call.importances.state, RR_DEPOSIT_OPEN);
+  EXPECT_EQ(call.oob.state, RR_DEPOSIT_OPEN);
+}
+
+template <typename Call>
+void expect_a_refusal(const resources& res, const refusal<Call>& row) {
+  Call call(res, {});
+  row.spoil(call);
+  expect_a_logic_error(call, row.message);
 }
 
 // Each is a logic error with this message, and the next fit works.

@@ -12,6 +12,7 @@
 #include "ensemble_kinds.hpp"
 #include "finite_rows.hpp"
 #include "forest_classes.hpp"
+#include "forest_limits.hpp"
 #include "forest_model.hpp"
 #include "forest_predict.hpp"
 #include "publish_rows.hpp"
@@ -38,15 +39,12 @@ void require_mode(int32_t mode) {
   }
 }
 
-// 16 MiB of float32 or 32 of float64.
-constexpr int64_t shares_at_once = int64_t{1} << 22;
-
 template <typename L, typename T>
 void publish_labels(const raft::handle_t& handle, forest& f,
                     const matrix<T, int64_t>& x, const L* classes,
                     rr_deposit* out) {
   const int64_t k = f.shape().n_outputs;
-  const int64_t most = std::max<int64_t>(shares_at_once / k, 1);
+  const int64_t most = cumlrkt::ensemble::rows_at_once(k);
   buffer<L> labels = cumlrkt::scratch<L>(x.n, stream_of(handle));
   for (int64_t first = 0; first < x.n; first += most) {
     const int64_t n = std::min(most, x.n - first);

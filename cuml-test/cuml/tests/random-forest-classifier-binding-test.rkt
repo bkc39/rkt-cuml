@@ -19,10 +19,10 @@
 (define rows 40)
 (define columns 4)
 
-(define names (list* 'n-classes 'balanced argument-names))
+(define names (list* 'oob-score 'n-classes 'balanced argument-names))
 
 (define sound
-  (list* 3 0 0 (forest-arguments/who 'fit (random-forest-classifier-params) rows columns)))
+  (list* 0 3 0 0 (forest-arguments/who 'fit (random-forest-classifier-params) rows columns)))
 
 (define (run-fit changes #:class-weight [class-weight #f])
   (define p (grid-problem rows 3 1))

@@ -77,7 +77,9 @@
     ["max-samples: 1e-46 rounds to 0 in float32" (max-samples . 1e-46)]
     ["max-features: 1e-46 rounds to 0 in float32" (max-features . 1e-46)]
     ["max-samples: 0.0 rounds to 0 in float32" (max-samples . ,(/ huge))]
-    ,@(count-rows 'bootstrap '(1 yes) #:wanted "#t or #f")))
+    ,@(count-rows 'bootstrap '(1 yes) #:wanted "#t or #f")
+    ,@(count-rows 'oob-score '(1 yes) #:wanted "#t or #f")
+    ["oob-score: given without bootstrap" (oob-score . #t) (bootstrap . #f)]))
 
 (define (weights-with . firsts)
   (append firsts (make-list (- rows (length firsts)) 1.0)))

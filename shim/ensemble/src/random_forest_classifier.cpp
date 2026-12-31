@@ -24,15 +24,16 @@ extern "C" {
 int cuml_ensemble_random_forest_classifier_fit(
     void* handle, const rr_view* X, const rr_view* codes,
     const rr_view* sample_weight, const rr_view* class_weight,
-    rr_deposit* model, rr_deposit* importances, int32_t n_classes,
-    int32_t balanced, int32_t criterion, int32_t n_estimators,
-    int32_t max_depth, int32_t max_leaf_nodes, int32_t max_features_mode,
-    double max_features, int32_t n_bins, int32_t min_samples_leaf,
-    int32_t min_samples_split, double min_impurity_decrease, int32_t bootstrap,
-    double max_samples, uint64_t seed, int32_t n_streams,
-    int32_t max_batch_size, int32_t* dtype, int32_t* task, int64_t* n_trees,
-    int64_t* n_features, int64_t* n_outputs, int64_t* leaf_size,
-    int64_t* opaque_bytes, int32_t* empty) {
+    rr_deposit* model, rr_deposit* importances, rr_deposit* oob,
+    int32_t oob_score, int32_t n_classes, int32_t balanced, int32_t criterion,
+    int32_t n_estimators, int32_t max_depth, int32_t max_leaf_nodes,
+    int32_t max_features_mode, double max_features, int32_t n_bins,
+    int32_t min_samples_leaf, int32_t min_samples_split,
+    double min_impurity_decrease, int32_t bootstrap, double max_samples,
+    uint64_t seed, int32_t n_streams, int32_t max_batch_size, int32_t* dtype,
+    int32_t* task, int64_t* n_trees, int64_t* n_features, int64_t* n_outputs,
+    int64_t* leaf_size, int64_t* opaque_bytes, int32_t* empty,
+    double* oob_value) {
   // NOLINTEND(bugprone-easily-swappable-parameters)
   return cumlrkt::guarded(
       handle,
@@ -41,9 +42,15 @@ int cuml_ensemble_random_forest_classifier_fit(
        {"sample-weight", sample_weight},
        {"class-weight", class_weight}},
       [&](const raft::handle_t& h) {
-        rr_deposit* const forest_out = raftrkt::require(model, "model");
-        rr_deposit* const importances_out =
-            raftrkt::require(importances, "importances");
+        const bool scored = oob_score != 0;
+        const fit_results results =
+            checked_results({model,
+                             importances,
+                             oob,
+                             oob_value,
+                             {dtype, task, n_trees, n_features, n_outputs,
+                              leaf_size, opaque_bytes}},
+                            scored);
         int32_t* const empty_out = raftrkt::require(empty, "empty_class");
         *empty_out = -1;
         const forest_options options{
@@ -61,7 +68,8 @@ int cuml_ensemble_random_forest_classifier_fit(
             .max_samples = max_samples,
             .seed = seed,
             .n_streams = n_streams,
-            .max_batch_size = max_batch_size};
+            .max_batch_size = max_batch_size,
+            .oob_score = scored};
         const fit_views views{X, codes, sample_weight, class_weight};
         cumlrkt::on_floats(X, "X", [&](auto tag) {
           using T = decltype(tag);
@@ -73,10 +81,7 @@ int cuml_ensemble_random_forest_classifier_fit(
                                                    balanced != 0, options);
                 },
                 [&](fitted<T>&& grown) {
-                  publish_fitted(h, std::move(grown), forest_out,
-                                 {dtype, task, n_trees, n_features, n_outputs,
-                                  leaf_size, opaque_bytes},
-                                 importances_out);
+                  publish_fitted<int32_t>(h, std::move(grown), views, results);
                 });
           } catch (const empty_class& e) {
             *empty_out = e.code();

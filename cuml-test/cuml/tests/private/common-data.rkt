@@ -1,12 +1,14 @@
 #lang racket/base
 
 (require (only-in racket/flonum flsingle)
+         (only-in racket/list index-of)
          (only-in racket/math pi sqr)
          (only-in raft device-vector->list device-vector? list->device-vector))
 
 (provide columns-of
          with-element
          block-starts
+         first-maximum
          flonum-exact
          float32-rows
          gamma
@@ -32,6 +34,9 @@
   (parameterize ([current-pseudo-random-generator (make-pseudo-random-generator)])
     (random-seed seed)
     (thunk)))
+
+(define (first-maximum row)
+  (index-of row (apply max row)))
 
 (define (kept-rows xs weights)
   (for/list ([x (in-list xs)]

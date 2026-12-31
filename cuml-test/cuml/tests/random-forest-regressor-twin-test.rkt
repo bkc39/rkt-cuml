@@ -25,7 +25,7 @@
                   trial))
 
 (test-twin "the hyperparameters are Python cuML's, with seed 0 for its None"
-  (define theirs (forest-params '(max-leaves oob-score) #:op "regressor-params"))
+  (define theirs (forest-params '(max-leaves) #:op "regressor-params"))
   (check-false (hash-ref theirs 'random-state))
   (check-equal? (hash-set theirs 'random-state 0) (random-forest-regressor-params)))
 

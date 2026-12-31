@@ -116,6 +116,16 @@ TEST(ForestOptions, TheStreamsThatRunAreAtMostTheTrees) {
       4096);
 }
 
+TEST(ForestOptions, OutOfBagAnswersNeedABootstrap) {
+  forest_options options = one_tree;
+  options.max_samples = 1;
+  options.oob_score = true;
+  EXPECT_NO_THROW(require_options(options, forest_task::classification));
+  options.bootstrap = false;
+  EXPECT_THROW(require_options(options, forest_task::classification),
+               logic_error);
+}
+
 struct known {
   int32_t code;
   ML::CRITERION criterion;

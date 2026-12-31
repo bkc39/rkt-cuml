@@ -93,6 +93,9 @@ void require_options(const forest_options& options, forest_task task) {
                               options.min_impurity_decrease);
   require_float("min-impurity-decrease", options.min_impurity_decrease);
   require_max_samples(options);
+  if (options.oob_score && !options.bootstrap) {
+    throw logic_error("oob-score: given without bootstrap");
+  }
   require_at_least("n-streams", options.n_streams, 1);
   require_at_least("max-batch-size", options.max_batch_size, 1);
 }

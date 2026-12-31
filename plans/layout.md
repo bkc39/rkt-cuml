@@ -4558,7 +4558,7 @@ and the estimator, in the classifier's order of keywords and checks.
 | id | question | taken | alternative |
 |---|---|---|---|
 | E3-5 | Who checks y | `y-targets/who` in core's `labels.rkt`, which was svr's: a device-vector of X's dtype. svr, mbsgd's regressor and the forest share it. The shim checks its length and values. | A copy in each family. |
-| E3-6 | The result before out-of-bag results exist | All four fields from the start, the last two always `#f` from a fit. The constructor already checks them: a flonum with a float64 device-vector, or `#f` twice. | Two fields now and two later, which would break every match on the result. |
+| E3-6 | The result before out-of-bag results exist | All four fields from the start, the last two `#f` until fits computed them. The constructor checks them: a flonum with a float64 device-vector, or `#f` twice. | Two fields now and two later, which would break every match on the result. |
 | E3-7 | The exact `1` as `max-features` | One column, as for the classifier; the default `1.0`, a fraction, is all of them. | |
 | E3-8 | What the twins claim | Bit for bit for targets that are not centred and whose sums are exact: 64ths, and diabetes' whole numbers. They hold just outside both rules for a centre, and a forest just inside either differs. Where `'mse` centres, the tests compare the forest with that of the targets less their median, and its R² with float64's. | Python's forests everywhere, which the centre changes on purpose. |
 
@@ -4574,6 +4574,26 @@ the unit roundoff of X's dtype, A a node's weighted mean of |y|, Y its largest,
 Λ its largest |ln mean|, q its least mean, K = ½Σ(w_c/w)/ȳ_c, and δ the relative
 error of a sum (0 where the sums are exact), (22u + 8δ)YA for mse, (18u + 4δ)A(1 + Λ)
 for poisson, 18u(1 + Λ) + 4δA/q for gamma and 16uK + 4δA/q² for inverse Gaussian.
+
+### Out of bag
+
+The third PR scores both forests by the rows that their trees did not draw.
+libcuml marks each tree's draws in a bool for each row, tree after tree, when
+`fit_treelite` is given the memory. `run_region` allocates it with the rest of
+the fit and `grow` hands it on. `out_of_bag` (`forest_oob.hpp`) then has nvForest
+answer X tree by tree, and averages for each row the trees that did not draw it.
+It runs before anything is published, in `then_trimmed`, still under the
+device's lock: a fit whose trees drew every row leaves its deposits open.
+
+| id | question | taken | alternative |
+|---|---|---|---|
+| E3-2 | A row that every tree drew | NaN, and it does not count in the score. | Python's 0.0, a warning, and also no count. |
+| E3-9 | The score | cuML's Python has accuracy for the classifier, the first of equal shares being the class, and `r2-score` for the regressor. Neither takes the sample weights. The means are added in float64 in the trees' order, so they are Python's bit for bit where the forest is. So is the accuracy. R² is `r2-score`'s own over the counted rows, bit for bit; Python's differs in rounding, and adds float32 targets in float32. | |
+| E3-10 | R² in the ensemble's library | `r2_of` moved from the metrics family to `shim/common` (`r2.hpp`, `r2.cuh`), and each library compiles its own. The rows without an answer are taken out first, so that the sums round as `r2-score`'s of the others. | A second R², or weights of 0, which add in another order. |
+| E3-11 | Memory | The trial counts the marks, a byte for each row and tree, and all that `out_of_bag` allocates: the means, a batch's answers by tree, and the counted targets. The message names the marks, and `#:n-estimators` and `#:oob-score` where they would help. | The marks alone, which leaves a grown forest to fail for want of memory. |
+| E3-12 | What the trial leaves out | The forest that nvForest holds, whose size is known only once it has grown; and the table of leaves for a row's answers too many for nvForest (`predictor`): 12,000 numbers in float32, say 120 trees of 100 classes. A fit that runs out there raises `'out-of-memory` and works again later. | |
+| E3-13 | Batches | At most 2²² answers of single trees at once, and for a column-major X as many of its values, which are copied by row. A batch's size changes no bit. | |
+| E3-14 | `'mse` with a centre | The answers come from the finished forest, with the median back in its leaves, and are held against the caller's targets. | |
 
 ### Probes
 
@@ -4731,3 +4751,25 @@ The least R² inside is 0.948, for poisson at the lower end.
   over E2's grid. In 15 fits more, of 1 to 10⁶ rows, it was at most 99.7% of it.
 - **The forests.** E1's `forest` takes stumps, one column, and float64 trees of
   600,000 rows (267 MB) with no change.
+- **What `#:oob-score` costs.** 10⁶ rows of 10 float32 columns, 100 trees of depth
+  8, seven pairs of fits on a loaded machine, least and median ms:
+
+  | | row-major | with | column-major | with |
+  |---|---|---|---|---|
+  | regressor | 2226, 2414 | 2431, 2657 | 2018, 2371 | 1969, 2532 |
+  | classifier | 1501, 1689 | 1487, 1838 | 1106, 2165 | 1332, 1704 |
+
+  It adds at most a quarter of a second. The copies by row of a column-major X do
+  not show, so the batches stay as they are.
+- **The estimate with marks.** 24 sorts of fit (both dtypes, layouts and tasks, 2
+  and 50 classes, 200 and 20,000 rows), each with 2 and 40 trees and batches of 1
+  and 64 nodes, in one stream and in two: the region's peak, marks included, was
+  at most 97.9% of the estimate. The whole call's was exactly the estimate, which
+  its trial allocates, so `out_of_bag` stayed below.
+- **A crash of memcheck.** Of two streams or more, a fit under compute-sanitizer
+  13.2 may end in a segmentation fault (exit 11) after "0 errors": 4 times in 37
+  runs of one test with the marks, once in 45 without them, and once in 355 runs
+  of `ForestFitMemory`, which has no marks. The two dumps have the same fault, a
+  copy in libcuda, once under the tool's own frames on a thread that grew trees.
+  With one stream it never came in 40 runs. The same fits do not crash without the
+  tool, nor under ASAN and UBSAN. So `ForestOobMemory` grows in one stream.

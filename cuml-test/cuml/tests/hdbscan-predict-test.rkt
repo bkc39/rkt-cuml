@@ -10,13 +10,13 @@
                   hdbscan-prediction-probabilities
                   hdbscan-result-labels
                   hdbscan-result-model)
-         (only-in racket/list count index-of make-list split-at take)
+         (only-in racket/list count make-list split-at take)
          (only-in racket/match match-define)
          (only-in rackunit check-equal? check-exn check-true test-case)
          (only-in raft device-matrix->list* device-vector->list dtype list*->device-matrix shape)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in threading ~>)
-         (only-in "private/common-data.rkt" repeat-each)
+         (only-in "private/common-data.rkt" first-maximum repeat-each)
          (only-in "private/cuml-error.rkt" check-cuml-error)
          (only-in "private/estimator-data.rkt" apply-options)
          (only-in "private/hdbscan-data.rkt"
@@ -97,9 +97,6 @@
       (predicted result (list*->device-matrix rows #:dtype 'float32))))
   (check-equal? whole (map append first-half second-half)))
 
-(define (argmax-index row)
-  (index-of row (apply max row)))
-
 (test-gpu "MV1: all-points memberships are n x k, bounded, and their argmax is the label"
   (for ([name (in-list '(b50 b10 moons))])
     (test-case (symbol->string name)
@@ -113,7 +110,7 @@
       (check-true (entries-in-unit? matrix))
       (check-true (row-sums-at-most-one? matrix))
       (check-equal?
-       (count (lambda (row l) (and (>= l 0) (not (= (argmax-index row) l)))) matrix labels)
+       (count (lambda (row l) (and (>= l 0) (not (= (first-maximum row) l)))) matrix labels)
        0))))
 
 (test-gpu "MV2: held-out memberships are m x k with row sums at most 1"

@@ -13,11 +13,15 @@
          (only-in racket/match match match-define)
          (only-in racket/math exact-ceiling)
          (only-in raft device-matrix? device-vector? dtype shape)
+         (only-in raft/unsafe deposit->list)
          (only-in "forest.rkt" forest-model-dtype forest-model-n-features))
 
 (provide checked-importances/who
+         checked-oob/who
          feature-shape/who
-         forest-arguments/who)
+         forest-arguments/who
+         oob-fields
+         oob-flag/who)
 
 (define no-limit -1)
 (define most-bins 1024)
@@ -89,6 +93,28 @@
                    columns
                    wanted
                    importances)))
+
+(define/who (checked-oob who score key answers sound? expected)
+  (cond
+    [(not (or (not score) (flonum? score)))
+     (logic-error "~a: oob-score: expected a flonum or #f, got ~e" who score)]
+    [(and score (not sound?)) (logic-error "~a: ~a: expected ~a, got ~e" who key expected answers)]
+    [(and answers (not score))
+     (logic-error "~a: ~a: expected #f without an oob-score, got ~e" who key answers)]
+    [else (values score answers)]))
+
+(define/who (oob-flag who params)
+  (define flag (flag/who who 'oob-score (hash-ref params 'oob-score)))
+  (when (and (= flag 1) (not (hash-ref params 'bootstrap)))
+    (logic-error "~a: oob-score: given without bootstrap" who))
+  flag)
+
+(define (oob-fields flag score out)
+  (match flag
+    [0 (list #f #f)]
+    [1
+     (match-define (list answers) (deposit->list out))
+     (list score answers)]))
 
 ;; The arguments that end every random forest's fit job, from n-estimators on.
 (define/who (forest-arguments who params rows columns)

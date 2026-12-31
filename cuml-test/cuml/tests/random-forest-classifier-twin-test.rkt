@@ -16,7 +16,7 @@
                   trial))
 
 (test-twin "the hyperparameters are Python cuML's, with seed 0 for its None"
-  (define theirs (forest-params '(max-leaves oob-score)))
+  (define theirs (forest-params '(max-leaves)))
   (check-false (hash-ref theirs 'random-state))
   (check-equal? (hash-set theirs 'random-state 0) (random-forest-classifier-params)))
 

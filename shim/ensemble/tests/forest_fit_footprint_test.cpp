@@ -60,11 +60,72 @@ TEST(ForestFitFootprint, TheMessageOffersNothingThatWouldNotHelp) {
             "node, 100 classes and 1 bin");
 }
 
+forest_size marked(int64_t trees) {
+  forest_size s = with(&forest_size::outputs, 1);
+  s.marked_trees = trees;
+  return s;
+}
+
+TEST(ForestFitFootprint, TheMessageNamesTheMarks) {
+  constexpr int64_t many = 1'000'000;
+  EXPECT_EQ(shortfall(marked(many), memory::device),
+            "needs about 974.3 MiB of GPU memory for 4 streams, batches of 500 "
+            "nodes, 128 bins and out-of-bag marks for 1000000 trees; lower "
+            "#:n-streams, #:max-batch-size below 500, #:n-bins, or "
+            "#:n-estimators, or leave out #:oob-score");
+  forest_size classes = defaults;
+  classes.marked_trees = many;
+  EXPECT_NE(shortfall(classes, memory::device)
+                .find("batches of 500 nodes, 100 classes, 128 bins and "
+                      "out-of-bag marks for 1000000 trees; "),
+            std::string::npos);
+  EXPECT_EQ(shortfall(classes, memory::pinned),
+            shortfall(defaults, memory::pinned));
+  forest_size least = marked(1);
+  least.streams = 1;
+  least.batch = 1;
+  least.bins = 1;
+  EXPECT_TRUE(shortfall(least, memory::device)
+                  .ends_with("1 bin and out-of-bag marks for 1 tree; leave out "
+                             "#:oob-score"));
+}
+
+// Beside the trees' memory or, of many columns, that of drawing up the bins.
+TEST(ForestFitFootprint, MarksAreAByteForEachRowAndTree) {
+  constexpr int64_t many_columns = 10'000;
+  constexpr int64_t trees = 512;
+  for (const int64_t columns : {defaults.d, many_columns}) {
+    forest_size without = marked(0);
+    without.d = columns;
+    forest_size with_marks = marked(trees);
+    with_marks.d = columns;
+    EXPECT_EQ(total(fit_blocks(with_marks), memory::device) -
+                  total(fit_blocks(without), memory::device),
+              trees * 1000)
+        << columns;
+  }
+}
+
+// 100 rows' answers of 10 million trees are too many to hold at once.
+TEST(ForestFitFootprint, AnswersAreReadInBatchesOfRows) {
+  constexpr int64_t many = 10'000'000;
+  constexpr int64_t a_million = int64_t{1} << 20U;
+  EXPECT_EQ(oob_batch(marked(1)), 1000);
+  EXPECT_EQ(oob_batch(marked(a_million)), 4);
+  EXPECT_EQ(oob_batch(marked(many)), 1);
+  forest_size columns = marked(1);
+  columns.d = a_million;
+  EXPECT_EQ(oob_batch(columns), 1000);
+  columns.by_columns = true;
+  EXPECT_EQ(oob_batch(columns), 4);
+}
+
 TEST(ForestFitFootprint, ATotalPastInt64Saturates) {
   constexpr int64_t most = std::numeric_limits<int64_t>::max();
   forest_size s = defaults;
   s.outputs = most / 4;
   EXPECT_EQ(total(fit_blocks(s), memory::device), most);
+  EXPECT_EQ(total(fit_blocks(marked(most / 4)), memory::device), most);
   EXPECT_EQ(product({most, 2}), most);
   EXPECT_EQ(sum({most, 1}), most);
   EXPECT_EQ(aligned(most - 1), most);

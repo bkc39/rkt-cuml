@@ -10,6 +10,7 @@
          (only-in ffi/unsafe void/reference-sink)
          (only-in racket/list drop index-of list-set make-list)
          (only-in racket/match match-define)
+         (only-in rackunit check-not-exn)
          (only-in raft device-matrix device-vector list*->device-matrix)
          (only-in raft/tests/private/gpu test-gpu)
          (only-in "private/cuml-error.rkt" check-cuml-error)
@@ -134,11 +135,15 @@
 
 (test-gpu "a result is built only from parts that fit its forest"
   (define r (small-fit))
-  (match-define (random-forest-classifier-result fitted labels own-kind own-importances) r)
-  (define (refused message forest classes kind [importances own-importances])
-    (check-cuml-error 'logic
-                      (string-append "random-forest-classifier-result: " message)
-                      (lambda () (random-forest-classifier-result forest classes kind importances))))
+  (match-define (random-forest-classifier-result fitted labels own-kind own-importances _ _) r)
+  (define shares (device-matrix 40 3 #:dtype 'float64))
+  (define (refused message forest classes kind [importances own-importances] [score #f] [means #f])
+    (check-cuml-error
+     'logic
+     (string-append "random-forest-classifier-result: " message)
+     (lambda () (random-forest-classifier-result forest classes kind importances score means))))
+  (define (refused-oob message score means)
+    (refused message fitted labels own-kind own-importances score means))
   (refused "classes: expected 3, one for each output of the forest, got 2" fitted '(0 1) own-kind)
   (refused "classes: expected 3, one for each output of the forest, got 4" fitted '(0 1 2 3) own-kind)
   (refused "classes: expected a list of labels of the result's label kind, got '(0 1 \"c\")"
@@ -161,7 +166,23 @@
              fitted
              labels
              own-kind
-             wrong)))
+             wrong))
+  (refused-oob "oob-score: expected a flonum or #f, got 1/2" 1/2 shares)
+  (for ([wrong (in-list (list #f
+                              '((0.5 0.25 0.25))
+                              (device-vector 40 #:dtype 'float64)
+                              (device-matrix 40 3 #:dtype 'float32)
+                              (device-matrix 40 2 #:dtype 'float64)))])
+    (refused-oob
+     (format "oob-decision-function: expected a device-matrix of float64, 3 columns wide, got ~e"
+             wrong)
+     0.5
+     wrong))
+  (refused-oob (format "oob-decision-function: expected #f without an oob-score, got ~e" shares)
+               #f
+               shares)
+  (check-not-exn
+   (lambda () (random-forest-classifier-result fitted labels own-kind own-importances 0.5 shares))))
 
 (define many-classes 1000)
 
